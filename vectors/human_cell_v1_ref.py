@@ -18,7 +18,8 @@ from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
 
 SUITES = {"x25519-sha256-chacha20poly1305": hpke.AEAD.CHACHA20_POLY1305,
           "x25519-sha256-aes128gcm": hpke.AEAD.AES_128_GCM}
-SKEW_S = 120
+DELIVERY_SKEW_S = 60   # §34.6.4: sealed frames and decisions (`exp` checks)
+POP_SKEW_S = 120       # §34.4: the PoP and device-auth `ts` window (±120 s)
 DECISION_MAX_S = 600
 CAPS = ("read", "decide")
 MAX_LIVE = 5
@@ -158,9 +159,9 @@ def open_frame(fr: dict[str, Any], *, my_mesh: str, my_iid: str, my_dev: str, my
         raise Refused("mesh_id")
     if fr["to_iid"] != my_iid or fr["rcpt_dev"] != my_dev:
         raise Refused("recipient")
-    if fr["exp"] < now - SKEW_S:
+    if fr["exp"] < now - DELIVERY_SKEW_S:
         raise Refused("expired")
-    if fr["exp"] > now + max_ahead_s + SKEW_S:
+    if fr["exp"] > now + max_ahead_s + DELIVERY_SKEW_S:
         raise Refused("exp_too_far")
     key = (fr["from_iid"], fr["from_dev"], fr["msg_id"])
     if key in seen:
@@ -334,9 +335,10 @@ def check_decision(body: dict[str, Any], fr: dict[str, Any], *, hold: dict[str, 
         raise Refused("hold_id")
     if body["item_sha256"] != b64u(sha(jcs(hold["item"]))):
         raise Refused("item_sha256")
-    if body["exp"] > fr["exp"] or body["exp"] > hold["hold_exp"] or body["exp"] > now + DECISION_MAX_S + SKEW_S:
+    if body["exp"] > fr["exp"] or body["exp"] > hold["hold_exp"] \
+            or body["exp"] > now + DECISION_MAX_S + DELIVERY_SKEW_S:
         raise Refused("exp_cap")
-    if body["exp"] < now - SKEW_S:
+    if body["exp"] < now - DELIVERY_SKEW_S:
         raise Refused("expired")
     if not isinstance(body["chain_seq"], int) or not 0 <= body["chain_seq"] <= chain["seq"]:
         raise Refused("chain_ahead")

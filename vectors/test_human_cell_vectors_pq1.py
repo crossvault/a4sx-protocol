@@ -262,7 +262,7 @@ def _pop_check(p, now, seen):
     if ver != "v2" or suite not in pq.REGISTRY:
         raise hc.Refused("suite_unknown")
     pq.check_suite(suite, ch["suite"])
-    if abs(now - int(ts)) > hc.SKEW_S:
+    if abs(now - int(ts)) > hc.POP_SKEW_S:
         raise hc.Refused("pop_window")
     if (hiid, dev, nonce) in seen:
         raise hc.Refused("pop_replay")
@@ -328,10 +328,10 @@ def test_the_negatives_cover_what_the_spec_asks():
             "presence_counter", "presence_uv", "decide_needs_presence", "upgrade_signature", "upgrade_not_higher",
             "keys_hash", "attestation_none", "attestation_self", "aaguid_not_allowed", "attestation_synced",
             "attestation_chain", "upgrade_caps", "presence_level", "presence_unexpected", "by_cannot_sign",
-            "presence_registration"} <= steps
-    # §34.17.7: the ranges are PQ-1 … PQ-14 and PQ-N1 … PQ-N61 (PQ-N61 added in v0.12.1), ids never reused
-    assert [n["id"] for n in V["negatives"]] == [f"PQ-N{i}" for i in range(1, 62)]
-    assert all(f"PQ-{i}" in V for i in range(1, 15))
+            "presence_registration", "expired", "attestation_mismatch", "attestation_signature"} <= steps
+    # §34.17.7: the ranges are PQ-1 … PQ-15 and PQ-N1 … PQ-N69 (v0.12.5: PQ-15, PQ-N62 … PQ-N69), ids never reused
+    assert [n["id"] for n in V["negatives"]] == [f"PQ-N{i}" for i in range(1, 70)]
+    assert all(f"PQ-{i}" in V for i in range(1, 16))
     whats = " ".join(n["what"] for n in V["negatives"])
     assert "ML-DSA-65 half invalid, Ed25519 half valid" in whats and "Ed25519 half invalid, ML-DSA-65 half valid" in whats
 
@@ -422,3 +422,92 @@ def test_pq14_a_c1_device_removes_itself_in_a_mixed_chain():
     v = V["PQ-14"]
     ch = pq.verify_chain2(v["records"], mesh_id=MESH, member_id=v["member_id"], mds=MDS, now=NOW)
     assert v["records"][-1]["v"] == 1 and v["records"][-1]["dev"] not in ch["live"]
+
+
+# --- v0.12.5 ---------------------------------------------------------------------------------------------------------
+def test_pq15_a_u2f_only_key_is_level_2():
+    """§34.16.1: level 2 accepts `fmt: "fido-u2f"` (WebAuthn §8.6): one P-256 certificate, AAGUID zero, counter 0,
+    touch only, the batch named by its ACKI on the snapshot's `allow_acki`, chained to its `roots_acki`."""
+    v = V["PQ-15"]
+    rec = v["records_append"][0]
+    att = rec["presence"]["attestation"]
+    assert att["fmt"] == "fido-u2f" and len(att["x5c"]) == 1 and "alg" not in att
+    assert rec["presence"]["uv"] is False and rec["presence"]["level"] == 2
+    assert v["acki"] in MDS["allow_acki"] and v["acki"] in MDS["roots_acki"]
+    assert v["acki"] not in MDS["compromised_acki"]
+    ch = pq.verify_chain2(RECS[:v["records_base"]] + v["records_append"], mesh_id=MESH, member_id=MEMBER, mds=MDS,
+                          now=NOW)
+    assert rec["dev"] in ch["live"] and "decide" in ch["live"][rec["dev"]]["caps"]
+
+
+def test_the_suite_table_and_the_registry_gate():
+    """§34.15.1: pqk1 is the default (and interim), pq1 is specified with vectors but not enabled, c1 is legacy; a
+    registry refuses every pq1 record (`suite_pq1_not_yet`) and a new c1 root unless its operator allows it."""
+    assert pq.REGISTRY[pq.PQK1]["status"] == "default" and pq.REGISTRY[pq.PQK1]["interim"] is True
+    assert pq.REGISTRY[pq.PQ1]["status"] == "specified, not enabled" and pq.REGISTRY[pq.PQ1]["enabled"] is False
+    assert pq.REGISTRY[pq.C1]["status"] == "legacy"
+    for r in RECS:
+        with pytest.raises(hc.Refused) as ei:
+            pq.registry_admits(r)
+        assert ei.value.step == "suite_pq1_not_yet"
+    pq.registry_admits(V["PQ-9"]["records"][0])                      # a pqk1 root
+    c1_root = next(n for n in V["negatives"] if n["id"] == "PQ-N9")["records"][0]
+    with pytest.raises(hc.Refused) as ei:
+        pq.registry_admits(c1_root)
+    assert ei.value.step == "suite_legacy_off"
+    pq.registry_admits(c1_root, legacy_allowed=True)
+
+
+@pytest.mark.parametrize("late, ok", [(60, True), (61, False), (120, False)])
+def test_the_delivery_skew_is_60_s(late, ok):
+    """§34.6.4: sealed frames and decisions allow 60 s of skew past `exp`; the PoP and auth `ts` window stays ±120 s
+    (§34.4). PQ-N62 is the 61 s case."""
+    assert (hc.DELIVERY_SKEW_S, hc.POP_SKEW_S) == (60, 120)
+    fr = V["PQ-1"]["frames"][0]
+
+    def go():
+        return pq.open_frame2(fr, expected_suite=S, my_mesh=MESH, my_iid=HIID, my_dev=_dev("d1"),
+                              my_seal_seed=bytes.fromhex(K["d1"]["seal_seed"]),
+                              sender_pk=hc.unb64u(K["cell"]["sign_pk"]), now=fr["exp"] + late, max_ahead_s=DAY,
+                              seen=set())
+    if ok:
+        go()
+    else:
+        with pytest.raises(hc.Refused) as ei:
+            go()
+        assert ei.value.step == "expired"
+
+
+def test_a_credentialed_upgrade_is_not_registered_again(monkeypatch):
+    """§34.17.1: an upgrade that keeps its credential is compared with the stored presence and bound to the new keys
+    by `by_presence`; the creation and attestation checks are skipped (they were over the old keys, and the
+    certificates may have expired since). PQ-9's upgrade keeps e1's credential: no registration check runs for it."""
+    v = V["PQ-9"]
+    up = v["records"][2]
+    assert up["t"] == "upgrade" and up.get("presence") is not None and "decide" in up["caps"]
+    real, seen = pq.check_presence_reg, []
+
+    def spy(r, *a, **kw):
+        seen.append((r.get("t"), r["dev"]))
+        return real(r, *a, **kw)
+
+    monkeypatch.setattr(pq, "check_presence_reg", spy)
+    pq.verify_chain2(v["records"], mesh_id=MESH, member_id=v["member_id"], mds=MDS, now=NOW)
+    assert ("upgrade", up["dev"]) not in seen and seen
+
+
+def test_attestation_certificates_are_checked_at_the_records_at():
+    """§34.16.1 check 6: certificates are valid at the registration's signed `at`, not at the verifier's clock; an
+    `at` more than the delivery skew ahead of the clock is `record_time_ahead`."""
+    rec = V["PQ-15"]["records_append"][0]
+    pr = rec["presence"]
+    ch = pq.presence_reg_challenge(S, HIID, rec["dev"], hc.unb64u(rec["sign_pk"]), hc.unb64u(rec["seal_pk"]))
+    far = NOW + 20 * 365 * 86400                                    # the certificates have expired by then
+    assert pq.check_attestation(pr["attestation"], pr, ch, HIID, MDS, far, pq.KEY_ORIGIN_HOST, at=NOW) == 0
+    with pytest.raises(hc.Refused) as ei:
+        pq.check_attestation(pr["attestation"], pr, ch, HIID, MDS, far, pq.KEY_ORIGIN_HOST, at=far)
+    assert ei.value.step == "attestation_chain"
+    with pytest.raises(hc.Refused) as ei:
+        pq.check_attestation(pr["attestation"], pr, ch, HIID, MDS, NOW, pq.KEY_ORIGIN_HOST, at=NOW + 61)
+    assert ei.value.step == "record_time_ahead"
+

@@ -4,6 +4,7 @@ randomized in pyca, so a new run gives new `enc` / `ct` that open the same way �
 reference). Usage:
 
     python -m vectors.make_human_cell_v1 RFC9180_VECTORS_JSON BIP39_ENGLISH_TXT
+    python -m vectors.make_human_cell_v1 --extend     # adds what a version added, re-sealing nothing
 
 RFC9180_VECTORS_JSON: the CFRG HPKE draft repository's `test-vectors.json` (two cases are copied in);
 BIP39_ENGLISH_TXT: the BIP-39 English word list (its SHA-256 is pinned in the output).
@@ -25,6 +26,9 @@ MESH = "msh_" + "a1" * 16
 MEMBER = "mbr_" + "b2" * 16
 CELL = "ins_" + "c3" * 16
 HOLD_EXP = NOW + 900
+#: the spec version these vectors were last checked against (§16: the file's own `v` and the wire versions don't move
+#: with it); the c1 bytes are those of v0.12, unchanged since
+SPEC = "mesh-registry v0.12.5 §34"
 
 
 def seed(label: str) -> bytes:
@@ -36,7 +40,7 @@ def main(rfc_path: str, bip39_path: str) -> None:
     assert hashlib.sha256(wl_raw).hexdigest() == BIP39_SHA256
     wl = wl_raw.decode().split()
     assert len(wl) == 2048
-    out: dict = {"v": 1, "spec": "mesh-registry v0.12 §34", "now": NOW, "bip39_english_sha256": BIP39_SHA256}
+    out: dict = {"v": 1, "spec": SPEC, "now": NOW, "bip39_english_sha256": BIP39_SHA256}
 
     # --- RFC 9180 A.1.1 / A.2.1, first encryption (sequence 0), from the CFRG test-vectors.json
     allv = json.loads(Path(rfc_path).read_text())
@@ -168,7 +172,7 @@ def main(rfc_path: str, bip39_path: str) -> None:
     flip[-1] ^= 1
     n("HC-N5", "a flipped tag bit", "open", frame={**good, "ct": hc.b64u(bytes(flip))}, rcpt="d1", sender="cell")
     n("HC-N6", "expired frame (now = exp + 121 s)", "expired", frame=good, rcpt="d1", sender="cell",
-      now=good["exp"] + hc.SKEW_S + 1)
+      now=good["exp"] + 121)
     n("HC-N7", "the same frame twice", "replay", frame=good, rcpt="d1", sender="cell", twice=True)
     trail = hc.seal("x25519-sha256-chacha20poly1305", body, cell_sign, pk["d1"][1], mesh_id=MESH, from_iid=CELL,
                     from_dev="", to_iid=hiid, msg_id=hc.b64u(b"N8" * 8), exp=NOW + 900, rcpt_dev=devs["d1"]["dev"],
@@ -181,7 +185,7 @@ def main(rfc_path: str, bip39_path: str) -> None:
                       pt_override=short)
     n("HC-N9", "plaintext length field off by one", "pt_length", frame=shortfr, rcpt="d1", sender="cell")
     n("HC-N10", "frame exp beyond the delivery limit (24 h + skew)", "exp_too_far",
-      frame={**good, "exp": NOW + 86400 + hc.SKEW_S + 1}, rcpt="d1", sender="cell")
+      frame={**good, "exp": NOW + 86400 + 121}, rcpt="d1", sender="cell")
     sigL = bytearray(hc.unb64u(recs[1]["sig"]))
     L = 2 ** 252 + 27742317777372353535851937790883648493
     s_ = int.from_bytes(sigL[32:], "little") + L
@@ -257,9 +261,33 @@ def main(rfc_path: str, bip39_path: str) -> None:
       cell_keys={"pop_spki": "", "seal_pk": hc.b64u(hc.x_pk_raw(hc.x_sk(cell_seal))), "kseq": 2,
                  "ksig": hc.b64u(cell_sign.sign(k2))},
       pinned={"sign_pk": hc.b64u(hc.ed_pk_raw(cell_sign)), "kseq": 3})
-    out["negatives"] = neg
+    out["negatives"] = neg + v0125_negatives(good)
+    OUT.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
+
+
+def v0125_negatives(good: dict) -> list[dict]:
+    """v0.12.5: the delivery skew of sealed frames and decisions is 60 s (§34.6.4), so a frame whose `exp` passed 61
+    to 120 s ago is refused; a verifier that applies the ±120 s PoP window to `exp` accepts both."""
+    return [{"id": "HC-N36", "what": "expired frame, now = exp + 61 s (the delivery skew is 60 s, not 120)",
+             "step": "expired", "frame": good, "rcpt": "d1", "sender": "cell", "now": good["exp"] + 61},
+            {"id": "HC-N37", "what": "expired frame, now = exp + 120 s (inside a 120 s window, outside the 60 s one)",
+             "step": "expired", "frame": good, "rcpt": "d1", "sender": "cell", "now": good["exp"] + 120}]
+
+
+def extend() -> None:
+    """Brings the checked-in file to this generator's version without re-sealing anything (`--extend`): the header,
+    the HC-5 description and the v0.12.5 negatives, which need no new ciphertext."""
+    out = json.loads(OUT.read_text())
+    out["spec"] = SPEC
+    out["HC-5"]["what"] = "root fingerprint (eight words), human_iid, device check"
+    new = v0125_negatives(out["HC-1"]["frames"][0])
+    ids = {n["id"] for n in new}
+    out["negatives"] = [n for n in out["negatives"] if n["id"] not in ids] + new
     OUT.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    if sys.argv[1:] == ["--extend"]:
+        extend()
+    else:
+        main(sys.argv[1], sys.argv[2])

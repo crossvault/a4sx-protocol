@@ -240,11 +240,41 @@ def test_signed_keys_are_checked_and_served_unchanged(cells, join_key, pair, mes
     served = [p for p in b.peers().json()["peers"] if p["instance_id"] == c.instance_id]
     assert served, "the record with keys isn't served to another cell"
     if "keys_ref" in served[0]:
-        # §34.15.5: the record carries only a reference {hash, kseq}; the keys document (its own route, not checked
-        # here) is what the hash covers
+        # §34.15.5: the record carries only a reference {hash, kseq}; the keys document (its own route, MR-KEYS-3)
+        # is what the hash covers
         ref = served[0]["keys_ref"]
         assert isinstance(ref, dict) and set(ref) == {"hash", "kseq"} and isinstance(ref["hash"], str), served[0]
         assert ref["kseq"] == keys["kseq"], served[0]
         assert "keys" not in served[0], served[0]
     else:
         assert served[0].get("keys") == keys, served[0]       # the v0.12 form of §34.5
+
+
+@pytest.mark.req("MR-KEYS-3")
+def test_the_keys_document_route(cells, join_key, pair, mesh_id, observe):
+    """§34.15.5: a cell publishes its keys document with `PUT …/cells/self/keys`; the registry checks every entry,
+    answers the reference and puts it on the record. A c1-only document (its one entry signed by the instance key,
+    §34.5) is enough to see the route; the pq1 / pqk1 entries are checked against the vectors, not here."""
+    from cryptography.hazmat.primitives.asymmetric import x25519
+
+    from conformance._lib import hc
+    from conformance._lib.util import unknown_path_like
+    c = cells(join_key)
+    assert c.publish().status == 200
+    if unknown_path_like(c.api, "PUT", f"/meshes/{mesh_id}/cells/self/keys", C.bearer(c.fresh_token()), {"keys": {}}):
+        observe("keys_route", "off")
+        pytest.skip("the keys document route answers like an unknown path (the human cell is off, §15)")
+    observe("keys_route", "on")
+    seal_pk = hc.x_pk_raw(x25519.X25519PrivateKey.generate())
+    ksig = c.key.sk.sign(hc.cell_keys_input(mesh_id, c.instance_id, 1, c.key.raw, seal_pk))
+    entry = {"suite": "a4sx-hc-c1", "seal_pk": hc.b64u(seal_pk), "kseq": 1, "ksig": hc.b64u(ksig)}
+    keys = {"pop_spki": c.key.spki, "kseq": 1, "suites": [entry]}
+    r = c.mt("PUT", "/cells/self/keys", {"keys": {**keys, "suites": [{**entry, "ksig": hc.b64u(bytes(64))}]}})
+    assert (r.status, r.code, r.details.get("field")) == (400, "bad_field", "keys"), r
+    r = c.mt("PUT", "/cells/self/keys", {"keys": keys})
+    assert r.status == 200, r
+    ref = {"hash": hc.b64u(hc.sha(hc.jcs(keys))), "kseq": 1}
+    assert r.json() == {"keys_ref": ref}, r
+    _a, b = pair
+    served = [p for p in b.peers().json()["peers"] if p["instance_id"] == c.instance_id]
+    assert served and served[0].get("keys_ref") == ref and "keys" not in served[0], served

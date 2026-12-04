@@ -6,6 +6,65 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.5 — the reference code agrees with the text
+
+The vector files, their reference layouts and the conformance suite now follow the specification where they
+disagreed with it, and the text names the encodings, caps and versions a second implementation has to choose.
+
+Changed
+- §34.6.4, §34.11: the two clock windows are two constants. Sealed frames and decisions allow a delivery skew of 60 s
+  past `exp`; only the PoP and device-auth `ts` window is ±120 s.
+- §1.5, §6.2, §14: the request-body cap is per route: 16 KiB, except `PUT …/policy` and `POST …/policy/test`
+  (288 KiB) and `PUT …/cells/self/keys` (32 KiB); `body_too_large` and the §14 table name all three. The caps are on
+  request bodies only.
+- §6.1, §27.3: one rule for unknown codes: on a 4xx a refusal, on a `503` wait and retry, on another 5xx a failure;
+  a 2xx a route doesn't list is a success whose outcome the client re-reads.
+- §8.2, §24.6, §34.6.4, §34.15.6: which "frame" each cap is: the peer link's JSON frame (256 KiB, direct or over the
+  relay), the relay's WebSocket message (`frame_max`, carrying TLS bytes), and the human cell's sealed frame (itself a
+  relay message). The pqk1 body cap is in its own profile row, not in the c1 / pq1 table.
+- §34.8: the a4sx-owned hold is described for every harness the proxy lists in `person_hold_kinds`, with a
+  per-harness table (an inbound prompt set to accept, or each message a turn) and the caller check's cell markers
+  and its named residual (an orphan that clears every marker).
+- §32.4: a cell held for approval by its proxy (§34.8) reports `held`, whatever its harness.
+- §26.19: a person rule's source reads "same person ({person})" between that person's own cells and "via a rule for
+  {person}'s cells" otherwise.
+- §26.7: a preset never protects an unattended cell.
+- §35.4: messages to a paused cell wait at the sending proxy, within §28.10's limits (20 per cell; a cell never seen
+  online is dropped at once), up to the delivery time limit, then expire; held ones expire and approvals aimed at
+  them are refused; a browser cell stops when paused.
+
+Added
+- §1.5: the canonical JSON encodings, JCS and ASCII JSON, defined once, and which one each hash, signature and size
+  limit uses (the instance registration `proof` and the `via` message signature stay ASCII JSON, as on the wire).
+- §1.5: the list of id prefixes (with `pch_`, `clm_`, `mky_`, `rl_`, `mpc_`, `mcr_`) and the other id shapes (relay
+  links, hold ids, `conv` ULIDs, device ids, and the ids the registry takes from elsewhere: `tenant_id`, `launch_id`,
+  `launch_profile_id`).
+- §16: how the document version relates to the wire versions (`a4sx-mesh/0.1`, the sealed frame's `v`) and to the
+  vector files' `spec` field.
+- §34.13: the proxy's `person_hold_kinds` capability.
+- §35.2: the person-facing pause and resume in the console and the CLI (`a4sx mesh cell pause|resume`).
+- §34.17.2: for reference, the authenticated hand-off reply (a key only in the QR code's fragment, kept first-party by
+  `/phone`, an HMAC labelled `a4sx-human-handoff-reply/1` over a JCS object), the cancel route
+  (`POST /me/mesh/human/handoff/cancel`), the new field `redeemed` in the `202 {pending: true, redeemed}` answer of
+  `POST /me/mesh/human/handoff/collect`, the reply's body cap in §14, and the separate switches that keep both
+  hand-off adds off in this version.
+- §27.3 (informative): the reference deployment limits only permits that name a group, a tag, a person, `user:self`
+  or `*`; single pairs are not limited at any size.
+
+Vectors and reference layouts
+- §34.15.1: the reference layout in `vectors/` has the specification's suite table: `a4sx-hc-pqk1` is the default
+  (and interim), `a4sx-hc-pq1` is specified, not enabled (a registry refuses its records, `suite_pq1_not_yet`).
+- §34.6.4: the reference layouts in `vectors/` and the conformance suite's copy use the 60 s delivery skew for `exp`
+  and ±120 s only for `ts`.
+- §34.16.1, §34.17.1: the reference layout in `vectors/` accepts `fmt: "fido-u2f"` at level 2 as the text says,
+  checks attestation certificates at the registration's signed `at` (with `record_time_ahead` for an `at` too far
+  ahead), and no longer re-runs the creation and attestation checks for an `upgrade` that keeps its credential.
+- §34.12, §34.15.9: vectors HC-N36 and HC-N37 (a frame 61 s and 120 s past `exp`), PQ-15 (a level-2 `fido-u2f`
+  registration) and PQ-N62 to PQ-N69 (a pq1 frame 61 s past `exp`, and seven `fido-u2f` refusals); the vectors'
+  snapshot gains `allow_acki`, `compromised_acki` and `roots_acki`.
+- Conformance: `MR-KEYS-2` accepts the record's `keys_ref`; `MR-KEYS-3` checks the keys document route
+  (`PUT …/cells/self/keys`).
+
 ## v0.12.4 — one text
 
 The specification is one text with no version notes inside it; this file is its history. The detail sections

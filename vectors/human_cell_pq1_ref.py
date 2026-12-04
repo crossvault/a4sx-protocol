@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """Reference construction and checks for the human cell's suites (spec mesh-registry v0.12 §34.15): the suite registry,
-selection without downgrade, and the hybrid post-quantum default `a4sx-hc-pq1`, for the shared vectors only
-(`human-cell-pq1.json`). Every primitive is pyca `cryptography`'s (>= 50: HPKE with the MLKEM768-X25519 KEM 0x647a,
+selection without downgrade, and the hybrid post-quantum suites, for the shared vectors only (`human-cell-pq1.json`).
+The default suite of this draft is `a4sx-hc-pqk1` (hybrid key exchange, classical Ed25519 signatures, §34.15.1a);
+`a4sx-hc-pq1` (hybrid for both) is specified with vectors but not enabled, so a registry of this draft refuses its
+records (`suite_pq1_not_yet`, `registry_admits` below). Most vectors in the file are pq1 objects; PQ-9 holds a pqk1
+chain and frame. Every primitive is pyca `cryptography`'s (>= 50: HPKE with the MLKEM768-X25519 KEM 0x647a,
 ML-KEM-768, ML-DSA-65, Ed25519, X25519) or hashlib's (SHA-256, SHA-512, SHAKE256). This module lays out bytes as
 §34.15 says and applies its checks in its order; it implements no primitive. It is not the product code.
 
@@ -28,12 +31,15 @@ PQ1 = "a4sx-hc-pq1"
 PQK1 = "a4sx-hc-pqk1"
 C1 = "a4sx-hc-c1"
 _AEAD2 = {"chacha20poly1305": hpke.AEAD.CHACHA20_POLY1305, "aes256gcm": hpke.AEAD.AES_256_GCM}
+#: §34.15.1's table. `status`: pqk1 is the default of this draft (and interim); pq1 is specified with vectors but not
+#: enabled (a registry refuses its records, `suite_pq1_not_yet`); c1 is legacy (a new c1 human cell only where the
+#: operator allows it, `suite_legacy_off`, §34.13).
 REGISTRY: dict[str, dict[str, Any]] = {
-    PQ1: {"rank": 3, "pq_kem": True, "pq_sig": True, "status": "default", "wire_v": 2, "aead": _AEAD2,
-          "max_records": 32, "sig_len": 3373, "sign_pk_len": 1984},
-    PQK1: {"rank": 2, "pq_kem": True, "pq_sig": False, "status": "interim", "wire_v": 2, "aead": _AEAD2,
-           "max_records": 64, "sig_len": 64, "sign_pk_len": 32},
-    C1: {"rank": 1, "pq_kem": False, "pq_sig": False, "status": "legacy", "wire_v": 1, "sig_len": 64,
+    PQ1: {"rank": 3, "pq_kem": True, "pq_sig": True, "status": "specified, not enabled", "enabled": False,
+          "wire_v": 2, "aead": _AEAD2, "max_records": 32, "sig_len": 3373, "sign_pk_len": 1984},
+    PQK1: {"rank": 2, "pq_kem": True, "pq_sig": False, "status": "default", "interim": True, "enabled": True,
+           "wire_v": 2, "aead": _AEAD2, "max_records": 64, "sig_len": 64, "sign_pk_len": 32},
+    C1: {"rank": 1, "pq_kem": False, "pq_sig": False, "status": "legacy", "enabled": True, "wire_v": 1, "sig_len": 64,
          "aead": {"x25519-sha256-chacha20poly1305": hpke.AEAD.CHACHA20_POLY1305,
                   "x25519-sha256-aes128gcm": hpke.AEAD.AES_128_GCM},
          "max_records": 64},
@@ -202,6 +208,20 @@ def frame_suite(fr: dict[str, Any]) -> str:
     raise Refused("shape")
 
 
+def registry_admits(rec: dict[str, Any], *, legacy_allowed: bool = False) -> None:
+    """§34.13, the registry's suite gate at an append (a deployment rule, not part of a record's validity): every
+    record of a suite that isn't enabled (`a4sx-hc-pq1` in this draft: root, add, upgrade or grant) is refused
+    (`400 bad_chain`, reason `suite_pq1_not_yet`); a new c1 human cell only where the operator allows it
+    (`suite_legacy_off`)."""
+    suite = C1 if rec.get("v") == 1 else rec.get("suite")
+    if suite not in REGISTRY:
+        raise Refused("suite_unknown")
+    if not REGISTRY[suite]["enabled"]:
+        raise Refused("suite_pq1_not_yet")
+    if suite == C1 and rec.get("t") == "root" and not legacy_allowed:
+        raise Refused("suite_legacy_off")
+
+
 def check_suite(got: str, expected: str) -> None:
     """Step 1b: the frame's suite must be the pair's suite, computed by the receiver from its own pins."""
     if got == expected:
@@ -265,9 +285,9 @@ def open_frame2(fr: dict[str, Any], *, expected_suite: str, my_mesh: str, my_iid
         raise Refused("mesh_id")
     if fr["to_iid"] != my_iid or fr["rcpt_dev"] != my_dev:
         raise Refused("recipient")
-    if fr["exp"] < now - v1.SKEW_S:
+    if fr["exp"] < now - v1.DELIVERY_SKEW_S:
         raise Refused("expired")
-    if fr["exp"] > now + max_ahead_s + v1.SKEW_S:
+    if fr["exp"] > now + max_ahead_s + v1.DELIVERY_SKEW_S:
         raise Refused("exp_too_far")
     key = (fr["from_iid"], fr["from_dev"], fr["msg_id"])
     if key in seen:
@@ -478,20 +498,66 @@ def make_attestation(fmt: str, cred_sk: ec.EllipticCurvePrivateKey, cred_id: byt
         out["sig"] = b64u(signer.sign(ad + sha(cdj), ec.ECDSA(hashes.SHA256())))
         if x5c:
             out["x5c"] = [b64u(c) for c in x5c]
+    elif fmt == U2F_FMT:
+        # WebAuthn §8.6: the U2F key signs 0x00 ‖ rpIdHash ‖ clientDataHash ‖ credentialId ‖ public key point with its
+        # attestation key; the client builds `auth_data` (AAGUID zero, counter 0 for an honest client)
+        assert att_sk is not None and x5c
+        data = b"\x00" + sha(rp_id.encode()) + sha(cdj) + cred_id + p256_pk(cred_sk)
+        out["sig"] = b64u(att_sk.sign(data, ec.ECDSA(hashes.SHA256())))
+        out["x5c"] = [b64u(c) for c in x5c]
     return out
 
 
+U2F_FMT = "fido-u2f"
+
+
+def acki_of(cert: x509.Certificate) -> str:
+    """FIDO MDS3 `attestationCertificateKeyIdentifiers`: the lowercase hex SHA-1 of the attestation certificate's
+    subjectPublicKey bit string (RFC 5280 §4.2.1.2 method 1), here for P-256 keys: the uncompressed point. A key that
+    isn't P-256 is a ValueError."""
+    from cryptography.hazmat.primitives import serialization as _ser
+    pk = cert.public_key()
+    if not isinstance(pk, ec.EllipticCurvePublicKey) or not isinstance(pk.curve, ec.SECP256R1):
+        raise ValueError("acki key")
+    point = pk.public_bytes(_ser.Encoding.X962, _ser.PublicFormat.UncompressedPoint)
+    return hashlib.sha1(point).hexdigest()  # noqa: S324 — the identifier MDS3 defines, not a security hash
+
+
+def _valid_at(chain: list[x509.Certificate], at: int) -> None:
+    import datetime as _dt
+    t = _dt.datetime.fromtimestamp(at, _dt.timezone.utc)
+    for c in chain:
+        if not c.not_valid_before_utc <= t <= c.not_valid_after_utc:
+            raise ValueError("validity")
+
+
 def check_attestation(att: dict[str, Any] | None, cred: dict[str, Any], challenge: bytes, human_iid_: str,
-                      mds: dict[str, Any], now: int, key_origin_host: str) -> int:
-    """§34.16.1: a decide credential's registration (create) with direct attestation, in order."""
+                      mds: dict[str, Any], now: int, key_origin_host: str, *, at: int | None = None) -> int:
+    """§34.16.1: a decide credential's registration (create) with direct attestation, in order, for `fmt` `packed`
+    and `fido-u2f`. Certificates are checked at `at`, the registering record's signed time (§34.16.1 check 6); an
+    `at` more than the delivery skew ahead of the verifier's clock `now` is `record_time_ahead` (the registry's
+    answer; a proxy gives such a record no verdict yet). `at` None: `now` (a caller without a record)."""
     if not isinstance(att, dict):
         raise Refused("presence_required")
-    if att.get("fmt") == "none":
+    fmt = att.get("fmt")
+    if fmt == "none":
         raise Refused("attestation_none")
-    if att.get("fmt") != "packed":
-        raise Refused("attestation_format")                    # tpm: WebAuthn §8.3, not in these vectors
+    if fmt not in ("packed", U2F_FMT):
+        raise Refused("attestation_format")                    # tpm: WebAuthn §8.3, not accepted in this draft
     if not att.get("x5c"):
         raise Refused("attestation_self")
+    if fmt == U2F_FMT:
+        try:
+            u2f_leaf = x509.load_der_x509_certificate(unb64u(att["x5c"][0])) if len(att["x5c"]) == 1 else None
+            acki = acki_of(u2f_leaf) if u2f_leaf is not None else None
+        except Exception:  # noqa: BLE001
+            acki = None
+        if acki is None:
+            raise Refused("attestation_format")                # exactly one certificate, a P-256 key
+    if at is None:
+        at = now
+    if at > now + v1.DELIVERY_SKEW_S:
+        raise Refused("record_time_ahead")
     rp_id, origin = binding(cred["kind"], human_iid_, key_origin_host)
     if cred["rp_id"] != rp_id or cred["origin"] != origin:
         raise Refused("presence_binding")
@@ -518,6 +584,9 @@ def check_attestation(att: dict[str, Any] | None, cred: dict[str, Any], challeng
         raise Refused("attestation_mismatch") from None
     if b64u(cred_id) != cred["cred_id"] or key != cose_ec2(unb64u(cred["pk"])):
         raise Refused("attestation_mismatch")
+    if fmt == U2F_FMT:
+        _check_u2f(att, cred, ad, cred_id, u2f_leaf, acki, mds, at)
+        return count
     if aaguid.hex() not in mds["allow"] or aaguid.hex() in mds.get("compromised", ()):
         raise Refused("aaguid_not_allowed")
     try:
@@ -533,11 +602,7 @@ def check_attestation(att: dict[str, Any] | None, cred: dict[str, Any], challeng
                 raise Refused("attestation_mismatch")
         except x509.ExtensionNotFound:
             pass
-        import datetime as _dt
-        t = _dt.datetime.fromtimestamp(now, _dt.timezone.utc)
-        for c in chain:
-            if not c.not_valid_before_utc <= t <= c.not_valid_after_utc:
-                raise ValueError("validity")
+        _valid_at(chain, at)                                   # at the registration's signed `at`, not the clock
         for a, b in zip(chain, chain[1:]):
             a.verify_directly_issued_by(b)
         top = chain[-1]
@@ -553,6 +618,34 @@ def check_attestation(att: dict[str, Any] | None, cred: dict[str, Any], challeng
     except Exception:  # noqa: BLE001
         raise Refused("attestation_signature") from None
     return count
+
+
+def _check_u2f(att: dict[str, Any], cred: dict[str, Any], ad: bytes, cred_id: bytes, leaf: x509.Certificate,
+               acki: str, mds: dict[str, Any], at: int) -> None:
+    """§34.16.1 "U2F-only security keys at level 2" (WebAuthn §8.6), after the checks `packed` shares: touch only
+    (`uv` false, else `presence_uv`); counter 0 and AAGUID all zeros (`attestation_mismatch`: the client builds
+    `auth_data`, the U2F signature doesn't cover it); the ACKI on `allow_acki` and not on `compromised_acki`, which
+    wins (`aaguid_not_allowed`); the one certificate valid at `at` and issued by (or being) a root `roots_acki` lists
+    for that ACKI (`attestation_chain`); the U2F signature (`attestation_signature`). The early-Yubico certificate fix
+    (informative in §34.16.1) isn't applied here: such a certificate is `attestation_chain`."""
+    if cred.get("uv") is not False:
+        raise Refused("presence_uv")                           # U2F can't verify the user
+    if ad[33:37] != bytes(4) or any(ad[37:53]):
+        raise Refused("attestation_mismatch")
+    if acki not in mds.get("allow_acki", ()) or acki in mds.get("compromised_acki", ()):
+        raise Refused("aaguid_not_allowed")
+    try:
+        roots = [x509.load_der_x509_certificate(unb64u(c)) for c in mds.get("roots_acki", {}).get(acki, [])]
+        _valid_at([leaf], at)
+        if not any(_issued_or_same(leaf, r_) for r_ in roots):
+            raise ValueError("root")
+    except Exception:  # noqa: BLE001
+        raise Refused("attestation_chain") from None
+    data = b"\x00" + ad[:32] + sha(unb64u(att["client_data_json"])) + cred_id + unb64u(cred["pk"])
+    try:
+        leaf.public_key().verify(unb64u(att["sig"]), data, ec.ECDSA(hashes.SHA256()))
+    except Exception:  # noqa: BLE001
+        raise Refused("attestation_signature") from None
 
 
 def _issued_or_same(cert: x509.Certificate, root: x509.Certificate) -> bool:
@@ -649,7 +742,9 @@ def check_presence_reg(r: dict[str, Any], lvl: int | None, suite: str, human_iid
     if lvl == 2:
         if mds is None:
             raise Refused("snapshot_unavailable")             # no usable MDS snapshot: no new level 2
-        return check_attestation(pr.get("attestation"), pr, ch, human_iid_, mds, now, key_origin_host)
+        at = r.get("at")
+        return check_attestation(pr.get("attestation"), pr, ch, human_iid_, mds, now, key_origin_host,
+                                 at=at if isinstance(at, int) and not isinstance(at, bool) else None)
     return check_creation(pr.get("attestation"), pr, ch, human_iid_, key_origin_host)
 
 
@@ -747,7 +842,9 @@ def verify_chain2(recs: list[dict[str, Any]], *, mesh_id: str, member_id: str,
     vouched: dict[str, bool] = {d: False for d in live}
     held = False                                                # §34.17.4: ever a level-1 or level-2 device?
 
-    def new_keys(r: dict[str, Any], lvl: int | None) -> None:
+    def new_keys(r: dict[str, Any], lvl: int | None, *, register: bool = True) -> None:
+        """The new keys' rules, then the credential's registration at its level. `register=False`: an `upgrade` that
+        keeps its credential, whose creation (and at level 2 its attestation) is never checked again (§34.17.1)."""
         if not sign_key_ok(r["suite"], unb64u(r["sign_pk"])) or not xwing_pk_ok(unb64u(r["seal_pk"])):
             raise Refused("bad_key")
         if len(unb64u(r["sign_pk"])) != REGISTRY[r["suite"]]["sign_pk_len"]:
@@ -758,6 +855,12 @@ def verify_chain2(recs: list[dict[str, Any]], *, mesh_id: str, member_id: str,
         if comps & used:
             raise Refused("key_reused")
         used.update(comps)
+        if not register:
+            try:
+                ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), unb64u(r["presence"]["pk"]))
+            except ValueError:
+                raise Refused("bad_key") from None
+            return
         counts[r["dev"]] = check_presence_reg(r, lvl, r["suite"], hiid, key_origin_host, mds, now)
 
     def by_presence(r: dict[str, Any], signer_dev: str) -> None:
@@ -818,9 +921,13 @@ def verify_chain2(recs: list[dict[str, Any]], *, mesh_id: str, member_id: str,
             if had:
                 by_presence(r, r["dev"])                      # the CURRENTLY registered credential approves it
             mark = counts.get(r["dev"], 0)
-            new_keys(r, lvl)
+            # §34.17.1 "How a credentialed upgrade is checked": a kept credential is compared with the stored one
+            # (above) and bound to the new keys by `by_presence`; its creation and attestation are never re-run
+            # (they were over the old keys, and the certificates may have expired since)
+            kept = had and r.get("presence") is not None
+            new_keys(r, lvl, register=not kept)
             if had:
-                counts[r["dev"]] = max(mark, counts[r["dev"]])  # never lower the clone-detection mark
+                counts[r["dev"]] = max(mark, counts.get(r["dev"], 0))  # never lower the clone-detection mark
             live[r["dev"]] = r
             vouched[r["dev"]] = bool(lvl is not None and had and vouched.get(r["dev"]))
             level[r["dev"]] = lvl

@@ -1,12 +1,13 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # a4sx mesh conformance suite (skeleton)
 
-**Status: DRAFT, not independently reviewed. Written against spec v0.12; it covers a subset of the requirements.**
+**Status: DRAFT, not independently reviewed. Written against spec v0.12 and updated for v0.12.5 where listed; it covers
+a subset of the requirements.**
 
 A black-box test suite for the **a4sx mesh protocol**: point it at a mesh registry and it reports pass, fail or skip
-for the requirements listed in [`_lib/reqs.py`](_lib/reqs.py) (91 of them), each with the spec section it comes from.
-Those requirements are a **subset** of the mesh registry spec, written against v0.12; the published spec is v0.12.4,
-and where the two differ the spec wins (`KNOWN-ISSUES.md`, KI-8). It also checks the human-cell test vectors of the
+for the requirements listed in [`_lib/reqs.py`](_lib/reqs.py) (92 of them), each with the spec section it comes from.
+Those requirements are a **subset** of the mesh registry spec, written against v0.12 and updated for v0.12.5 where
+listed (the 60 s delivery skew, the keys document); where the two differ the spec wins (`KNOWN-ISSUES.md`, KI-8). It also checks the human-cell test vectors of the
 legacy suite `a4sx-hc-c1` (§34.12) offline, so a proxy or browser implementation can check its cryptography without
 a server; the `a4sx-hc-pq1` / `a4sx-hc-pqk1` vectors (§34.15.9) are not in the suite yet (see "Vectors"); `pqk1` is
 the suite of every new human cell in this draft, and the registry refuses `pq1` records (§34.13).
@@ -18,8 +19,8 @@ This is a **skeleton**. What it covers:
 
 - wire conventions, JWKS, the error envelope and discovery (§1.5, §4.6, §5.0, §6.1, §7.3);
 - instance registration, member tokens and PoP (§2.5, §4.3, §4.4, §5.6);
-- peer records (§2.6, §5.7, §8.1, §8.3), the held count (§32) and a cell's c1 keys in the v0.12 record form (§34.5;
-  see `KNOWN-ISSUES.md`, KI-8);
+- peer records (§2.6, §5.7, §8.1, §8.3), the held count (§32), a cell's c1 keys in the record or its `keys_ref`
+  (§34.5, §34.15.5), and the keys document route `PUT …/cells/self/keys` (§34.15.5, `MR-KEYS-3`);
 - revocation lists (§4.7, §5.8);
 - the delivery claim and the delivery setting (§28.8);
 - the human-cell hold routes while the human cell is off (§34, §15);
@@ -86,14 +87,14 @@ requirement has neither a test nor a listed gap.
 |---|---|---|
 | `test_10_wire.py` | `MR-WIRE-*` | §1.5 conventions, §4.6 JWKS, §5.0, §6.1 error envelope, §7.3 |
 | `test_20_tokens_pop.py` | `MR-INST-*`, `MR-TOK-*`, `MR-POP-*` | §2.5, §4.3 PoP, §4.4 member token, §5.6 |
-| `test_30_peers.py` | `MR-PEER-*`, `MR-HELD-*`, `MR-KEYS-*` | §2.6, §5.7, §8.1, §8.3; §32 held count; §34.5 cell keys (v0.12 record form) |
+| `test_30_peers.py` | `MR-PEER-*`, `MR-HELD-*`, `MR-KEYS-*` | §2.6, §5.7, §8.1, §8.3; §32 held count; §34.5 cell keys (the v0.12 record form or `keys_ref`); §34.15.5 the keys document route (`MR-KEYS-3`) |
 | `test_40_revocations.py` | `MR-REV-*` | §4.7 lists, §5.8 link tokens |
 | `test_50_receipts.py` | `MR-RCPT-*` | §28.8 the delivery claim and setting |
 | `test_55_holds.py` | `MR-HOLD-*` | §34 human cell routes (§15 flag rule) |
 | `test_60_wake.py` | `MR-WAKE-*` | §37 wake hooks (§37.2 routes, §37.3 the wake request); §35.3 |
 | `test_70_refusals.py` | `MR-ERR-*` | §6.2 exact codes per credential |
 | `test_80_pause.py` | `MR-PAUSE-*` | §35 pause |
-| `test_90_vectors.py` | `MR-HC-*`, `MR-HOLD-2` | §34.12 c1 vectors HC-1…6, HC-N1…N35 (offline) |
+| `test_90_vectors.py` | `MR-HC-*`, `MR-HOLD-2` | §34.12 c1 vectors HC-1…6, HC-N1…N37 (offline) |
 | `test_00_suite.py` | `MR-SUITE-*` | the suite's own hygiene |
 | `test_99_gaps.py` | every listed gap | an explicit skip with its section |
 
@@ -109,7 +110,7 @@ reason, and the flag-off behaviour itself is a requirement (`MR-HELD-1`, `MR-KEY
 
 ```json
 {
-  "suite": "a4sx-mesh-conformance", "suite_version": "0.1.0", "spec": "a4sx mesh registry v0.12",
+  "suite": "a4sx-mesh-conformance", "suite_version": "0.1.0", "spec": "a4sx mesh registry v0.12.5",
   "finished_at": "2026-12-03T12:00:00Z", "target": "url",
   "observed": {"held_count": "on", "pause": "off", "wake_hooks": "off", "human_cell": "off"},
   "summary": {"requirements": {"pass": 50, "skip": 30, "fail": 1}, "tests": {"passed": 100, "skipped": 40, "failed": 2},
@@ -134,8 +135,8 @@ The human cell has **three suites** (§34.15.1) and **two shared vector files**,
 
 | File | Suites | What | Spec |
 |---|---|---|---|
-| `human-cell-v1.json` | `a4sx-hc-c1` (legacy, no quantum-safe encryption) | HC-1…HC-6, 35 negatives, the RFC 9180 cases | §34.12 |
-| `human-cell-pq1.json` | `a4sx-hc-pq1` (specified, not enabled in this draft: `suite_pq1_not_yet`) and `a4sx-hc-pqk1` (the default in this draft: every new human cell) | PQ-1…PQ-14 (PQ-9: a `pqk1` chain whose `decide` device is upgraded to `pq1`, re-registering its own credential, and a `pqk1` frame. The registry refuses every `pq1` record today (`suite_pq1_not_yet`, its policy gate), but that gate is the registry's alone: **every verifier must still pass PQ-9**, and it checks the upgrade's credential by equality with the stored one, without a second creation check (§34.17.1; the reference layout in `vectors/` still makes the creation check, see `KNOWN-ISSUES.md` KI-3). PQ-11: a c1 device upgraded to `pqk1`; PQ-12…PQ-14: the approval levels, the bootstrap and a c1 self-removal), 61 negatives (PQ-N1…PQ-N61), the presence and attestation cases of §34.16 and the test MDS snapshot | §34.15.9 |
+| `human-cell-v1.json` | `a4sx-hc-c1` (legacy, classical only) | HC-1…HC-6, 37 negatives (HC-N36 and HC-N37, v0.12.5: the 60 s delivery skew), the RFC 9180 cases | §34.12 |
+| `human-cell-pq1.json` | `a4sx-hc-pq1` (specified, not enabled in this draft: `suite_pq1_not_yet`) and `a4sx-hc-pqk1` (the default in this draft, and interim: every new human cell) | PQ-1…PQ-14 (PQ-9: a `pqk1` chain whose `decide` device is upgraded to `pq1`, re-registering its own credential, and a `pqk1` frame. The registry refuses every `pq1` record today (`suite_pq1_not_yet`, its policy gate), but that gate is the registry's alone: **every verifier must still pass PQ-9**, and since v0.12.2 it checks the upgrade's credential by equality with the stored one, without a second creation check (§34.17.1). PQ-11: a c1 device upgraded to `pqk1`; PQ-12…PQ-14, new in v0.12.1: the approval levels, the bootstrap and a c1 self-removal; PQ-15, new in v0.12.5: a level-2 `fido-u2f` registration), 69 negatives (PQ-N49…PQ-N61 new in v0.12.1; PQ-N62…PQ-N69 new in v0.12.5: the 60 s delivery skew and the `fido-u2f` refusals), the presence and attestation cases of §34.16 and the test MDS snapshot (with `allow_acki`, `compromised_acki` and `roots_acki` since v0.12.5) | §34.15.9 |
 
 This suite carries a copy of the c1 file only (`vectors/human-cell-v1.json`), computed with pyca `cryptography` from
 fixed seeds, and runs it offline; `_lib/hc.py` is the reference layout and check order those tests use. The pq1 file

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.4 (public Draft)
+# a4sx mesh registry — v0.12.5 (public Draft)
 
-> **Status: DRAFT v0.12.4 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.5 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -68,10 +68,44 @@ A signed-in person, or an agent acting for that person with a scoped key, can:
 
 ### 1.5 Conventions
 
-- All routes are relative to the registry origin. Bodies are JSON (`application/json`), at most 16 KiB.
+- All routes are relative to the registry origin. Request bodies are JSON (`application/json`), at most **16 KiB**
+  unless a route's row says otherwise; the larger caps are `PUT …/policy` and `POST …/policy/test` (288 KiB, §26.2)
+  and `PUT …/cells/self/keys` (32 KiB, §34.15.5), all listed in §14. A body over its route's cap answers
+  `400 body_too_large`. The caps are on request bodies only; answers have no general cap (a `GET …/chain`
+  answer can reach about 320 KiB, §34.15.6).
 - Timestamps are RFC 3339 UTC strings with a `Z` suffix. Durations ending in `_s` are integer seconds.
-- Ids are a type prefix plus 32 lowercase hex characters (128 random bits): `msh_`, `mbr_`, `inv_`, `jrq_`,
-  `ins_`, `wsl_`, `fed_`, `mrg_`, `rdv_`, `cfi_`, `trf_` (a transfer offer, §18.3). Ids are opaque; clients MUST NOT parse them beyond the prefix.
+- Ids are a type prefix plus 32 lowercase hex characters (128 random bits): `msh_` (mesh), `mbr_` (member),
+  `inv_` (invite), `jrq_` (join request), `ins_` (instance; a human cell's is derived from its root keys, §34.1),
+  `wsl_` (workspace link), `fed_` (federation), `mrg_` (merge), `rdv_` (rendezvous), `cfi_` (a confirm intent,
+  `intent_id`, §4.9), `trf_` (a transfer offer, §18.3), `pch_` (a policy change, §25), `clm_` (a cell claim, §20),
+  `mky_` (a key's pseudonymous registry id, §2.5), `rl_` (a relay link, §24.2), `mpc_` (a pairing code's record,
+  `precode_id`, §17.12; the code itself is a secret, below), and, derived rather than random,
+  `mcr_` (a claim's event reference, §20.11). `mrk_` (a removal marker, §2.2) is internal and never returned. Ids of
+  other shapes: `uid_h` is `h_` + 16 base64url characters (§2.2); a human-cell device id is `dev_` + 16 hex (§34.2);
+  a sealed frame's `msg_id`, a `vs_id` and a human cell's hold id (`hold_id`, the proxy's own, §34.9) are 128 random
+  bits as base64url (22 characters); a conversation id (`conv`, §26.8) is a ULID (26 characters of Crockford
+  base32); a reach hold's `hold_id` (§34.1) is an opaque string of at most 64 characters from the base64url
+  alphabet. Ids the registry takes from elsewhere keep their own shape: `tenant_id` names a platform workspace (§2.8,
+  an opaque string), `launch_id` is the proxy's (22–64 base64url characters, §5.6), and a `launch_profile_id` is 1–64
+  characters of `a`–`z`, `0`–`9`, `_` and `-`, starting with a letter or digit (§20.14). Codes and secrets
+  (`a4sx_mpc_…`, `a4sx_mcc_…`, `a4sx_mpt_…`, `a4sx_hho_…`, `a4sx_mlink_…`) are not ids. Ids are opaque: clients MUST
+  NOT parse them beyond the prefix, and a client that checks an id's shape MUST accept every shape listed here.
+- **Canonical JSON: two encodings.** Every place that hashes, signs or measures a JSON value names one of these:
+  - **JCS**: RFC 8785 (UTF-8, no whitespace, keys sorted by their UTF-16 code units, numbers as ECMAScript writes
+    them). Used by the aid's inception (§2.5: its bytes are the literal shown there, ASCII only, the same under either
+    encoding), the grants document's size limit and its `document_sha256` (§26.2, §26.9), and everything in §34
+    (chain records and their hashes, frame bodies, items, decisions, keys documents and `keys_ref`, presence
+    challenges).
+  - **ASCII JSON**: keys sorted by Unicode code point, no whitespace (`,` and `:` as separators), `"` and `\` as
+    `\"` and `\\`, the controls U+0008, U+000C, U+000A, U+000D and U+0009 as `\b`, `\f`, `\n`, `\r` and `\t`, and
+    every other character outside U+0020–U+007E as `\uXXXX` with lowercase hex (above U+FFFF, as a UTF-16 surrogate
+    pair); `/` is not escaped. Integers are written in decimal; a number with a fraction or an exponent as the
+    shortest decimal that reads back as the same IEEE 754 double, in Python's `repr` form (`1.0`, `1e-05`,
+    `1e+16`); NaN and the infinities are refused. These are exactly the bytes Python's standard JSON encoder writes
+    with sorted keys, `,` and `:` as separators and its default ASCII escaping. Used by the instance registration
+    `proof` (§5.6) and the `via` message signature (§8.4), unchanged on the wire since they were introduced.
+  The two differ on any non-ASCII character and on numbers (JCS writes `1.0` as `1`), so an implementation needs
+  both and uses each only where it is named.
 - Errors use the platform error shape: `{"error": {"code", "message", "details", "request_id"}}`.
   Codes are listed in §6.
 - "Scrubbed" free text passes through the platform secret filter. Text that still looks like a credential after
@@ -200,7 +234,7 @@ by a self-asserted value.
 |---|---|---|
 | `instance_id` | string | `ins_…`. Used as `sub` in member tokens. |
 | `mesh_id` · `member_id` | string | Owner of the instance. |
-| `aid` | string | The **mesh aid**, `I` + 43 base64url chars, **derived from the instance key**. It is the SHA-256 of the canonical inception `{"b":[],"bt":0,"k":["ed25519:<base64url raw 32-byte public key>"],"nt":[],"v":"a4sx-icp-0"}`: the ipc-proxy's inception format, with sorted keys, no spaces, and the instance key as its only `k`. The registry recomputes it from `pop_spki` and refuses any other value (`400 bad_aid`), so nobody can claim another instance's `aid` without its key. Because the key is per mesh, so is the mesh aid. The proxy's local (island) aid is unchanged and never sent to the registry. |
+| `aid` | string | The **mesh aid**, `I` + 43 base64url chars, **derived from the instance key**. It is the SHA-256 of the canonical inception (JCS, §1.5) `{"b":[],"bt":0,"k":["ed25519:<base64url raw 32-byte public key>"],"nt":[],"v":"a4sx-icp-0"}`: the ipc-proxy's inception format, with sorted keys, no spaces, and the instance key as its only `k`. The registry recomputes it from `pop_spki` and refuses any other value (`400 bad_aid`), so nobody can claim another instance's `aid` without its key. Because the key is per mesh, so is the mesh aid. The proxy's local (island) aid is unchanged and never sent to the registry. |
 | `name` | string | Same pattern as a mesh name, 1–64. Display only; not unique (§11.4 handles collisions on merge). |
 | `key_alg` | enum | `ed25519` (the only value). |
 | `pop_spki` | string | base64url of the DER SubjectPublicKeyInfo of the proxy's instance key; ≤512 bytes decoded. |
@@ -909,7 +943,7 @@ An admin cannot remove, suspend or demote the owner, or another admin unless the
 | Route | Auth | Body | Response | Errors |
 |---|---|---|---|---|
 | `GET /meshes/{mesh_id}/instances` | S · J (own) · A (all) | — | `200 {instances: [instance]}`; for an S also `presence`, `last_seen`, `reach` (§17.5) | |
-| `POST /meshes/{mesh_id}/instances` | J, instance-capable only (pairing-bound or pinned to this mesh, §4.2), for the member's own `active` membership | `{aid, name, key_alg: ed25519, pop_spki, pop_cert, isolation, os?, client_version?, proof}` (`os` and `client_version`: §17.7) — `proof` is a PoP value (§4.3) with `instance_id` `new` (`v1.new.<ts>.<nonce>.<sig>`), signed by the **new** key (the one in `pop_spki`): Ed25519 over the §4.3 PoP input for this request (`POST`, its path and query as sent, `ts`, `nonce`), where the body hash is the hex SHA-256 of the request body **without `proof`**, serialised with sorted keys, no whitespace (`,` and `:` separators) and every non-ASCII character escaped as `\uXXXX` (ASCII output, as Python's JSON encoder writes it with sorted keys, `,` and `:` separators and ASCII escaping). This is **not** RFC 8785 (JCS emits raw UTF-8 and ES6 numbers); for today's fields (ASCII strings, no floats) the two agree. The registry rebuilds these bytes from the parsed body, so the wire formatting doesn't matter, and every field except `proof` is covered, unknown and optional ones included. `ts` is within ±120 s; the nonce is remembered for 5 minutes per new key (its `spki_s256`), and a registry that may have lost remembered nonces refuses a `ts` from before the point it may have lost them. Any failure is `401 pop_invalid` | `201 {instance}`; the same key already active in this mesh answers `200` with the existing instance (idempotent) | `400 bad_pop_key` · `bad_aid` (not the aid derived from `pop_spki`) · `bad_mesh_name`; `401 pop_invalid`; `403 member_inactive` · `key_in_use` (that key is registered to another member) |
+| `POST /meshes/{mesh_id}/instances` | J, instance-capable only (pairing-bound or pinned to this mesh, §4.2), for the member's own `active` membership | `{aid, name, key_alg: ed25519, pop_spki, pop_cert, isolation, os?, client_version?, proof}` (`os` and `client_version`: §17.7) — `proof` is a PoP value (§4.3) with `instance_id` `new` (`v1.new.<ts>.<nonce>.<sig>`), signed by the **new** key (the one in `pop_spki`): Ed25519 over the §4.3 PoP input for this request (`POST`, its path and query as sent, `ts`, `nonce`), where the body hash is the hex SHA-256 of the request body **without `proof`** in the **ASCII JSON** encoding of §1.5 (sorted keys, no whitespace, every character outside U+0020–U+007E escaped as `\uXXXX`). This is **not** JCS: a `name` or another field with a non-ASCII character hashes differently under JCS, and the proof is over the ASCII JSON bytes. The registry rebuilds these bytes from the parsed body, so the wire formatting doesn't matter, and every field except `proof` is covered, unknown and optional ones included. `ts` is within ±120 s; the nonce is remembered for 5 minutes per new key (its `spki_s256`), and a registry that may have lost remembered nonces refuses a `ts` from before the point it may have lost them. Any failure is `401 pop_invalid` | `201 {instance}`; the same key already active in this mesh answers `200` with the existing instance (idempotent) | `400 bad_pop_key` · `bad_aid` (not the aid derived from `pop_spki`) · `bad_mesh_name`; `401 pop_invalid`; `403 member_inactive` · `key_in_use` (that key is registered to another member) |
 | `DELETE /meshes/{mesh_id}/instances/{instance_id}` | S · J (own) · S(admin) · A | — | `204`; writes an `instance` revocation | `404 instance_not_found`; on a human cell (§34.1) `409 human_cell_self_remove` to its own person and `404 instance_not_found` to everyone else |
 | `PATCH /meshes/{mesh_id}/instances/{instance_id}` (§17.6) | S (own) · S(admin) | `{name}` | `200 {instance}` | `400 bad_mesh_name` · `bad_field`; `403 mesh_role_required` · `member_inactive`; `404 instance_not_found`; `409 mesh_archived` |
 | `POST /meshes/{mesh_id}/instances/{instance_id}/approve` (§17.11) | S(admin) opens a confirm intent; H confirms · A: `409 needs_signin` | — | `202 {intent_id, confirm_url, expires_at}` | `403 mesh_role_required`; `404 instance_not_found`; `409 instance_not_pending` · `mesh_archived` |
@@ -1024,7 +1058,16 @@ Rules:
 - `429` answers carry `details.retry_after_s` and a `Retry-After` header.
 - `503 warming` (the registry starting) carries a `Retry-After` header in seconds. Some routes a running cell needs
   may answer before the others (see the `warming` row of §6.2).
-- New codes MAY be added within v0.x (§16). A client that sees an unknown code MUST treat it by its HTTP status.
+- New codes MAY be added within v0.x (§16). A client that sees an unknown code MUST treat it by its HTTP status,
+  and this one rule holds for every route (§27.3 applies it to access-rule changes):
+  - **an unknown code on a 4xx** is a refusal: nothing changed, the client shows the code's `message` and doesn't
+    retry the same request unchanged (a `429` is retried after `Retry-After`, above);
+  - **an unknown code on a 5xx** is a failure, not a refusal: the client doesn't know whether a non-idempotent
+    request took effect, so it re-reads the state before it repeats one. On a `503` it waits for `Retry-After` (or,
+    without one, at least 30 s) and may retry; any other 5xx it reports;
+  - **a 2xx status a route's row doesn't list** is a success whose answer the client doesn't rely on: it reads only
+    the fields it knows (§16) and, where the outcome matters (a change applied or only pending), re-reads the
+    resource. It never reads an unknown 2xx as a refusal or as "applied" on its own.
 
 ### 6.2 Registry codes
 
@@ -1035,7 +1078,7 @@ Rules:
 | 400 | `bad_visibility` | `visibility` is `public` or unknown. | "A mesh can be private or unlisted. Public meshes aren't available yet." |
 | 400 | `bad_field` | Any other field breaks its rule (§2). `details.field` names it. | "One of the fields isn't valid." |
 | 400 | `bad_query` | A query parameter breaks its rule. | "One of the search options isn't valid." |
-| 400 | `body_too_large` | The body exceeds 16 KiB. | "That request is too large." |
+| 400 | `body_too_large` | The request body exceeds its route's cap: 16 KiB, except `PUT …/policy` and `POST …/policy/test` (288 KiB, §26.2) and `PUT …/cells/self/keys` (32 KiB, §34.15.5) (§1.5, §14). | "That request is too large." |
 | 400 | `credential_detected` | A free-text field still looks like a credential after scrubbing. | "That text looks like it contains a secret, so it wasn't saved. Remove it and try again." |
 | 400 | `reserved_field` | A reserved field (`allow_operators`; only while the tags flag is on and only in registry requests: `policy_mode`, `attended`, §2.1, §2.5) is set. | "That option isn't available yet." |
 | 400 | `confirm_mismatch` | The typed name doesn't match. | "The name you typed doesn't match. Type it exactly to confirm." |
@@ -1526,7 +1569,10 @@ Test vector (the observed public addresses are the registry's view of each insta
    SHA-256 of the server certificate's DER SPKI. It MUST equal the expected `pop_spki_s256` from the peer record
    it dialled, and, after the hello, the server token's `cnf.spki_s256` (§4.8 steps 1 and 5).
 3. **Frames.** After TLS, both sides exchange frames: a 4-byte big-endian length, then UTF-8 JSON, at most
-   256 KiB (`frame_too_large` otherwise). Every frame has a `t` (type).
+   256 KiB (`frame_too_large` otherwise). Every frame has a `t` (type). This cap is the JSON frame's, inside the TLS
+   session, on every peer link: direct, and spliced over the relay (§24), where the relay's 16 KiB (`frame_max`,
+   §24.6) is the size of the WebSocket messages that carry the TLS bytes, never of a frame. A 100 KiB message is legal
+   on both.
 4. **Hello (dialler first).**
    - Right after TLS, the client checks the pin (step 2) and only then sends `{"t": "hello", "v":
      "a4sx-mesh/0.1", "role": "client", "n_c": "<16 random bytes>", "ts": <Unix seconds>, "member_token": "…",
@@ -1641,7 +1687,7 @@ Both nonces are fresh, so a hello or an accept recorded on one session fails on 
 
 - `sig` is Ed25519 by the origin's key over the UTF-8 of `"a4sx-mesh-vmsg/1\n"`, followed by these lines joined by
   `\n`: `vs_id`, `from_mesh`, `from_instance`, `to_mesh`, `to_instance`, `ctr`, `ts`, and the hex SHA-256 of the
-  canonical JSON (sorted keys, no spaces) of `msg`.
+  **ASCII JSON** (§1.5) of `msg`. A message's text is often not ASCII, so this is not JCS.
 - `ctr` starts at 1 and increases by exactly 1 per direction per session.
 - The receiver refuses a frame with `via_replay` if `ctr` is not the next value, if `ts` is more than 120 s from
   its clock, or if `sig` fails. It then closes the session.
@@ -2585,7 +2631,11 @@ The size caps are part of the protocol:
 
 | Size cap | Value |
 |---|---|
-| Request body | 16 KiB |
+| Request body (every route not listed below) | 16 KiB |
+| Request body of `PUT …/policy` and `POST …/policy/test` (§26.2) | 288 KiB |
+| Request body of `PUT …/cells/self/keys` (§34.15.5) | 32 KiB |
+| Request body of `POST /me/mesh/human/handoff/reply` (§34.17.2; not served in this version) | 16 KiB + 256 bytes (16 640), its `reply` at most 16 KiB as compact JSON |
+| Request body of `POST …/human` (`{"root": …}`) and `POST …/human/{instance_id}/chain` (`{"record": …}`) | 16 KiB (one record ≤ 12 KiB as JCS, §34.15.6) |
 | `name` | 64 |
 | `description` · join `message` | 280 |
 | `note` (invite) · `reason` (archiving a mesh, denying a join request) | 140 |
@@ -2593,8 +2643,10 @@ The size caps are part of the protocol:
 | Peer record | 4 KiB (publisher-set fields) |
 | Candidates per record | 16 |
 | `pop_cert` | 1 KiB |
-| Peer frame | 256 KiB |
-| a cell's keys document (§34.15.5) | 3 entries, 10 KiB each; its PUT body 32 KiB |
+| Peer frame (one length-prefixed JSON frame inside the peer link's TLS, direct or over the relay, §8.2) | 256 KiB |
+| Relay WebSocket message (a binary payload carrying TLS bytes of a spliced link, §24.6) | `frame_max`: 16 KiB to 256 KiB; a proxy sends at most 16 KiB |
+| Human-cell sealed frame (one WebSocket text message, §34.6.4) | the relay's `frame_max` |
+| a cell's keys document (§34.15.5) | 3 entries, 10 KiB each (its PUT body: above) |
 | one chain record (§34.2, §34.15.5) | 12 KiB |
 | `A4sx-Mesh-Device-PoP` header | 6 KiB |
 
@@ -2670,6 +2722,15 @@ stays controlled by the mesh and rendezvous flags alone. Where a deployment appl
   need **v1.0**, with the registry serving both versions in parallel while proxies pinned to v0.x keep working.
 - The peer-link hello carries `v: "a4sx-mesh/0.1"`. A proxy that receives a major version it doesn't support
   closes with `protocol_error`.
+- **Version strings.** The document's version (v0.12.5, in the title) names this text; within v0.x it moves with
+  every published change. The wire versions are separate and move only when their own format changes:
+  `a4sx-mesh/0.1` in the hello is the peer link's (major 0: the v0.x line of this document; minor 1: the frame
+  format and handshake of §8.2, unchanged since they were introduced), so a proxy of this version sends
+  `a4sx-mesh/0.1`; the sealed frame's `v: 1` / `v: 2` and its labels (below), the chain records' `v`, and the token
+  `typ` values are versioned the same way. The vector files carry their own format version (`v`) and, in `spec`,
+  the document version they were last checked against (`mesh-registry v0.12.5 …`); objects made for an earlier
+  version keep their bytes when a later one adds vectors. Where a vector file and this text disagree, this text
+  wins, and the disagreement is a bug in the file.
 - Token `typ` values (`a4sx-mesh-member+jwt`, `a4sx-mesh-link+jwt`, `a4sx-mesh-revocations+jwt`) stay fixed across
   v0.x.
 - **Older clients and proxies.** The optional parts of this document reach a client or proxy that doesn't know them
@@ -4194,7 +4255,10 @@ Abuse caps, not product limits. A relay applies each of these caps; their values
   `429 relay_quota_exceeded` (`account_bytes`).
 - **Idle timeout** of a spliced pair (`4001`).
 - **Largest binary frame payload** (`frame_max`), at least 16 KiB (a proxy sends at most 16 KiB per frame) and at
-  most 256 KiB, announced in every `ready`.
+  most 256 KiB, announced in every `ready`. These are WebSocket messages carrying the spliced link's TLS bytes (a
+  proxy cuts its TLS stream into messages of at most 16 KiB); the peer-link JSON frames inside that TLS keep their own
+  256 KiB cap (§8.2). A human-cell sealed frame (§34.6.4) is the one JSON object that is itself a relay message (a
+  text message on `op=human` / `op=post`), so it is at most `frame_max`.
 
 A message over **256 KiB** is refused (`1009`) before it is buffered whole, and the relay bounds what it buffers
 per connection. A forward that makes **no progress for 30 s** (the receiving proxy doesn't read) closes the pair
@@ -4850,13 +4914,14 @@ grants-federation flag (§26.16); while it is off nothing names a cell of anothe
   save.) A stale `user:` reference in a `deny` applies again on rejoin, since a deny only removes pairs;
 - every `group:` identity in `grants`, `deny` and `tests` names a group of the document (`unknown_group`); tags
   need not exist (a tag nobody carries matches nothing, and a test catches it);
-- limits: the canonical JSON (sorted keys, no spaces) ≤ **256 KiB** (`413 policy_too_large`, `details.limit:
+- limits: the document as JCS (§1.5) ≤ **256 KiB** (`413 policy_too_large`, `details.limit:
   "document"`); the counts above (`details.limit`: `grants` · `deny` · `groups` · `group_members` · `tests`); and
   the mesh's live cells ≤ **1,000** while it is in grants mode (`details.limit: "cells"`; registrations past it in
   a grants-mode mesh answer `403 cell_limit_reached` with `details.limit: "grants_mesh"`);
 - hidden characters and credential-shaped text in `note` as everywhere (§1.5).
 
-The request body cap of §1.5 (16 KiB) is raised to **288 KiB** for `PUT …/policy` and `POST …/policy/test` only.
+The request body cap of §1.5 (16 KiB) is raised to **288 KiB** for `PUT …/policy` and `POST …/policy/test` only (the
+256 KiB document plus its envelope; §14 lists every cap).
 
 **Tests** run on every save, rollback and mode switch, and on every tag change of a grants-mode mesh (§25.3), against
 the compiled matrix **including the unattended-cell rule** with the cells' current `attended` state:
@@ -5070,7 +5135,9 @@ hold them.
 from **another person's** cells unless a grant names **that cell** (`cell:<instance_id>`, never `*`, `tag:`,
 `group:` or `user:`). Enforced in compilation (§26.3 step 4) **and** at the receiving proxy (§26.6). **In preset mode
 the rule is not enforced** (§26.4), and a mesh stays in preset mode until an admin switches it, which a deployment
-limit may refuse (§27.3). The console shows the badge in both modes.
+limit may refuse (§27.3). **A preset never protects an unattended cell**: under `open` every cell reaches it, other
+people's included, and `own` and `closed` keep other people's cells out by their own rule, not by this one. The
+console shows the badge in both modes; a client that explains it under `open` MUST NOT promise protection.
 
 **Unattended by default.** Every cell counts as unattended unless **both** hold:
 1. **The registry's mark:** the cell's own person marked it attended, in the browser, for its **current launch**:
@@ -5201,7 +5268,7 @@ revoked, another registered). Otherwise `409 policy_changed` and the page re-ren
 pairs, and **every switch out of grants mode**.
 
 **Versions.** Every applied change writes a **version**: `{version (= the policy_rev it produced), at, actor
-{kind, member_id?, key_id?}, intent_id?, kind: grants | rollback | mode, document (canonical), document_sha256,
+{kind, member_id?, key_id?}, intent_id?, kind: grants | rollback | mode, document (canonical), document_sha256 (hex SHA-256 of its JCS, §1.5),
 widening, diff: {structural: [...], gained: n, lost: n, gained_sample ≤ 50, lost_sample ≤ 50}, tests: {passed:
 n}}` and one change record (§25.5, `kind: grants`, the diff summary only). Tag changes and `attended` changes write
 change records but not document versions (the document didn't change); the version list shows them interleaved
@@ -5509,7 +5576,9 @@ matrix and §26.12):
   it, and you see which first."
 - Matrix title: "Who can message whom"; axis labels "From" (rows) and "To" (columns).
 - Values: "Off" · "One way" · "Both ways"; mark "replies". Sources: "Direct permit" · "via group {name}" · "via tag
-  {name}" · "via {person}'s cells" · "via everyone in this mesh" · "by the {preset} preset". Blocked: "Blocked by a
+  {name}" · for a person rule (`user:` or `user:self`), "same person ({person})" when both cells are that person's own
+  and "via a rule for {person}'s cells" otherwise (also when the cells aren't known; "a former member" for a member
+  who left) · "via everyone in this mesh" · "by the {preset} preset". Blocked: "Blocked by a
   deny rule" · "Needs a direct permit: {cell} is unattended and belongs to someone else" · "No rule allows this".
   Presence: "Online" · "Offline". Local: "Allowed on {cell}'s computer (reported {ago}, not checked by the
   server)" · "One side only: {other}'s computer has no allow, so its messages are refused there."
@@ -5682,12 +5751,19 @@ answers `503 limit_check_unavailable` (fail closed). It MUST NOT refuse, for a l
 - **leaving grants mode for a preset** (§26.4). It is not a tightening (it can widen: local allows apply again, the
   rules' denies stop) and keeps its own typed confirmation, but presets are always available.
 
+*Informative.* The reference deployment limits only **group, tag, person or wildcard permits**: a widening whose rules hold a permit
+naming a group, a tag, a person, `user:self` or `*`. A permit between two named cells (`cell:` → `cell:`, one way or
+both) is never limited, at any mesh size, and neither are blocks, tightenings or the switch to grants mode (it
+starts with no rules). A mesh that still holds group, tag, person or wildcard permits after its limits were lowered keeps
+them and can't grow past the lower limits until they are removed (single pairs may stay).
+
 Rules already set stay in force when an account's limits are lowered; the owner and admins can still tighten them.
 Reading, testing and explaining the policy are not limited. **A limit that refuses the switch to grants mode leaves
 the unattended-cell rule unenforced on that mesh**, because that rule is enforced in grants mode only (§26.7).
 
-A deployment may answer further codes for its own limits; a client treats an unknown code as a refusal and shows the
-code's message.
+A deployment may answer further codes for its own limits. A client handles an unknown code by its HTTP status (§6.1):
+on a 4xx a client treats an unknown code as a refusal (nothing changed; it shows the code's message), on a `503` the
+check couldn't run (wait for `Retry-After`, then retry), and on another 5xx it is a failure the client reports.
 
 ## 28. Delivery receipts
 
@@ -6185,8 +6261,10 @@ publishes, and the page names the local command that opens them.
 
 ### 32.4 Cells that don't report
 
-Cells whose harness reports no holds the proxy can count may omit `held`; the dashboard then
-shows no inbox line for them, which is not the same as "nothing held". Older proxies omit it too.
+Cells whose harness reports no holds the proxy can count may omit `held`, **unless the cell is held for
+approval by its proxy** (§34.8): then the proxy holds the messages itself and the count is its own and exact,
+whatever the harness. Without it the dashboard shows no inbox line for such a cell, which is not the same as
+"nothing held". Older proxies omit it too.
 
 ### 32.5 `tool_answers`
 
@@ -7084,7 +7162,8 @@ info  = "a4sx-sealed/1" ‖ 0x00 ‖ SHA-256(hdr ‖ lp(rcpt_dev))              
   at the default (84 = the 4-byte length, the 64-byte signature and the 16-byte tag). The 1 280 bytes cover the
   frame's own header and JSON (1 024) and the listen notice that wraps a frame forwarded to a cell (256, §34.7), so
   that notice also stays within `frame_max`. A longer message is refused by the sender (it says so), never split. For a pq1 frame the cap is
-  43 678 bytes at the default (§34.15.6).
+  43 678 bytes at the default (§34.15.6), for a pqk1 frame 46 987 (its profile, §34.15.1a). These caps are the
+  sealed frame's own; the peer link's 256 KiB JSON frames (§8.2) don't apply to it.
 - **Checks** a receiver makes, in this order. On the first failure it drops the frame and counts `bad_frame`; it
   never answers the sender with the reason.
   1. Exactly these keys; `v`, `t` and `suite` known.
@@ -7093,7 +7172,8 @@ info  = "a4sx-sealed/1" ‖ 0x00 ‖ SHA-256(hdr ‖ lp(rcpt_dev))              
   4. `exp` hasn't passed (allowing the **delivery skew**), and `exp` ≤ now + the mesh's delivery time limit + the
      delivery skew. For sealed frames and decisions **the delivery skew is 60 s**; the PoP and auth `ts` window stays
      ±120 s (§34.4). The relay may drop expired frames with a wider margin; the
-     endpoints' 60 s is what counts.
+     endpoints' 60 s is what counts. These are two constants: an implementation that applies the 120 s `ts` window
+     to `exp` accepts frames this step refuses (HC-N36, HC-N37, PQ-N62).
   5. `(from_iid, from_dev, msg_id)` isn't in its replay store.
   6. The sender key is known. For a proxy receiver, the human cell's chain is valid, pinned, confirmed (§34.3) and
      **fresh** (fetched within 60 s, §34.9), with `from_dev` live in it. For a device receiver, the sender's keys are
@@ -7205,10 +7285,27 @@ are the ones a client meets in normal use):
 ### 34.8 The a4sx-owned hold
 
 A harness's own hold for messages from other sessions gives its person nothing to click in a terminal. So a4sx owns
-the hold:
-- The launcher flag **`--hold-for-approval`** (an explicit, experimental client opt-in) makes the receiving proxy hold every peer message that passed its gate.
-- The launcher also sets the harness to accept messages from other sessions in a4sx's settings layer, so the harness
-  shows exactly what a4sx releases.
+the hold, the same way for every harness it supports:
+- The launcher flag **`--hold-for-approval`** (an explicit, experimental client opt-in) makes the receiving proxy hold every peer message that passed its gate. It is
+  available for a cell whose harness the proxy lists in **`person_hold_kinds`** (§34.13); a launcher refuses it,
+  before the proxy starts, for any other harness and with a proxy that doesn't list the cell's harness.
+- Where the harness has its own prompt for messages from other sessions, the launcher sets it to
+  accept messages from other sessions in a4sx's settings layer, so the harness shows exactly what a4sx releases.
+  Where each message is a turn of its own, there is nothing to set.
+- A release the harness can't take right now leaves the message **held** (the person may release it again); a
+  hand-over the harness doesn't confirm ends `released` with `uncertain` (§34.9) and is never sent twice. The cell's
+  own notice that something is held is quiet: it never starts a turn.
+
+**Per harness** (*informative: the reference client*; the `harness` values of §38.1):
+
+| `harness` | Inbound prompt | A release |
+|---|---|---|
+| `claude` | Set to accept in a4sx's settings layer. Its proxy also has the capability `sender_notices` (§28.9), so a sender's notices reach its send's own result. | Delivered as a message from another session. |
+| `grok` | None: each message is a turn; nothing to set. | Idle: a new turn. During a running turn: the harness's own prompt queue. No first turn yet, or every bridge busy: stays held ("try again in a moment"). |
+| `codex` | None: each message is a turn; nothing to set. | Idle: one new turn. During a running turn: steered into it. A turn that can't be steered (a review or compact turn), no thread yet or two top-level threads: stays held. |
+
+A harness for which a4sx has no isolated tier (§8.8) runs every cell in reduced isolation, so its launch always
+prints that caveat: the hold protects against mistakes, not against the agent.
 
 **Hold time limit (normative).** A person hold lasts at most **15 minutes** (900 s), or the mesh's delivery time
 limit if that is shorter (§28.8). Its `hold_exp` is the arrival time plus that. Undecided at `hold_exp`, it ends
@@ -7217,7 +7314,14 @@ limit if that is shorter (§28.8). Its `hold_exp` is the arrival time plus that.
 **Who decides:**
 - The cell's person, in a terminal of their own, with `a4sx mesh held [list|show|deliver|decline N] [--cell]`. The terminal hold
   reaches the proxy over a local socket and checks the caller: the same user, a controlling terminal, not the cell's
-  own harness, its process tree or its terminal.
+  own harness, its process tree (the cell's launcher and the harness's leader are anchors of it) or its terminal, and
+  **no cell marker** in its environment: the variables a4sx's launcher sets on the cell's harness, and the variable
+  the harness itself sets on every command it runs, where it has one. On a harness whose environment policy strips
+  a4sx's variables from the commands it runs (`grok`), the harness's own variable is the cell's marker; on `codex`
+  both reach its commands. **Residual (reduced isolation):** an agent that leaves its process tree (an orphan with a
+  session and a pseudo-terminal of its own, for example through `setsid` and `script`) **and** clears every marker
+  passes the check. That is the terminal
+  path's named limit (below); closing it needs the launcher as a child subreaper, or a cell run isolated (§8.8).
 - Or, through the proxy, a signed decision from a `decide` device (§34.9).
 - A cell holds no `decide` credential, so it can't make a signed decision, and a frame signed by an agent instance
   key is not a decision. A deciding CLI device's key file may sit where the cell's agent can read it (a same-user
@@ -7597,8 +7701,10 @@ The derived `human_iid` is `ins_378419eb0e6f2f9332d171a0e2a781df`. HC-5's root w
 | HC-N33 | a decision from a paused human cell | `paused` |
 | HC-N34 | a frame whose `enc` is a small-order point | `bad_enc` |
 | HC-N35 | a cell's `keys` with a valid `ksig` but a lower `kseq` than pinned | `kseq_rollback` |
+| HC-N36 | expired by 61 s (exp + 61; the delivery skew is 60 s, not the PoP window's 120 s) | `expired` |
+| HC-N37 | expired by 120 s (inside a 120 s window, outside the 60 s one) | `expired` |
 
-The pq1 vectors (`vectors/human-cell-pq1.json`, PQ-1…PQ-14 and PQ-N1…PQ-N61) are in §34.15.9. Under the
+The pq1 vectors (`vectors/human-cell-pq1.json`, PQ-1…PQ-15 and PQ-N1…PQ-N69) are in §34.15.9. Under the
 presence rule of §34.16 a c1 decision doesn't count, so HC-3 is a wire-format vector only: a verifier with that rule
 refuses it (`presence_required`).
 
@@ -7614,6 +7720,13 @@ pin (§34.3); without both, no message waits for a signed decision, whatever the
 of the person in reduced isolation**: any process of that OS user can set the switch, start the launch and, through a
 pseudo-terminal, confirm the pin (§34.3, §34.8). The tab is switched by the server flag; a decision it signs counts
 only at such a proxy.
+
+**`person_hold_kinds`** (a local capability of the proxy, read by its launcher before it starts a cell): the list of
+`harness` values (§38.1) whose cells this proxy can hold for approval, for example `["claude", "grok", "codex"]`;
+`"claude"` is the harness a proxy holds for when it is started without naming another. It is `[]` on a host where the hold isn't available (the
+reference client: every host but Linux). A launcher turns on the hold-for-approval option only when the list has the cell's
+harness, and otherwise refuses before the proxy starts, naming an older proxy as the cause when the harness is one
+it knows.
 
 | Component | What |
 |---|---|
@@ -7918,7 +8031,8 @@ only when `keys_ref` changes, and refuses a document whose hash or `kseq` differ
   (ML-DSA, Ed25519, ML-KEM, X25519) appears in two entries; in particular a pq1 X25519 half is never the c1 `seal_pk`
   (PQ-N38, PQ-N39).
 - The registry checks every entry (the key rules, the no-reuse rule, `bind` and `ksig`) when the cell publishes the
-  document (`PUT /meshes/{mesh_id}/cells/self/keys`, member token + PoP, body ≤ 32 KiB) and answers `400 bad_field`,
+  document (`PUT /meshes/{mesh_id}/cells/self/keys`, member token + PoP, body `{"keys": <the document>}` ≤ 32 KiB,
+  answer `200 {"keys_ref": {"hash", "kseq"}}`) and answers `400 bad_field`,
   `details.field: "keys"` otherwise; it then sets the record's `keys_ref`.
 - **Pins.** A device pins per cell the instance key and, per suite, the entry's keys and `kseq`. A new pq1 `seal_pk` is
   taken only with a higher `kseq` and a `ksig` by the **pinned pq1 `sign_pk`**, so after the pin only a post-quantum
@@ -7949,8 +8063,8 @@ only when `keys_ref` changes, and refuses a document whose hash or `kseq` differ
 | Device `auth` message | about 0.2 KiB | 4 638 (PQ-6); under the 8 KiB read limit |
 | Largest body at `frame_max` 65 536 | 48 108 | **43 678** |
 | Largest body at the 16 KiB minimum `frame_max` | 11 244 | 6 814 |
-| Largest body at `frame_max` 65 536, pqk1 | | 46 987 |
 
+- **pqk1** has its own body cap, in its profile (§34.15.1a): 46 987 bytes at `frame_max` 65 536 and 10 123 at 16 384.
 - **The body cap of a pq1 frame** is `floor((frame_max − 1280 − 1494) × 3/4) − 3393` bytes (the largest whole number
   whose frame fits). 1 494 is the base64url of the 1 120-byte `enc`; 3 393 is the 4-byte length, the 3 373-byte
   signature and the 16-byte tag; the 1 280 bytes are §34.6.4's reserve for the frame's own JSON (1 024) and the
@@ -7960,7 +8074,8 @@ only when `keys_ref` changes, and refuses a document whose hash or `kseq` differ
   (`frame_too_large`, PQ-N18).
 - **Peer records** carry only `keys_ref` (about 70 bytes), inside the 4 KiB of §2.6: full key sets in
   every record would make a peer list of 50 cells about 460 KiB. The keys document has its own route and caps above.
-- **Chain routes.** One pq1 record (at most 12 KiB) fits the 16 KiB body cap of `POST …/human` and `POST …/chain`. A
+- **Chain routes.** One pq1 record (at most 12 KiB) fits the 16 KiB body cap of `POST …/human` (`{"root": …}`) and
+  `POST …/chain` (`{"record": …}`): as compact JSON the wrapper adds 9 or 11 bytes. A
   `GET …/chain` answer can reach about 320 KiB. It carries `ETag: "<head>"`; a proxy sends `If-None-Match` and gets
   `304` while the head is unchanged, and a `304` counts as a fetch for the freshness rules of §34.9 (it tells the proxy
   no more than serving the same chain again would).
@@ -8113,6 +8228,7 @@ seed rule of §34.12 (labels prefixed `pq1:`). HPKE sealing and ML-DSA signing a
 | PQ-12 | a level-2 root adds a level-1 phone passkey (`fmt: none`, BE / BS set); that device adds a level-3 passkey | accepted; the levels as stated |
 | PQ-13 | a read-only level-3 root; under the bootstrap it adds a read device, then a level-1 device | accepted; `bootstrap_seqs` = [1, 2] |
 | PQ-14 | a c1 device removes itself with a `v: 1` record after PQ-11's `v: 2` upgrade | accepted |
+| PQ-15 | PQ-4's records 0–3, then d1 adds a level-2 U2F-only security key: `fmt: "fido-u2f"`, one P-256 certificate, AAGUID zero, counter 0, `uv` false, its batch's ACKI on the file's `mds.allow_acki` with a root in `roots_acki` | accepted |
 
 PQ-4's record hashes (each is the next record's `prev`; the last one is the head; §34.17.7):
 `dYflzbdKalit77vBshtdLABqS4_Orgo9239jn0ClBo0`, `TSzimSlHCs9xnclhaZWipAHmI6fp7QbawppqivetFZ0`,
@@ -8184,6 +8300,14 @@ PQ-4's record hashes (each is the next record's `prev`; the last one is the head
 | PQ-N59 | a registration whose challenge isn't the `reg/2` value | `presence_challenge` |
 | PQ-N60 | an upgrade that registers a different credential at the same level (approved by the old one) | `presence_unexpected` |
 | PQ-N61 | PQ-12's level-3 add whose credential has COSE `alg` -8 (not ES256), refused by the shape check before any signature | `presence_registration` |
+| PQ-N62 | a pq1 frame 61 s past its `exp` | `expired` |
+| PQ-N63 | PQ-15's add with a non-zero AAGUID in the `fido-u2f` creation | `attestation_mismatch` |
+| PQ-N64 | PQ-15's add with a non-zero counter in the `fido-u2f` creation | `attestation_mismatch` |
+| PQ-N65 | PQ-15's add with the credential registered with `uv` true | `presence_uv` |
+| PQ-N66 | PQ-15's add by a U2F batch whose ACKI the snapshot doesn't allow | `aaguid_not_allowed` |
+| PQ-N67 | PQ-15's add by a U2F batch whose ACKI is on both `allow_acki` and `compromised_acki` | `aaguid_not_allowed` |
+| PQ-N68 | PQ-15's add whose certificate is issued by a root the snapshot doesn't list for its ACKI | `attestation_chain` |
+| PQ-N69 | PQ-15's add whose `fido-u2f` signature is by another attestation key | `attestation_signature` |
 
 **Gate before a proxy accepts pq1 decisions:** a JavaScript run of this file through the browser code path, on each browser path of §34.15.8
 (native and bundled), passes every vector and every negative, next to the Python run in this repository.
@@ -8290,7 +8414,7 @@ A `root`, `add` or `upgrade` record whose `caps` hold `decide` carries `keystore
   The **refusal codes** are exactly these; a verifier may run its internal checks in another order (for
   example roots → chain and signature → allow-list) as long as a registration that fails gets one of these codes.
   Which of two failures it names first is not specified.
-- **U2F-only security keys at level 2.** Level 2 accepts U2F-only
+- **U2F-only security keys at level 2** (vectors PQ-15 and PQ-N63…PQ-N69, §34.15.9). Level 2 accepts U2F-only
   keys (YubiKey 4, NEO) **whose attestation batch the snapshot lists**, which attest with **`fmt: "fido-u2f"`** (WebAuthn §8.6).
   This holds **for the attestation batches the snapshot lists** (below): an ACKI names an attestation batch
   key, not a model. The U2F statements of FIDO2 models are kept on the list too (all models), so a FIDO2
@@ -8646,13 +8770,38 @@ every route answers like an unknown one.
 
 | Route | Caller | Body | Answer |
 |---|---|---|---|
-| `POST /me/mesh/human/handoff` (a phone code: an existing device to the person's phone) | the issuing device: its key-origin session and device PoP (§34.4), not paused (`403 cell_paused`) | exactly `{mesh_id, instance_id, dev, suite}`; `suite` is `a4sx-hc-pqk1`; keys pass the key rules (else `400 bad_field`) | `201 {code, expires_in_s: 300}` |
+| `POST /me/mesh/human/handoff` (a phone code: an existing device to the person's phone) | the issuing device: its key-origin session and device PoP (§34.4), not paused (`403 cell_paused`) | exactly `{mesh_id, instance_id, dev, suite}`; `suite` is `a4sx-hc-pqk1`; any other field, keys included, `400 bad_field` (a hand-off never carries keys: the phone makes its own) | `201 {code, expires_in_s: 300}` |
 | `POST /me/mesh/human/handoff/redeem` | the **same person's** account session with a **recent sign-in** (§34.4; `409 needs_signin`, `signin_not_recent`, checked before the code is looked at) | exactly `{code}` | `200 {mesh_id, human_iid, instance_id, dev, suite, sign_pk?, seal_pk?, expires_in_s}`, **once** |
-| `POST /me/mesh/human/handoff/reply` | the same person's account session | `{code, reply}`; `reply` (the phone's creation, its phone ticket, a phone device's public keys) at most 16 KiB of JSON | `204`, once, only after the redemption |
-| `POST /me/mesh/human/handoff/collect` | the issuing device (session + PoP) | exactly `{mesh_id, instance_id, code}` | `200 {reply}` (then the code is gone) or `202 {pending: true}` |
+| `POST /me/mesh/human/handoff/reply` | the same person's account session | `{code, reply}`; `reply` (the phone's creation, its phone ticket, a phone device's public keys) at most 16 KiB as compact JSON; the body at most 16 KiB + 256 bytes (§14) | `204`, once, only after the redemption |
+| `POST /me/mesh/human/handoff/collect` | the issuing device (session + PoP) | exactly `{mesh_id, instance_id, code}` | `200 {reply}` (then the code is gone) or `202 {pending: true, redeemed}` (`redeemed`: whether the phone has taken the code) |
+| `POST /me/mesh/human/handoff/cancel` | the issuing device (session + PoP) | exactly `{mesh_id, instance_id, code}` | `204`: its own live hand-off is dropped, so a phone that hasn't redeemed it can't any more; `404` otherwise |
 | `POST /me/mesh/human/handoff/new-device` (a new-device code: a new device to the person's deciding device) | the **new device's** console: the same person's account session with a **recent sign-in** | exactly `{mesh_id, instance_id, dev, suite, sign_pk, seal_pk}` of the person's **own** human cell (else `404`); `dev` never used in that chain before (else `400 bad_field`) | `201 {code, expires_in_s: 300}` |
 | `POST /me/mesh/human/handoff/fetch` | a **live device** of that human cell (session + PoP), the same person | exactly `{mesh_id, instance_id, code}` | `200 {mesh_id, human_iid, instance_id, dev, suite, sign_pk, seal_pk, expires_in_s}`, **once** |
 | `POST /me/mesh/human/handoff/status` | the new device's console (the same person's account session) | exactly `{code}` | `200 {added}`: `true` once the code's `dev` is live in the stored chain (then the code is gone) |
+
+**The phone's reply, authenticated (for reference; the phone-device add is behind its own switch, off).** What would
+let the phone-device add be switched on is a reply that no console can forge:
+- **A key only the QR code carries.** The computer's frame makes a random 32-byte key K and puts it only in the
+  fragment of the QR code's link: `https://<key origin>/phone#c=<code>&k=<b64u K>`. A fragment is never sent to a
+  server, and K is in no request, no hand-off route and no message to a console. The QR code is drawn in a top-level
+  key-origin window opened from the person's click, never in the console-embedded frame, and that window closes
+  once the phone has redeemed the code (or the code's time is up).
+- **`/phone` keeps K first-party.** `/phone` is a top-level key-origin page on the phone (never inside the console).
+  It reads the fragment, removes it from the address bar, keeps K in the key origin's own storage under the code for
+  the code's 300 s (the first key stored for a code wins; it is never replaced), and forwards **only the code** to
+  the console. It runs only top-level and only while the phone-device add is switched on.
+- **The MAC.** The phone's ceremony window, after it made the passkey, sends with its reply
+  `mac = "v2." ‖ b64u(HMAC-SHA-256(K, "a4sx-human-handoff-reply/1" ‖ 0x00 ‖ JCS({"v": 2, "code", "human_iid",
+  "dev", "sign_pk", "seal_pk", "cred_id", "pk", "att_sha256", "cdj_sha256"})))`, where `att_sha256` and
+  `cdj_sha256` are b64u SHA-256 of the creation's attestation object and client data, so none of the creation's
+  bytes reaches the add unauthenticated. It deletes K after use (one reply per key) and shows the final eight words
+  itself. The computer's frame recomputes the MAC over the values it expects (the code, its human cell, the `dev`
+  it chose) and the reply's keys and credential, and refuses a reply without a valid MAC, or with one it already
+  accepted, before it shows any words or offers the add.
+- **Switches.** The phone-device add has a switch of its own, off by default; while it is off, `POST …/handoff`
+  answers exactly like an unknown route, before any authentication. The MAC doesn't protect the read-only
+  new-device add (its code is shown on the new device's own screen, so that device's console could draw a code and
+  key of its own), so that flow has another switch, also off. In this version both stay off (above).
 
 - **Phone or computer is a hint, never a check.** The tab picks the level-1 path or the computer path from the
   user agent and whether a platform authenticator is offered. That only chooses which screen to show: nothing a
@@ -8989,7 +9138,8 @@ The vectors (`human-cell-pq1.json`) carry, for approval levels; ids are never re
   (`presence_level` for decide at level 3 and for read at level 1; `presence_uv` for a level-1 credential without UV;
   `phone_ticket` is registry-only and stays out of the shared file);
 - the bootstrap: a read-only root adding a level-1 device (positive);
-- the ranges PQ-1…PQ-14 and PQ-N1…PQ-N61 (§34.15.9), with PQ-N60 (a different credential on an upgrade) and PQ-N61 (a credential with COSE `alg` -8, `presence_registration`). Negatives PQ-N49…PQ-N57 name their base `chain` and the
+- the ranges PQ-1…PQ-15 and PQ-N1…PQ-N69 (§34.15.9; PQ-15 and PQ-N62…PQ-N69 since v0.12.5: the delivery skew and
+  the `fido-u2f` format), with PQ-N60 (a different credential on an upgrade) and PQ-N61 (a credential with COSE `alg` -8, `presence_registration`). Negatives PQ-N49…PQ-N57 name their base `chain` and the
   `member_id` to verify with. The registry's policy gate (`suite_pq1_not_yet`,
   `suite_legacy_off`) is the registry's only and is not in the shared file: PQ-9 (a `pqk1` device upgraded to `pq1`)
   stays a vector every verifier must pass;
@@ -9087,6 +9237,15 @@ the dashboard's per-cell off switch.
   `member_id`, `intent_id`); ids and enums only.
 - The route is on the console router (the console flag). Its §4.2 row is in the `mesh:join` column, so a cell
   key reaches it, and it is on the cell-key list; the route itself refuses every other key.
+- **Where the person pauses** (*informative: the reference clients*): the console's You tab has **Pause** and
+  **Resume** on each of the person's own cells, and the CLI has `a4sx mesh cell pause <cell>` and
+  `a4sx mesh cell resume <cell>` (by name or `ins_…` id, `--mesh` to choose; only the person's own cells are
+  found). Both call this route and say the same things: since when the cell is paused, what a pause does for that
+  kind of cell (an agent cell comes back by itself; a browser cell's browser stops and is started again after the
+  resume), and how to resume. From the CLI a resume is always the confirm page (`409 needs_signin` with the
+  `resume_cell` intent, above): the cell stays paused until the person confirms it in the browser. The commands
+  refuse inside a cell (by its markers, §34.8). A human cell is paused from the
+  You tab only.
 
 ### 35.3 What the registry enforces while a cell is paused
 
@@ -9140,7 +9299,15 @@ the dashboard's per-cell off switch.
   mints again and says once that the cell is back. **Only a revocation ends the cell for good.**
 - While paused, the instance record carries `paused: {at, by: "cell" | "person"}` (§35.1); after a resume `paused` is
   `null`.
-- Held items of a paused cell expire (`expired`), and approvals aimed at it are refused.
+- **Messages to a paused cell.** A message for a paused cell that its sender hasn't delivered waits **at the
+  sending proxy**, in that proxy's backlog for cells that are offline, within §28.10's limits (20 messages per cell,
+  or the mesh's `queue_max`; a cell the proxy hasn't seen online since it started gets the immediate drop), up to the
+  mesh's delivery time limit (§28.8), and is delivered if the cell is resumed in time; after that it expires and its sender is told, as for an
+  offline cell. Nothing waits at the registry or the relay.
+- **Messages already held** by a paused cell (§34.8) expire (`expired`), and an approval aimed at one of them is
+  refused; the person decides nothing for a paused cell.
+- **A browser cell** (§33) stops when it is paused: its browser closes, and the person starts it again after the
+  resume.
 - Peers treat the revocation entry and the record's removal like any other. A peer that reads `why` (§35.3)
   tells its person: for `paused`, "«A» is paused. Your messages to it wait until it's
   resumed, for up to «limit»; after that they aren't delivered." («limit»: the mesh's delivery time limit, §28.8); for

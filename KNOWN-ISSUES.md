@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.4
+# Known issues — a4sx mesh registry DRAFT v0.12.5
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
 are known and open; each names the section it affects.
@@ -85,34 +85,35 @@ these rules of the specification:
   (§34.1), the c1 device's own removal in a mixed chain (§34.18), and the refusal of a wake-hook setup for a human
   cell (§34.18).
 
+- **Presence registration checks** (§34.16.1, §34.17.1): the reference registry checks attestation certificates at
+  its own clock rather than at the registering record's signed `at`, and still re-runs the creation and attestation
+  checks for an `upgrade` that keeps its credential. For a `fido-u2f` registration whose `x5c` isn't exactly one
+  certificate, the reference registry and proxy answer `attestation_chain` where §34.16.1 names
+  `attestation_format`; for a U2F batch on both `allow_acki` and `compromised_acki` (PQ-N67) the reference proxy's
+  first-sight check answers its own `aaguid_compromised` where §34.16.1 names `aaguid_not_allowed`.
+
 Also, in the reference registry an add notice still pending when its You cell is removed is dropped; only the removal
 email goes out. The specification has no rule for that case.
 
-### KI-3 — The vectors and reference layouts lag the specification
+### KI-3 — What the vectors don't cover
 
-`vectors/*.json` and `vectors/*_ref.py` were written against v0.12 and v0.12.1 and were not brought up to v0.12.2,
-v0.12.3 or v0.12.4 (`human-cell-v1.json` says v0.12, `human-cell-pq1.json` says "mesh-registry v0.12.1"); only some
-descriptions were updated. Where they differ from the specification, the specification wins. Known differences in the
-reference layouts:
-
-- **Clock skew.** `human_cell_v1_ref.py` (and its copy `conformance/_lib/hc.py`) allows **120 s** of skew on a sealed
-  frame's and a decision's `exp`, and `human_cell_pq1_ref.py` uses the same value for v2 frames; the specification
-  allows **60 s** for sealed frames and decisions (§34.6.4). A frame 61 to 120 s past its `exp` is accepted there and
-  refused by the specification. No negative vector sits in that window.
-- **`fido-u2f` attestation.** `human_cell_pq1_ref.py` refuses every attestation format but `packed`
-  (`attestation_format`); the specification accepts `fido-u2f` (§34.16.1).
-- **The pq1 label.** `human_cell_pq1_ref.py` labels `a4sx-hc-pq1` as the default suite (its docstring and its suite
-  table's `status`); in this draft pq1 is specified, not enabled, and `a4sx-hc-pqk1` is the default (§34.15.1).
-- **Upgrades.** `human_cell_pq1_ref.py` still re-checks a credential's creation or attestation on an `upgrade`, which
-  §34.17.1 no longer does.
-- **Attestation time.** It checks attestation certificates at the verifier's clock, not at the record's signed `at`.
+The vector files and their reference layouts follow v0.12.5: the 60 s delivery skew (HC-N36, HC-N37, PQ-N62), the
+suite labels of §34.15.1, `fido-u2f` attestation with ACKIs (PQ-15, PQ-N63…PQ-N69), attestation validity at the
+record's signed `at` (checked by a reference-layout test only), and an `upgrade` that keeps its credential without a
+second creation check. Where a file and the specification still differ, the specification wins.
 
 **pqk1, the suite every new human cell uses, has no vector of its own** for a decision, for `F` or `D`, for a PoP, a
 device auth or a keys entry, and no refused pqk1 frame: every decision frame and every fingerprint in
-`human-cell-pq1.json` is `a4sx-hc-pq1` (§34.15.1a). The vectors also have no case for `fido-u2f` attestation and
-ACKIs, `record_time_ahead`, the `decision_result` frame, attestation validity at the signed `at`, the person check's
-hashed mark and `pin_id`, or the cell-key word hash with its label and ids (§34.5); `email_required` is registry-only
-and has none by design. The cross-origin negative vectors the spec requires are not yet in this tree (§34.16.3).
+`human-cell-pq1.json` is `a4sx-hc-pq1` (§34.15.1a). The vectors also have no case for attestation validity at the signed `at` (PQ-15 is valid at both times),
+`record_time_ahead`, the
+`decision_result` frame, the person check's hashed mark and `pin_id`, the cell-key word hash with its label and ids
+(§34.5), or a `fido-u2f` registration whose `x5c` isn't exactly one certificate; `email_required` is registry-only and
+has none by design. The cross-origin negative vectors the spec requires are not yet in this tree (§34.16.3).
+
+**The vectors can't be regenerated clean-room.** HPKE sealing, ML-DSA signing and ECDSA attestation are randomized, so
+a new run of the generators gives new ciphertexts and signatures that verify the same way, not the checked-in bytes,
+and the generators need the published upstream test vectors as inputs. The tests check the checked-in files; they
+don't show that an independent implementation derives them.
 
 ### KI-4 — The human-cell flows of this version (§34.17.2)
 
@@ -147,21 +148,47 @@ served to; that argument has not been verified against every listing.
 Which identity providers really re-authenticate on a step-up, and what `auth_time` they report after a silent
 redirect, is to be confirmed by one test per provider; a tab offers those steps only once all three pass.
 
-### KI-8 — The conformance suite is a subset, written against v0.12
+### KI-8 — The conformance suite is a subset
 
-`conformance/` checks the 91 requirements listed in `conformance/_lib/reqs.py`, written against v0.12; most of the
-specification has no requirement there (the list is in `conformance/README.md`), and a pass of the suite says nothing
-about those parts. Its requirement texts, its `spec` field in the results (`a4sx mesh registry v0.12`) and its c1
-reference layout (`_lib/hc.py`, see KI-3 for the 120 s skew) are v0.12's. Where it and the specification differ, the
-specification wins. The peer-record check accepts `person`, `pq_tls` and `keys_ref`. **`MR-KEYS-2` doesn't test
-v0.12.4's keys document:** it still publishes a cell's keys inside the peer record (the v0.12 form) and is skipped
-when the registry doesn't advertise `keys` in `accepts`, which a v0.12.4 registry doesn't; the keys route of §34.5
-(`PUT …/cells/self/keys`) has no requirement in the suite.
+`conformance/` checks the 92 requirements listed in `conformance/_lib/reqs.py`, written against v0.12 and updated
+for v0.12.5 where listed there; most of the specification has no requirement there (the list is in
+`conformance/README.md`), and a pass of the suite says nothing about those parts. Where it and the specification
+differ, the specification wins. `MR-KEYS-2` accepts either the v0.12 keys in the peer record or v0.12.5's `keys_ref`,
+and `MR-KEYS-3` checks the keys document route (`PUT …/cells/self/keys`) when the registry serves it; the device's
+read of the document (`GET …/cells/{instance_id}/keys`) needs a human-cell device and is not checked. There is no
+public registry to test against, and the online part of the suite needs credentials the authors don't publish.
 
 ### KI-9 — The CLI's WebAuthn relying-party id on each platform (§34.16.2)
 
 The CLI's rp id is a host name under `.invalid`. That the platform APIs (Windows `webauthn.dll`, libfido2 on macOS
 and Linux) accept it has not been confirmed on each platform.
+
+### KI-10 — `via` sessions may be plaintext to the relaying member (§8.4)
+
+A `via` session through another member is end-to-end TLS by default, and never falls back on its own. But a proxy
+started directly with `--mesh-via` tries a separate plaintext session when the encrypted one is refused, and two
+proxies that don't offer the encrypted kind use the plaintext one; there the relaying member reads the content. The
+plaintext kind is still specified.
+
+### KI-11 — A route switched off looks like a missing route (§15)
+
+While a flag is off, its routes answer like an unknown path, before any authentication. A client can't tell "this
+registry serves this version with the flag off" from "this server has no such route"; only the absence of the
+matching claims and fields hints at it.
+
+### KI-12 — The checks around starting a cell on another computer are not in one place (§1.5, §8.8, §30)
+
+Starting one's own cell on another computer is the one action an account session alone takes that hands a computer a
+key, and it is how an agent in reduced isolation can take over a cell that isn't running (§30.5). The checks that
+apply to it (approval of new cells, the move event and notice, the old computer's refusal) are spread across §30 and
+§8.8 (c); the specification doesn't list next to the route which of them are mandatory.
+
+### KI-13 — The boundary between informative and normative text
+
+The status note makes §1.3, §17.3 and the residual-risk lists informative and the rest normative; sections marked
+*Informative* describe the authors' product (the console, the CLI, deployment limits), and some normative sections
+contain informative paragraphs. A second registry can't always tell which console, router and email behaviour it must
+match to interoperate and which is the authors' product choice.
 
 ## Residual risks that are by design
 

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """The requirements this suite checks, each with the spec section it comes from (a4sx mesh registry spec, written against
-v0.12: a subset, see conformance/README.md).
+v0.12 and updated for v0.12.5: a subset, see conformance/README.md).
 
 Every test carries `@pytest.mark.req("<id>")` with ids from this table; collection fails on a test without one or
 with an unknown id, and on a covered requirement no test names. A requirement this skeleton does not check yet has a
@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-SPEC = "a4sx mesh registry v0.12"
+SPEC = "a4sx mesh registry v0.12.5"
 
 
 @dataclass(frozen=True)
@@ -37,7 +37,8 @@ REQUIREMENTS: tuple[Req, ...] = (
     _R("MR-WIRE-3", "§5.0, §7.3", "A mesh the caller can't see answers 404 mesh_not_found, the same as a missing one."),
     _R("MR-WIRE-4", "§1.5", "Ids are a type prefix plus 32 lowercase hex characters."),
     _R("MR-WIRE-5", "§1.5", "Timestamps are RFC 3339 UTC strings with a Z suffix."),
-    _R("MR-WIRE-6", "§1.5, §5.0", "A body over 16 KiB answers 400 body_too_large."),
+    _R("MR-WIRE-6", "§1.5, §5.0, §14", "A body over its route's cap (16 KiB, except the routes §14 lists) answers "
+                                       "400 body_too_large."),
     _R("MR-WIRE-7", "§6.1, §14", "A 429 carries details.retry_after_s and a Retry-After header.",
        gap="can't be triggered safely against a shared target without flooding it"),
     _R("MR-WIRE-8", "§6.1, §6.2", "503 warming carries Retry-After and the cell runtime routes answer first.",
@@ -85,6 +86,11 @@ REQUIREMENTS: tuple[Req, ...] = (
                                     "field (400 bad_field)."),
     _R("MR-KEYS-2", "§34.5", "Published `keys` are checked (pop_spki hash, key rules, ksig: else 400 bad_field "
                              "keys) and served unchanged to every viewer, or referenced by `keys_ref` (§34.15.5)."),
+    _R("MR-KEYS-3", "§34.15.5, §15", "The keys document route: `PUT …/cells/self/keys` (member token + PoP) checks "
+                                     "every entry (else 400 bad_field keys), answers {keys_ref: {hash, kseq}} with "
+                                     "hash = b64u SHA-256 of JCS(keys), and the cell's record then carries that "
+                                     "`keys_ref` and no `keys`; with the human cell off the route is an unknown "
+                                     "path."),
     # ---- revocations ------------------------------------------------------------------------------------------------
     _R("MR-REV-1", "§4.7, §4.6", "GET revocations answers {lists: [jws]}; each list is RS256, typ "
                                  "a4sx-mesh-revocations+jwt, a published kid, and verifies."),
@@ -177,7 +183,7 @@ REQUIREMENTS: tuple[Req, ...] = (
     _R("MR-HC-5", "§34.3, §34.2", "HC-5: the root fingerprint, its word indices and the device check.",
        kind="offline"),
     _R("MR-HC-6", "§34.4, §34.5", "HC-6: device PoP, device auth and a cell's signed keys.", kind="offline"),
-    _R("MR-HC-N", "§34.12", "Each negative vector HC-N1…N35 is refused at the step the spec names.", kind="offline"),
+    _R("MR-HC-N", "§34.12", "Each negative vector HC-N1…N37 is refused at the step the spec names.", kind="offline"),
     _R("MR-HC-JS", "§34.12", "A JavaScript run of the vectors passes too.", kind="offline",
        gap="the authors ran human-cell-v1.json in JavaScript in Node, Chromium and Firefox; the runner is not "
            "published (KNOWN-ISSUES.md); Safari was not run"),

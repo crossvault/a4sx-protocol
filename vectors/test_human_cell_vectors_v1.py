@@ -127,7 +127,7 @@ def test_hc6_pop_auth_and_cell_keys():
 
 
 def _pop_check(p, now, seen):
-    if abs(now - p["ts"]) > hc.SKEW_S:
+    if abs(now - p["ts"]) > hc.POP_SKEW_S:
         raise hc.Refused("pop_window")
     key = (HIID, _dev("d1"), p["nonce"])
     if key in seen:

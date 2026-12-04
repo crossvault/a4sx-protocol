@@ -38,7 +38,7 @@ def _chain(n=4):
 def test_the_vector_file_is_the_published_one():
     assert V["v"] == 1 and V["now"] == 1796256000 and "§34" in V["spec"]
     assert V["bip39_english_sha256"] == "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda"
-    assert [n["id"] for n in V["negatives"]] == [f"HC-N{i}" for i in range(1, 36)]
+    assert [n["id"] for n in V["negatives"]] == [f"HC-N{i}" for i in range(1, 38)]
     assert V["HC-4"]["human_iid"] == "ins_378419eb0e6f2f9332d171a0e2a781df"
     assert V["HC-4"]["head"] == "yzQQ9cEBICYteW-iqChq6IPSskdu0CKwUtyMTHTikAw"
     assert " ".join(V["HC-5"]["F_words8"]) == "deal adult winter member shove silver chair mimic"
@@ -144,7 +144,7 @@ def test_hc6_pop_auth_and_cell_keys():
 
 
 def _pop_check(p, now, seen):
-    if abs(now - p["ts"]) > hc.SKEW_S:
+    if abs(now - p["ts"]) > hc.POP_SKEW_S:
         raise hc.Refused("pop_window")
     key = (HIID, _dev("d1"), p["nonce"])
     if key in seen:

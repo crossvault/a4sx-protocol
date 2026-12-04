@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # a4sx mesh protocol
 
-**Status: DRAFT v0.12.4 — not independently reviewed; the cryptography and its use have not had an outside review;
+**Status: DRAFT v0.12.5 — not independently reviewed; the cryptography and its use have not had an outside review;
 no date is set for a stable v1.** Anything here may change before v1. Do not rely on it for security-critical use yet. The open
 items are listed in [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md), the version history in [`CHANGELOG.md`](CHANGELOG.md), and how
 to report a security issue in [`SECURITY.md`](SECURITY.md).
@@ -13,9 +13,10 @@ two parts:
 
 - **A registry** that holds meshes, their members and roles, invites and join requests, signed member tokens,
   signed revocation lists, short-lived peer records and address candidates. It MUST NOT read or store messages
-  between cells. Its one forwarding route, the optional relay, carries only ciphertext: the bytes of a pinned TLS
-  session between two proxies, or sealed frames whose content is encrypted end to end against the relay and whose
-  routing header is in clear. **You trust the registry for who is who:** the registry is the trust root for
+  between cells. Its one forwarding route, the optional relay, carries the bytes of a pinned TLS session between two
+  proxies, or sealed frames whose content is encrypted end to end against the relay and whose routing header is in
+  clear; it can read the content of neither, and of a sealed frame it reads only the routing header. A `via` session through another member (spec §8.4) is end-to-end TLS by default, but its
+  plaintext kind, still specified, lets that member read the content ([`KNOWN-ISSUES.md`](KNOWN-ISSUES.md), KI-10). **You trust the registry for who is who:** the registry is the trust root for
   membership and keys, and a registry that misbehaves could admit a key of its own (spec §9.5, §24.3, §26.17).
 - **Proxies**, one per cell, that find each other through the registry and connect peer to peer over mutually pinned
   TLS 1.3. Each proxy verifies membership and revocation offline and gates every link and every message it
@@ -48,12 +49,12 @@ not part of this repository and are not open source; sections marked *Informativ
 
 | Path | What | Licence |
 |---|---|---|
-| [`spec/mesh-registry-v0.12.md`](spec/mesh-registry-v0.12.md) | The mesh registry specification, v0.12.4, as one current text. Normative text, security considerations and residual risks. | CC BY 4.0 |
+| [`spec/mesh-registry-v0.12.md`](spec/mesh-registry-v0.12.md) | The mesh registry specification, v0.12.5, as one current text. Normative text, security considerations and residual risks. | CC BY 4.0 |
 | [`CHANGELOG.md`](CHANGELOG.md) | The version history of the specification. | CC BY 4.0 |
 | [`SECURITY.md`](SECURITY.md) | How to report a security issue. | CC BY 4.0 |
 | [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) | Open items in this draft, the review status of the cryptography, and the browser crypto paths. | CC BY 4.0 |
 | [`vectors/`](vectors/) | The human-cell test vectors (`human-cell-v1.json` for the legacy suite `a4sx-hc-c1`, `human-cell-pq1.json` for `a4sx-hc-pq1` / `a4sx-hc-pqk1`), their reference layouts and generators (`*_ref.py`, `make_*.py`) and the tests that check them. | Apache-2.0 |
-| [`conformance/`](conformance/) | A black-box conformance suite for a mesh registry (a skeleton written against v0.12 that covers a subset of the requirements; what it does not cover is listed in its README). | Apache-2.0 |
+| [`conformance/`](conformance/) | A black-box conformance suite for a mesh registry (a skeleton written against v0.12 and updated for v0.12.5 where listed, covering a subset of the requirements; what it does not cover is listed in its README). | Apache-2.0 |
 
 All ids, keys and seeds in the vectors are synthetic, or copied from the published standard vectors.
 
@@ -79,12 +80,12 @@ python -m conformance --base-url https://registry.example.com --results results.
 [`conformance/README.md`](conformance/README.md) lists every setting, how results map to spec sections, and what is
 not covered yet. A test whose credential or feature is missing is skipped with the reason, never failed.
 
-The vector files and their reference layouts were written against v0.12 and v0.12.1; where they lag the
-specification is listed in [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) (KI-3; KI-8 for the conformance suite), and where
-they differ the specification wins. The generators are kept
-so the derivation can be checked. HPKE sealing and
-ML-DSA signing are randomized, so a new run gives new ciphertexts and signatures that verify the same way. The
-generators need the published upstream test vectors as inputs (named in each `make_*.py`).
+The vector files and their reference layouts follow v0.12.5; what they don't cover is listed in
+[`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) (KI-3; KI-8 for the conformance suite), and where they differ the specification
+wins. The generators are kept so the derivation can be checked. HPKE sealing and ML-DSA and ECDSA signing are
+randomized, so a new run gives new ciphertexts and signatures that verify the same way, not the checked-in bytes. The
+generators need the published upstream test vectors as inputs (named in each `make_*.py`); `--extend` adds a later
+version's vectors to a checked-in file without re-sealing it.
 
 ## Licences
 

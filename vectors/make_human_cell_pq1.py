@@ -6,6 +6,7 @@ and ML-DSA signing are randomized in pyca, so a new run gives new `enc` / `ct` /
 way; the checked-in file is the reference. Usage:
 
     python -m vectors.make_human_cell_pq1 XWING_JSON HPKE_PQ_JSON COMPOSITE_JSON BIP39_ENGLISH_TXT RFC9180_JSON
+    python -m vectors.make_human_cell_pq1 --extend    # adds what a version added to the checked-in file
 
 XWING_JSON: `spec/test-vectors.json` of draft-connolly-cfrg-xwing-kem (commit 5cb311dc7c77, SHA-256 pinned below);
 HPKE_PQ_JSON: `test-vectors.json` of draft-ietf-hpke-pq (hpkewg/hpke-pq, commit 11b5b9541e99);
@@ -46,6 +47,8 @@ SOURCES = {
                 "61fc662f01996cd06d713dacf5e133167bd309a1f329442d53f1e21a47b3ede6"),
 }
 S = pq.PQ1
+#: the spec version these vectors were last checked against (§16); objects made for earlier versions keep their bytes
+SPEC = "mesh-registry v0.12.5 §34.15, §34.16, §34.17"
 
 
 def _load(path: str, which: str) -> bytes:
@@ -63,7 +66,7 @@ def main(xwing_path: str, hpke_pq_path: str, composite_path: str, bip39_path: st
     assert hashlib.sha256(wl_raw).hexdigest() == BIP39_SHA256
     wl = wl_raw.decode().split()
     v1 = json.loads(V1.read_text())
-    out: dict = {"v": 1, "spec": "mesh-registry v0.12.1 §34.15, §34.17", "suite": S, "now": NOW,
+    out: dict = {"v": 1, "spec": SPEC, "suite": S, "now": NOW,
                  "bip39_english_sha256": BIP39_SHA256, "sources": {k: v[0] for k, v in SOURCES.items()}}
 
     # --- standard vectors the primitives must pass (copied from the drafts' machine-readable files)
@@ -745,8 +748,106 @@ def main(xwing_path: str, hpke_pq_path: str, composite_path: str, bip39_path: st
     lneg("PQ-N61", "a credential registered with a COSE alg other than -7 (ES256)", "presence_registration", "PQ-12",
          member3, frecs[:2] + [{**frecs[2], "presence": {**frecs[2]["presence"], "alg": -8}}])
     out["negatives"] = neg
+    v0125_vectors(out)
+    OUT.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
+
+
+def v0125_vectors(out: dict) -> None:
+    """v0.12.5, added to `out` from the deterministic seeds and the PQ-4 chain already in it (no other object changes):
+    PQ-N62, a pq1 frame 61 s past its `exp` (the delivery skew is 60 s, §34.6.4); PQ-15, a level-2 add whose
+    credential attests with `fmt: "fido-u2f"` (WebAuthn §8.6, §34.16.1), with the snapshot's ACKI fields; and the U2F
+    negatives PQ-N63 to PQ-N69. ECDSA and ML-DSA signing are randomized, so a new run gives new signatures."""
+    import datetime as _dt
+    recs = out["PQ-4"]["records"][:4]
+    hiid = out["PQ-4"]["human_iid"]
+    head = hc.rec_hash(recs[3])
+    d1 = recs[0]
+    d1_sk = comp("d1")
+    d1_psk = pq.p256_sk(seed("pq1:d1.p256"))                  # d1's credential always reports counter 0
+    d4_dev = "dev_" + hashlib.sha256(b"d4").hexdigest()[:16]
+    d4_sign, d4_seal = comp("d4").pk(), pq.xwing_pk(seed("pq1:d4.seal"))
+    t0 = _dt.datetime.fromtimestamp(NOW - 365 * 86400, _dt.timezone.utc)
+    t1 = _dt.datetime.fromtimestamp(NOW + 3650 * 86400, _dt.timezone.utc)
+
+    def u2f_cert(cn, key, issuer_key, serial):
+        """Like a YubiKey 4 / NEO attestation certificate: no OU, no BasicConstraints, issued by a test root."""
+        return (x509.CertificateBuilder().subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)]))
+                .issuer_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "a4sx test MDS root")]))
+                .public_key(key.public_key()).serial_number(serial).not_valid_before(t0).not_valid_after(t1)
+                .sign(issuer_key, hashes.SHA256()).public_bytes(serialization.Encoding.DER))
+
+    root_key = pq.p256_sk(seed("mds:root"))
+    root_b64 = out["mds"]["roots"][next(iter(out["mds"]["roots"]))][0]
+    att = {k: pq.p256_sk(seed(f"u2f:att:{k}")) for k in ("ok", "unlisted", "compromised")}
+    leaf = {k: u2f_cert(f"Test U2F EE {k}", att[k], root_key, 200 + i) for i, k in enumerate(att)}
+    rogue_leaf = u2f_cert("Test U2F EE ok (rogue root)", att["ok"], pq.p256_sk(seed("mds:rogue-root")), 299)
+    acki = {k: pq.acki_of(x509.load_der_x509_certificate(v)) for k, v in leaf.items()}
+    out["mds"]["allow_acki"] = [acki["ok"], acki["compromised"]]
+    out["mds"]["compromised_acki"] = [acki["compromised"]]
+    out["mds"]["roots_acki"] = {acki[k]: [root_b64] for k in ("ok", "unlisted", "compromised")}
+
+    out["negatives"] = [n for n in out["negatives"] if int(n["id"].removeprefix("PQ-N")) < 62]
+    good = out["PQ-1"]["frames"][0]
+    out["negatives"].append({"id": "PQ-N62", "what": "a pq1 frame 61 s past its exp (the delivery skew is 60 s, "
+                             "not the PoP window's 120 s)", "step": "expired", "frame": good, "rcpt": "d1",
+                             "now": good["exp"] + 61})
+
+    def u2f_add(name, *, att_key="ok", x5c=None, aaguid=bytes(16), count=0, uv=False, bad_sig=False):
+        csk = pq.p256_sk(seed(f"pq1:{name}.p256"))
+        rp, origin = pq.binding("browser", hiid)
+        cred = {"kind": "browser", "authenticator": "roaming", "rp_id": rp, "origin": origin,
+                "cred_id": hc.b64u(hc.sha(f"cred:{name}".encode())[:16]), "alg": -7,
+                "pk": hc.b64u(pq.p256_pk(csk)), "uv": uv, "level": 2}
+        ch_ = pq.presence_reg_challenge(S, hiid, d4_dev, d4_sign, d4_seal)
+        a = pq.make_attestation("fido-u2f", csk, hc.unb64u(cred["cred_id"]), aaguid, rp, origin, ch_,
+                                att_sk=att[att_key], x5c=x5c or [leaf[att_key]], flags=pq.UP | pq.AT, count=count)
+        if bad_sig:                                            # signed by another attestation key
+            a = {**a, "sig": pq.make_attestation("fido-u2f", csk, hc.unb64u(cred["cred_id"]), aaguid, rp, origin,
+                                                  ch_, att_sk=att["unlisted"], x5c=[leaf[att_key]],
+                                                  flags=pq.UP | pq.AT)["sig"]}
+        r = {"v": 2, "suite": S, "t": "add", "mesh_id": MESH, "human_iid": hiid, "seq": 4, "prev": head,
+             "dev": d4_dev, "sign_pk": hc.b64u(d4_sign), "seal_pk": hc.b64u(d4_seal), "caps": ["read", "decide"],
+             "keystore": "webcrypto", "label": "security key (U2F)", "by": d1["dev"], "at": NOW,
+             "presence": {**cred, "attestation": a}}
+        r["by_presence"] = pq.make_assertion(d1_psk, hc.unb64u(d1["presence"]["cred_id"]), d1["presence"]["rp_id"],
+                                             d1["presence"]["origin"], pq.presence_chain_challenge(r),
+                                             flags=pq.UP | pq.UV, count=0)
+        return pq.sign_rec2(r, d1_sk)
+
+    out["PQ-15"] = {"what": "a level-2 add of a U2F-only security key: fmt fido-u2f, touch only (uv false), "
+                            "AAGUID zero and counter 0, the batch named by its ACKI in the snapshot",
+                    "records_base": 4, "records_append": [u2f_add("u2f")], "acki": acki["ok"]}
+    for nid, what, step, kw in (
+            ("PQ-N63", "a fido-u2f registration with a non-zero AAGUID", "attestation_mismatch",
+             {"aaguid": hashlib.sha256(b"aaguid:security-key").digest()[:16]}),
+            ("PQ-N64", "a fido-u2f registration with a non-zero counter", "attestation_mismatch", {"count": 5}),
+            ("PQ-N65", "a fido-u2f credential registered with uv true (U2F can't verify the user)", "presence_uv",
+             {"uv": True}),
+            ("PQ-N66", "a fido-u2f registration whose ACKI the snapshot doesn't allow", "aaguid_not_allowed",
+             {"att_key": "unlisted"}),
+            ("PQ-N67", "a fido-u2f registration whose ACKI is on allow_acki and compromised_acki (compromised wins)",
+             "aaguid_not_allowed", {"att_key": "compromised"}),
+            ("PQ-N68", "a fido-u2f certificate issued by a root the snapshot doesn't list for its ACKI",
+             "attestation_chain", {"x5c": [rogue_leaf]}),
+            ("PQ-N69", "a fido-u2f signature by another attestation key than the certificate's",
+             "attestation_signature", {"bad_sig": True})):
+        out["negatives"].append({"id": nid, "what": what, "step": step, "records_base": 4,
+                                 "records_append": [u2f_add("u2f" + nid, **kw)]})
+
+
+def extend() -> None:
+    """Brings the checked-in file to this generator's version without regenerating it (`--extend`): the header, the
+    PQ-14 description and `v0125_vectors`; every other object keeps its bytes."""
+    out = json.loads(OUT.read_text())
+    out["spec"] = SPEC
+    out["PQ-14"]["what"] = ("in a chain that holds a v2 record, a c1 device removes itself with a v: 1 record (PQ-11, "
+                            "then d3's own removal)")
+    v0125_vectors(out)
     OUT.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:6])
+    if sys.argv[1:] == ["--extend"]:
+        extend()
+    else:
+        main(*sys.argv[1:6])

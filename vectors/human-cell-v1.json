@@ -1,6 +1,6 @@
 {
  "v": 1,
- "spec": "mesh-registry v0.12 §34",
+ "spec": "mesh-registry v0.12.5 §34",
  "now": 1796256000,
  "bip39_english_sha256": "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda",
  "rfc9180": [
@@ -1443,6 +1443,50 @@
     "sign_pk": "u_inAi8RwvkQVaFf8Bbyt-exR92FbgBOwtYMrFqB1Gk",
     "kseq": 3
    }
+  },
+  {
+   "id": "HC-N36",
+   "what": "expired frame, now = exp + 61 s (the delivery skew is 60 s, not 120)",
+   "step": "expired",
+   "frame": {
+    "v": 1,
+    "t": "sealed",
+    "suite": "x25519-sha256-chacha20poly1305",
+    "mesh_id": "msh_a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "from_iid": "ins_c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+    "from_dev": "",
+    "to_iid": "ins_378419eb0e6f2f9332d171a0e2a781df",
+    "msg_id": "ikXFoUk9QJ2fXxYsbR-h-Q",
+    "exp": 1796256900,
+    "rcpt_dev": "dev_8b53639f152c8fc6",
+    "enc": "hl_mzFv20Y6c2VsDngTXuwTG9Ivkhnpwv4pe8ZcvxU8",
+    "ct": "9rJhQ4cZY8V6_xZ1SE2hUWta85_kDm93y4WJOsHk5jgpaB3rlL5RSyfzSOGIfSjPjSZxKGMfBRZn6RNPkw2COuQBmgIys7wW93YxDQPNrGBp-Iq6ZIqbxubwpkqV92g3P1pzbN24iV8-44vZ-0pbdJvv-mYq4cznkAyWbkKtreBeVa6vQVF9JJ4LFGuBzEMtyAKw-nL-nQMYIcDofja0PYbDn8ejIdd0LB5iBseRodCdjWMPiknwB8EPWYpOB0SVKuNyjhPlPWlrkivZRZ1cGXsiMlMdTG14sbs8VTVr2JPOzaOveKeTcjY0VG7LhtBHvHvDD0sLD0RMEFiiSvFL_QPRNN3MirmaBtOfJpABsWJerwk3kB7gL1EizdadDvbfKQRVMQETnqqL0tzi-L386qftHZVDXB2eUoCQD1T_jtNRl_SNuuzimn1Fnspw7KWqci3eYrsYnp1MCwIiKPjNph85hVywMVacNfc0my_4WMKwGG7zbpJGjMIU7f_Rj-sGEpsOgduvObrikwemaSP2aEMDAd9JmhTM1R2Yqb5IQ6qwHP83XTSPsdZPNhcVo3D71hRmsUrw6MsF6YERNXWerG2VZhFs6XUjk8HqNQKAhgw0IvvuHItEiZl7P9V3tmhvN8S4tRfIcgO4YNPA5yDf_5VydxJutNG2QGh4g-0x2utIeE9iTl85NHmJGCHC1BZHm7gKHg"
+   },
+   "rcpt": "d1",
+   "sender": "cell",
+   "now": 1796256961
+  },
+  {
+   "id": "HC-N37",
+   "what": "expired frame, now = exp + 120 s (inside a 120 s window, outside the 60 s one)",
+   "step": "expired",
+   "frame": {
+    "v": 1,
+    "t": "sealed",
+    "suite": "x25519-sha256-chacha20poly1305",
+    "mesh_id": "msh_a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "from_iid": "ins_c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+    "from_dev": "",
+    "to_iid": "ins_378419eb0e6f2f9332d171a0e2a781df",
+    "msg_id": "ikXFoUk9QJ2fXxYsbR-h-Q",
+    "exp": 1796256900,
+    "rcpt_dev": "dev_8b53639f152c8fc6",
+    "enc": "hl_mzFv20Y6c2VsDngTXuwTG9Ivkhnpwv4pe8ZcvxU8",
+    "ct": "9rJhQ4cZY8V6_xZ1SE2hUWta85_kDm93y4WJOsHk5jgpaB3rlL5RSyfzSOGIfSjPjSZxKGMfBRZn6RNPkw2COuQBmgIys7wW93YxDQPNrGBp-Iq6ZIqbxubwpkqV92g3P1pzbN24iV8-44vZ-0pbdJvv-mYq4cznkAyWbkKtreBeVa6vQVF9JJ4LFGuBzEMtyAKw-nL-nQMYIcDofja0PYbDn8ejIdd0LB5iBseRodCdjWMPiknwB8EPWYpOB0SVKuNyjhPlPWlrkivZRZ1cGXsiMlMdTG14sbs8VTVr2JPOzaOveKeTcjY0VG7LhtBHvHvDD0sLD0RMEFiiSvFL_QPRNN3MirmaBtOfJpABsWJerwk3kB7gL1EizdadDvbfKQRVMQETnqqL0tzi-L386qftHZVDXB2eUoCQD1T_jtNRl_SNuuzimn1Fnspw7KWqci3eYrsYnp1MCwIiKPjNph85hVywMVacNfc0my_4WMKwGG7zbpJGjMIU7f_Rj-sGEpsOgduvObrikwemaSP2aEMDAd9JmhTM1R2Yqb5IQ6qwHP83XTSPsdZPNhcVo3D71hRmsUrw6MsF6YERNXWerG2VZhFs6XUjk8HqNQKAhgw0IvvuHItEiZl7P9V3tmhvN8S4tRfIcgO4YNPA5yDf_5VydxJutNG2QGh4g-0x2utIeE9iTl85NHmJGCHC1BZHm7gKHg"
+   },
+   "rcpt": "d1",
+   "sender": "cell",
+   "now": 1796257020
   }
  ]
 }
