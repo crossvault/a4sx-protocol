@@ -1,0 +1,28 @@
+a4sx mesh protocol — DRAFT v0.12.4
+
+Copyright 2026 Christoph Heuwieser and crossVault GmbH
+
+This repository is licensed per path:
+
+  Path                              Licence
+  --------------------------------  ----------------------------------------------------------------
+  spec/                             Creative Commons Attribution 4.0 International (CC BY 4.0),
+                                    see LICENSE-SPEC
+  README.md                         CC BY 4.0, see LICENSE-SPEC
+  KNOWN-ISSUES.md                   CC BY 4.0, see LICENSE-SPEC
+  CHANGELOG.md                      CC BY 4.0, see LICENSE-SPEC
+  SECURITY.md                       CC BY 4.0, see LICENSE-SPEC
+  vectors/                          Apache License 2.0, see LICENSE
+    (test vectors *.json, reference layouts *_ref.py, generators make_*.py, vector tests test_*.py)
+  conformance/                      Apache License 2.0, see LICENSE
+    (the conformance suite, its README and its copy of the c1 vectors)
+  pytest.ini, .gitignore,           Apache License 2.0, see LICENSE
+  .gitattributes
+  LICENSE, LICENSE-SPEC, NOTICE     the licence texts and this notice
+
+The test vectors embed values copied from published standards' test vectors (RFC 9180, RFC 10073,
+draft-connolly-cfrg-xwing-kem, draft-ietf-hpke-pq) and a hash of the BIP-39 English word list; their sources and
+commits are recorded in the vector files and generators.
+
+Status: DRAFT, not independently reviewed. See README.md and KNOWN-ISSUES.md.
+Source files carry SPDX-License-Identifier lines where their format allows.

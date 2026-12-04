@@ -1,0 +1,424 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The shared vectors of the hybrid post-quantum suite `a4sx-hc-pq1` (spec mesh-registry v0.12 §34.15,
+`vectors/human-cell-pq1.json`), checked with pyca `cryptography` >= 50: the standard X-Wing, HPKE-PQ (KEM 0x647a)
+and RFC 10073 composite (id-MLDSA65-Ed25519-SHA512) vectors pass; every PQ vector recomputes, opens and verifies as
+recorded; every negative (downgrades, one half of a composite signature, wrong suite ids, size limits) is refused at the
+step the spec names. Here the file runs in Python, in these tests. The authors also ran this file in JavaScript,
+in Node, Chromium and Firefox; that runner is not published (KNOWN-ISSUES.md). Safari was not run.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+from cryptography.hazmat.primitives import hpke
+from cryptography.hazmat.primitives.asymmetric import mldsa, mlkem, x25519
+
+from vectors import human_cell_pq1_ref as pq
+from vectors import human_cell_v1_ref as hc
+
+V = json.loads((Path(__file__).parent / "human-cell-pq1.json").read_text())
+
+
+def _decrypt_with_aad():
+    """pyca's HPKE open with a non-empty `aad` (the standard vectors use one; §34.6.3 uses none). It is a private pyca
+    call, so a build without it skips these cases instead of failing."""
+    try:
+        from cryptography.hazmat.bindings._rust import openssl as rust_openssl
+        return rust_openssl.hpke._decrypt_with_aad
+    except (ImportError, AttributeError):
+        pytest.skip("this pyca cryptography build exposes no HPKE call with aad; the standard cases need one")
+NOW = V["now"]
+K = V["keys"]
+S = V["suite"]
+MESH = V["PQ-4"]["mesh_id"]
+MEMBER = V["PQ-4"]["member_id"]
+HIID = V["PQ-4"]["human_iid"]
+CELL = K["cell"]["instance_id"]
+RECS = V["PQ-4"]["records"]
+MDS = V["mds"]
+DAY = 86400
+
+
+def _dev(name):
+    return K[name]["dev"]
+
+
+def _chain(n=4):
+    return pq.verify_chain2(RECS[:n], mesh_id=MESH, member_id=MEMBER, mds=MDS, now=NOW)
+
+
+# --- the standard vectors -------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("i", range(len(V["standard"]["xwing"])))
+def test_xwing_keygen_and_combiner_match_the_draft(i):
+    """X-Wing (draft-connolly-cfrg-xwing-kem): the seed expansion gives the draft's public key, and pyca's ML-KEM-768 +
+    X25519 with the X-Wing combiner gives its shared secret, so pyca's MLKEM768-X25519 halves are X-Wing's."""
+    v = V["standard"]["xwing"][i]
+    seed = bytes.fromhex(v["seed"])
+    assert pq.xwing_pk(seed).hex() == v["pk"]
+    e = hashlib.shake_256(seed).digest(96)
+    m = mlkem.MLKEM768PrivateKey.from_seed_bytes(e[:64])
+    x = x25519.X25519PrivateKey.from_private_bytes(e[64:])
+    ct = bytes.fromhex(v["ct"])
+    ss = hashlib.sha3_256(m.decapsulate(ct[:1088]) + x.exchange(x25519.X25519PublicKey.from_public_bytes(ct[1088:]))
+                          + ct[1088:] + hc.x_pk_raw(x) + b"\\.//^\\").digest()
+    assert ss.hex() == v["ss"]
+
+
+def test_pyca_hpke_kem_0x647a_passes_the_hpke_pq_vector():
+    c = V["standard"]["hpke_pq"]
+    assert (c["kem_id"], c["kdf_id"], c["aead_id"]) == (0x647a, 1, 3)
+    sk = pq.xwing_sk(bytes.fromhex(c["skRm"]))
+    assert pq.xwing_pk(bytes.fromhex(c["skRm"])).hex() == c["pkRm"]
+    suite = hpke.Suite(hpke.KEM.MLKEM768_X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.CHACHA20_POLY1305)
+    assert hpke.KEM.MLKEM768_X25519.enc_length() == pq.XWING_ENC == 1120
+    pt = _decrypt_with_aad()(suite, bytes.fromhex(c["enc"] + c["ct"]), sk, bytes.fromhex(c["info"]),
+                             bytes.fromhex(c["aad"]))
+    assert pt.hex() == c["pt"]
+
+
+def test_pyca_hpke_aes256gcm_passes_the_rfc9180_vector():
+    """draft-ietf-hpke-pq has no 0x647a case with AES-256-GCM; the AEAD layer is the same for every KEM, so the
+    RFC 9180 X25519 / HKDF-SHA256 / AES-256-GCM base case checks pyca's AES-256-GCM path (PQ-2 checks it with X-Wing)."""
+    c = V["standard"]["rfc9180_aes256gcm"]
+    suite = hpke.Suite(hpke.KEM.X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.AES_256_GCM)
+    sk = x25519.X25519PrivateKey.from_private_bytes(bytes.fromhex(c["skRm"]))
+    pt = _decrypt_with_aad()(suite, bytes.fromhex(c["enc"] + c["ct"]), sk, bytes.fromhex(c["info"]),
+                             bytes.fromhex(c["aad"]))
+    assert pt.hex() == c["pt"]
+
+
+def test_the_composite_matches_rfc10073():
+    c = V["standard"]["composite"]
+    pk, sk = base64.b64decode(c["pk"]), base64.b64decode(c["sk"])
+    m, ctx = base64.b64decode(c["m"]), base64.b64decode(c["ctx"])
+    assert len(pk) == pq.COMP_PK == 1984 and len(base64.b64decode(c["s"])) == pq.COMP_SIG == 3373
+    assert pq.CompSK(sk[:32], sk[32:]).pk() == pk                 # private key = ML-DSA seed ‖ Ed25519 seed
+    assert pq.comp_verify(pk, base64.b64decode(c["s"]), m, b"")
+    assert pq.comp_verify(pk, base64.b64decode(c["sWithContext"]), m, ctx)
+    assert not pq.comp_verify(pk, base64.b64decode(c["sWithContext"]), m, b"")
+    mine = pq.comp_sign(pq.CompSK(sk[:32], sk[32:]), m, ctx)       # the reference signer verifies under the RFC's key
+    assert pq.comp_verify(pk, mine, m, ctx)
+
+
+# --- PQ-1 … PQ-8 ----------------------------------------------------------------------------------------------------
+def test_pq4_the_chain_and_its_hashes():
+    ch = _chain()
+    assert ch["suite"] == S == "a4sx-hc-pq1" and ch["head"] == V["PQ-4"]["head"] and ch["seq"] == 3
+    assert sorted(ch["live"]) == V["PQ-4"]["live"] == sorted([_dev("d1"), _dev("d3")])
+    for i, r in enumerate(RECS):
+        assert r["v"] == 2 and r["suite"] == S
+        assert hc.sha(pq.chain_sig_input2(r)).hex() == V["PQ-4"]["signing_inputs_sha256"][i]
+        assert hc.rec_hash(r) == V["PQ-4"]["prev_of_next"][i]
+        assert len(hc.jcs(r)) == V["PQ-4"]["record_bytes"][i] <= pq.RECORD_MAX
+        if i:
+            assert r["prev"] == V["PQ-4"]["prev_of_next"][i - 1]
+    assert HIID == pq.human_iid2(S, MESH, MEMBER, hc.unb64u(K["d1"]["sign_pk"]), hc.unb64u(K["d1"]["seal_pk"]))
+    for name in ("cell", "d1", "d2", "d3", "d4"):                 # keys recompute from their seeds
+        k = K[name]
+        assert hc.b64u(pq.CompSK(bytes.fromhex(k["mldsa_seed"]), bytes.fromhex(k["ed_seed"])).pk()) == k["sign_pk"]
+        assert hc.b64u(pq.xwing_pk(bytes.fromhex(k["seal_seed"]))) == k["seal_pk"]
+
+
+def test_pq5_fingerprints():
+    F = pq.root_fingerprint2(S, MESH, MEMBER, hc.unb64u(K["d1"]["sign_pk"]), hc.unb64u(K["d1"]["seal_pk"]))
+    assert F.hex() == V["PQ-5"]["F_hex"] and len(V["PQ-5"]["F_words8"]) == 8
+    d3 = next(r for r in RECS if r.get("dev") == V["PQ-5"]["D_dev"] and r["t"] == "add")
+    D = pq.device_fingerprint2(S, HIID, V["PQ-5"]["D_dev"], hc.unb64u(K["d3"]["sign_pk"]),
+                               hc.unb64u(K["d3"]["seal_pk"]), presence=d3["presence"])      # a decide add: + credential
+    assert D.hex() == V["PQ-5"]["D_hex"]
+
+
+@pytest.mark.parametrize("vid", ["PQ-1", "PQ-2"])
+def test_pq1_pq2_cell_to_human_frames_open_on_each_device(vid):
+    v = V[vid]
+    body = v["body_jcs"].encode()
+    hdr = bytes.fromhex(v["hdr_hex"])
+    assert hdr.startswith(b"a4sx-mesh-sealed/2\x00" + hc.lp(S) + hc.lp(v["aead"]))
+    assert pq.sig_input2(hdr, body).hex() == v["sig_input_hex"]
+    assert pq.comp_verify(hc.unb64u(K["cell"]["sign_pk"]), hc.unb64u(v["sig"]), pq.sig_input2(hdr, body), S.encode())
+    for fr in v["frames"]:
+        assert (fr["v"], fr["suite"], fr["aead"]) == (2, S, v["aead"])
+        name = "d1" if fr["rcpt_dev"] == _dev("d1") else "d3"
+        info = pq.info2(hdr, fr["rcpt_dev"])
+        assert info.hex() == v["info_hex"][fr["rcpt_dev"]] and len(info) == 46
+        got = pq.open_frame2(fr, expected_suite=S, my_mesh=MESH, my_iid=HIID, my_dev=fr["rcpt_dev"],
+                             my_seal_seed=bytes.fromhex(K[name]["seal_seed"]),
+                             sender_pk=hc.unb64u(K["cell"]["sign_pk"]), now=NOW, max_ahead_s=DAY, seen=set())
+        assert got == body
+
+
+def test_pq3_the_decision_opens_and_holds():
+    v = V["PQ-3"]
+    fr = v["frame"]
+    seen: set = set()
+    body = pq.open_frame2(fr, expected_suite=S, my_mesh=MESH, my_iid=CELL, my_dev="cell",
+                          my_seal_seed=bytes.fromhex(K["cell"]["seal_seed"]), sender_pk=hc.unb64u(K["d3"]["sign_pk"]),
+                          now=NOW, max_ahead_s=DAY, seen=seen)
+    assert body.decode() == v["body_jcs"]
+    b = json.loads(body)
+    assert b["v"] == 2 and set(b["presence"]) == {"cred_id", "authenticator_data", "client_data_json", "signature"}
+    assert pq.decision_hash(S, fr, b).hex() == v["decision_hash"]               # recomputed, never taken from it
+    count = pq.check_decision2(b, fr, hold={"hold_id": v["hold_id"], "item": v["item"], "hold_exp": v["hold_exp"]},
+                               chain=_chain(), now=NOW)
+    assert count > _chain()["counts"][_dev("d3")]                                # the counter moved forward
+    assert (HIID, _dev("d3"), fr["msg_id"]) in seen
+
+
+def test_pq6_pop_auth_and_cell_keys():
+    v = V["PQ-6"]
+    p = v["pop"]
+    inp = pq.pop_input2(S, p["method"], p["path_and_query"], p["ts"], p["nonce"], p["body"].encode())
+    assert inp.decode() == p["input"]
+    ver, suite, hiid, dev, ts, nonce, sig = p["header"].split(".")
+    assert (ver, suite, hiid, dev, int(ts), nonce) == ("v2", S, HIID, _dev("d1"), p["ts"], p["nonce"])
+    assert pq.comp_verify(hc.unb64u(K["d1"]["sign_pk"]), hc.unb64u(sig), inp, S.encode())
+    assert len(p["header"]) == p["header_bytes"] <= 6144                           # §34.15.6: header ≤ 6 KiB
+    a = v["auth"]
+    ai = pq.auth_input2(S, MESH, HIID, _dev("d1"), hc.unb64u(a["challenge_nonce"]))
+    assert ai.hex() == a["input_hex"]
+    assert pq.comp_verify(hc.unb64u(K["d1"]["sign_pk"]), hc.unb64u(a["sig"]), ai, S.encode())
+    assert a["message_bytes"] <= 8192                                              # read before auth: 8 KiB
+    c = v["cell_keys"]
+    inst_pk = hc.unb64u(K["cell"]["instance_pk"])
+    e = pq.check_cell_keys2(c["keys"], mesh_id=MESH, instance_id=CELL, inst_pk=inst_pk, pinned=None,
+                            keys_ref=c["keys_ref"])
+    assert e["suite"] == S and c["keys_bytes"] <= 12288                             # `keys` ≤ 12 KiB
+    c1 = next(x for x in c["keys"]["suites"] if x["suite"] == "a4sx-hc-c1")         # the c1 entry is v0.12's
+    hc.check_cell_keys({"seal_pk": c1["seal_pk"], "kseq": c1["kseq"], "ksig": c1["ksig"]}, mesh_id=MESH,
+                       instance_id=CELL, pinned={"sign_pk": K["cell"]["instance_pk"], "kseq": 3})
+
+
+def test_pq4_presence_registered_for_every_decide_device():
+    ch = _chain()
+    for dev, r in ch["live"].items():
+        if "decide" in r["caps"]:
+            assert r["presence"]["alg"] == -7 and r["presence"]["attestation"]["fmt"] == "packed"
+            assert r["presence"]["attestation"]["x5c"]
+    d1 = ch["live"][_dev("d1")]["presence"]
+    assert (d1["rp_id"], d1["origin"]) == (pq.KEY_ORIGIN_HOST, "https://" + pq.KEY_ORIGIN_HOST)
+    assert ch["counts"][_dev("d1")] == 0                      # an authenticator that reports 0: no clone detection
+    assert RECS[1]["keystore"] == "secret-service" and RECS[1]["caps"] == ["read"]
+
+
+def test_pq9_interim_suite_and_the_in_chain_upgrade():
+    v = V["PQ-9"]
+    ch = pq.verify_chain2(v["records"], mesh_id=MESH, member_id=v["member_id"], mds=MDS, now=NOW)
+    # a person pinned at pq1 after the upgrade still accepts their own chain (the floor meets the highest suite)
+    pq.verify_chain2(v["records"], mesh_id=MESH, member_id=v["member_id"], mds=MDS, now=NOW,
+                     pinned=v["pin_after_upgrade"])
+    assert v["records"][0]["suite"] == "a4sx-hc-pqk1" and v["records"][2]["t"] == "upgrade"
+    assert ch["suite"] == v["suite_after"] == S
+    assert {d: r["suite"] for d, r in ch["live"].items()} == v["live_suites"]
+    assert hc.sha(pq.upgrade_old_input(v["records"][2])).hex() == v["upgrade_old_input_sha256"]
+    k = v["keys"]
+    body = pq.open_frame2(v["frame_pqk1"], expected_suite="a4sx-hc-pqk1", my_mesh=MESH, my_iid=v["human_iid"],
+                          my_dev=k["e2"]["dev"], my_seal_seed=bytes.fromhex(k["e2"]["seal_seed"]),
+                          sender_pk=hc.unb64u(k["cell_pqk1"]["sign_pk"]), now=NOW, max_ahead_s=DAY, seen=set())
+    assert body.decode() == v["body_jcs"] and v["body_max_pqk1"] == pq.body_max("a4sx-hc-pqk1") == 46987
+
+
+def test_pq10_retiring_c1_breaks_no_pq1_device():
+    v = V["PQ-10"]
+    e = pq.check_cell_keys2(v["keys"], mesh_id=MESH, instance_id=CELL, inst_pk=hc.unb64u(K["cell"]["instance_pk"]),
+                            pinned=v["pinned"], keys_ref=v["keys_ref"])
+    assert e["suite"] == S and "a4sx-hc-c1" in v["pinned"]["suites"]
+
+
+def test_pq7_sizes():
+    v = V["PQ-7"]
+    assert v["c1"]["body_max"] == pq.body_max("a4sx-hc-c1") == 48108
+    assert v["pq1"]["body_max"] == pq.body_max(S) == 43678
+    assert v["pq1"]["body_max_at_16KiB"] == pq.body_max(S, 16384) == 6814
+    assert (v["pq1"]["enc"], v["pq1"]["sig"], v["pq1"]["sign_pk"], v["pq1"]["seal_pk"]) == (1120, 3373, 1984, 1216)
+    assert v["max_frame_bytes"] + v["listen_notice"] <= v["frame_max"]
+    assert v["max_frame_fields_bytes"] <= v["frame_fields_reserve"]
+    n = v["pq1"]["body_max"]
+    over = 4 + pq.COMP_SIG + pq.AEAD_TAG
+    assert 1280 + pq.b64u_len(1120) + pq.b64u_len(n + over) <= 65536 < 1280 + pq.b64u_len(1120) + pq.b64u_len(
+        n + 1 + over)
+
+
+@pytest.mark.parametrize("case", V["PQ-8"]["cases"], ids=lambda c: c["expected"])
+def test_pq8_selection(case):
+    try:
+        got = pq.strongest_common(case["sender"], case["recipients"])
+    except hc.Refused as e:
+        got = "refused:" + e.step
+    assert got == case["expected"]
+
+
+# --- negatives ------------------------------------------------------------------------------------------------------
+def _records(neg):
+    return RECS[:neg["records_base"]] + neg["records_append"] if "records_base" in neg else neg["records"]
+
+
+def _pop_check(p, now, seen):
+    ver, suite, hiid, dev, ts, nonce, sig = p["header"].split(".")
+    ch = _chain()
+    if ver != "v2" or suite not in pq.REGISTRY:
+        raise hc.Refused("suite_unknown")
+    pq.check_suite(suite, ch["suite"])
+    if abs(now - int(ts)) > hc.SKEW_S:
+        raise hc.Refused("pop_window")
+    if (hiid, dev, nonce) in seen:
+        raise hc.Refused("pop_replay")
+    inp = pq.pop_input2(suite, p["method"], p["path_and_query"], int(ts), nonce, p["body"].encode())
+    if not pq.comp_verify(hc.unb64u(ch["live"][dev]["sign_pk"]), hc.unb64u(sig), inp, suite.encode()):
+        raise hc.Refused("signature")
+    seen.add((hiid, dev, nonce))
+
+
+@pytest.mark.parametrize("neg", V["negatives"], ids=lambda n: n["id"])
+def test_every_negative_is_refused_at_its_step(neg):
+    now = neg.get("now", NOW)
+    with pytest.raises(hc.Refused) as ei:
+        if "frame" in neg:
+            name = neg["rcpt"]
+            pq.open_frame2(neg["frame"], expected_suite=S, my_mesh=MESH, my_iid=HIID, my_dev=_dev(name),
+                           my_seal_seed=bytes.fromhex(K[name]["seal_seed"]), sender_pk=hc.unb64u(K["cell"]["sign_pk"]),
+                           now=now, max_ahead_s=DAY, seen=set())
+        elif "records" in neg or "records_base" in neg:
+            member = neg.get("member_id") or (V["PQ-9"]["member_id"] if neg.get("chain") == "PQ-9" else MEMBER)
+            pq.verify_chain2(_records(neg), mesh_id=MESH, member_id=member, pinned=neg.get("pinned"), mds=MDS,
+                             now=NOW)
+        elif "decision_frame" in neg:
+            fr = neg["decision_frame"]
+            chain = _chain(neg["chain_len"])
+            seen: set = set()
+            for _ in range(2 if neg.get("twice") else 1):
+                dev = next(r for r in RECS if r.get("dev") == fr["from_dev"] and "sign_pk" in r)
+                body = pq.open_frame2(fr, expected_suite=chain["suite"], my_mesh=MESH, my_iid=CELL, my_dev="cell",
+                                      my_seal_seed=bytes.fromhex(K["cell"]["seal_seed"]),
+                                      sender_pk=hc.unb64u(dev["sign_pk"]), now=now, max_ahead_s=DAY, seen=seen)
+                pq.check_decision2(json.loads(body), fr, chain=chain, now=now,
+                                   hold={"hold_id": V["PQ-3"]["hold_id"], "item": V["PQ-3"]["item"],
+                                         "hold_exp": V["PQ-3"]["hold_exp"]})
+        elif "cell_keys" in neg:
+            pq.check_cell_keys2(neg["cell_keys"], mesh_id=MESH, instance_id=CELL,
+                                inst_pk=hc.unb64u(K["cell"]["instance_pk"]), pinned=neg["pinned"],
+                                keys_ref=neg.get("keys_ref"))
+        elif "seal" in neg:
+            pq.seal2(S, "chacha20poly1305", b"x" * neg["seal"]["body_len"],
+                     pq.CompSK(bytes.fromhex(K["cell"]["mldsa_seed"]), bytes.fromhex(K["cell"]["ed_seed"])),
+                     hc.unb64u(K["d1"]["seal_pk"]), mesh_id=MESH, from_iid=CELL, from_dev="", to_iid=HIID,
+                     msg_id="m", exp=NOW + 900, rcpt_dev=_dev("d1"), frame_max=neg["seal"]["frame_max"])
+        elif "pop" in neg:
+            _pop_check(neg["pop"], now, set())
+        elif "auth" in neg:
+            a = neg["auth"]
+            ai = pq.auth_input2(S, MESH, HIID, _dev("d1"), hc.unb64u(a["challenge_nonce"]))
+            if not pq.comp_verify(hc.unb64u(K["d1"]["sign_pk"]), hc.unb64u(a["sig"]), ai, S.encode()):
+                raise hc.Refused("signature")
+        elif "select" in neg:
+            pq.strongest_common(neg["select"]["sender"], neg["select"]["recipients"])
+        else:
+            pytest.fail(f"unhandled negative {neg['id']}")
+    assert ei.value.step == neg["step"], (neg["id"], ei.value.step)
+
+
+def test_the_negatives_cover_what_the_spec_asks():
+    steps = {n["step"] for n in V["negatives"]}
+    assert {"suite_downgrade", "suite_unknown", "suite_mixed", "signature", "body_too_large", "frame_too_large",
+            "chain_size", "no_common_suite", "bad_key", "bad_enc", "key_reused", "bind", "kseq_rollback",
+            "presence_required", "presence_up", "presence_challenge", "presence_unregistered", "presence_binding",
+            "presence_counter", "presence_uv", "decide_needs_presence", "upgrade_signature", "upgrade_not_higher",
+            "keys_hash", "attestation_none", "attestation_self", "aaguid_not_allowed", "attestation_synced",
+            "attestation_chain", "upgrade_caps", "presence_level", "presence_unexpected", "by_cannot_sign",
+            "presence_registration"} <= steps
+    # §34.17.7: the ranges are PQ-1 … PQ-14 and PQ-N1 … PQ-N61 (PQ-N61 added in v0.12.1), ids never reused
+    assert [n["id"] for n in V["negatives"]] == [f"PQ-N{i}" for i in range(1, 62)]
+    assert all(f"PQ-{i}" in V for i in range(1, 15))
+    whats = " ".join(n["what"] for n in V["negatives"])
+    assert "ML-DSA-65 half invalid, Ed25519 half valid" in whats and "Ed25519 half invalid, ML-DSA-65 half valid" in whats
+
+
+def test_a_split_composite_half_is_not_a_signature_on_its_own():
+    """Non-separability (RFC 10073): the ML-DSA half of a pq1 signature doesn't verify as a plain ML-DSA-65 signature
+    over the same input (it was made with ctx = the composite label), and the Ed25519 half signs M', not the input."""
+    v = V["PQ-1"]
+    hdr, body = bytes.fromhex(v["hdr_hex"]), v["body_jcs"].encode()
+    sig, spk = hc.unb64u(v["sig"]), hc.unb64u(K["cell"]["sign_pk"])
+    inp = pq.sig_input2(hdr, body)
+    with pytest.raises(Exception):
+        mldsa.MLDSA65PublicKey.from_public_bytes(spk[:pq.MLDSA65_PK]).verify(sig[:pq.MLDSA65_SIG], inp)
+    assert not hc.ed_verify(spk[pq.MLDSA65_PK:], sig[pq.MLDSA65_SIG:], inp)
+
+
+def test_pq11_a_c1_device_upgrades_to_read_only():
+    ch = pq.verify_chain2(V["PQ-11"]["records"], mesh_id=MESH, member_id=MEMBER, mds=MDS, now=NOW)
+    d1 = V["PQ-11"]["records"][-1]["dev"]
+    assert ch["live"][d1]["suite"] == "a4sx-hc-pqk1" and ch["live"][d1]["caps"] == ["read"]
+    assert ch["suite"] == "a4sx-hc-pqk1" and ch["pq_signatures"] is False     # not given the pq1 label
+
+
+def test_decide_needs_an_mds_snapshot_and_pq_label():
+    with pytest.raises(hc.Refused) as ei:
+        pq.verify_chain2(RECS, mesh_id=MESH, member_id=MEMBER, mds=None, now=NOW)
+    assert ei.value.step == "snapshot_unavailable"
+    assert _chain()["pq_signatures"] is True
+    assert pq.binding("cli", HIID)[0] == HIID.removeprefix("ins_") + ".hc.a4sx.invalid"
+
+
+# --- v0.12.1: approval levels (§34.17), reg/2, the leaf OU --------------------------------------------------------
+def test_every_registration_is_reg2_and_every_credential_states_its_level():
+    """The vectors change of §34.17.7: every registration's challenge is `reg/2` over the suite keys, and every
+    `presence` object carries `level` (the attested ones level 2)."""
+    for vid in ("PQ-4", "PQ-9", "PQ-12", "PQ-13"):
+        h = V[vid]["human_iid"]
+        for r in V[vid]["records"]:
+            pr = r.get("presence")
+            if pr is None:
+                continue
+            assert pr["level"] in (1, 2, 3), (vid, r["seq"])
+            keys = r if "sign_pk" in r else next(x for x in V[vid]["records"] if x.get("dev") == r["dev"]
+                                                  and "sign_pk" in x)
+            ch = pq.presence_reg_challenge(r["suite"], h, r["dev"], hc.unb64u(keys["sign_pk"]),
+                                           hc.unb64u(keys["seal_pk"]))
+            cd = json.loads(hc.unb64u(pr["attestation"]["client_data_json"]))
+            assert cd["challenge"] == hc.b64u(ch), (vid, r["seq"])
+            if pr["attestation"]["fmt"] == "packed":
+                assert pr["level"] == 2
+
+
+def test_the_test_leaves_carry_the_ou():
+    from cryptography import x509
+    from cryptography.x509.oid import NameOID
+    for r in (RECS[0], RECS[2]):
+        leaf = x509.load_der_x509_certificate(hc.unb64u(r["presence"]["attestation"]["x5c"][0]))
+        assert [a.value for a in leaf.subject.get_attributes_for_oid(NameOID.ORGANIZATIONAL_UNIT_NAME)] == \
+            ["Authenticator Attestation"]
+
+
+def test_pq12_a_level_1_phone_passkey():
+    v = V["PQ-12"]
+    ch = pq.verify_chain2(v["records"], mesh_id=MESH, member_id=v["member_id"], mds=MDS, now=NOW)
+    assert ch["head"] == v["head"] and ch["levels"] == v["levels"]
+    f2 = v["records"][1]["presence"]
+    assert (f2["level"], f2["authenticator"], f2["attestation"]["fmt"]) == (1, "phone", "none")
+    ad = hc.unb64u(f2["attestation"]["auth_data"])
+    assert ad[32] & pq.BE and ad[32] & pq.BS and ad[32] & pq.UV                   # synced, with UV: accepted at 1
+    assert sorted(ch["levels"].values()) == [1, 2, 3]
+    assert ch["live"][v["records"][2]["dev"]]["caps"] == ["read"]
+
+
+def test_pq13_a_read_only_root_and_the_bootstrap():
+    v = V["PQ-13"]
+    ch = pq.verify_chain2(v["records"], mesh_id=MESH, member_id=v["member_id"], mds=MDS, now=NOW)
+    assert ch["head"] == v["head"] and ch["levels"] == v["levels"]
+    assert v["records"][0]["caps"] == ["read"] and v["records"][0]["presence"]["level"] == 3
+    assert [r["by"] for r in v["records"][1:]] == [v["records"][0]["dev"]] * 2 == [v["records"][0]["dev"]] * len(
+        v["bootstrap_seqs"])
+    with pytest.raises(hc.Refused) as ei:                                         # the root alone can't decide
+        pq.verify_chain2([{**v["records"][0], "caps": ["read", "decide"]}], mesh_id=MESH,
+                         member_id=v["member_id"], mds=MDS, now=NOW)
+    assert ei.value.step in ("presence_level", "signature")
+
+
+def test_pq14_a_c1_device_removes_itself_in_a_mixed_chain():
+    v = V["PQ-14"]
+    ch = pq.verify_chain2(v["records"], mesh_id=MESH, member_id=v["member_id"], mds=MDS, now=NOW)
+    assert v["records"][-1]["v"] == 1 and v["records"][-1]["dev"] not in ch["live"]

@@ -1,0 +1,244 @@
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+# Changelog
+
+The version history of the a4sx mesh registry specification v0.12 (`spec/mesh-registry-v0.12.md`). The specification
+itself describes the protocol as it is in the version named in its title; this file says what each version added or
+changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
+unless it is listed under "Changed".
+
+## v0.12.4 — one text
+
+The specification is one text with no version notes inside it; this file is its history. The detail sections
+(§10.7, §11.8, §18) state current rules and agree with the route and error tables in the places listed below. §34 still
+describes the legacy suite c1 in §34.2–§34.12 and the current suites in §34.15–§34.17.
+
+Added
+- §34.15.1a: the profile of `a4sx-hc-pqk1`, the suite of every new human cell: its signing inputs, `human_iid`,
+  `F` and `D`, the frame signature and `pt` length, the body cap, PoP and device auth, the keys entry with `bind` and
+  `ksig`, decisions, the presence registration, its record and size limits, and which vectors cover it (pqk1 has no
+  decision, `F` / `D`, PoP, auth, keys-entry or refused-frame vector of its own).
+- §34.1: the person's removal of their own human cell, `POST /me/mesh/human/remove`: always a browser confirmation
+  with a recent sign-in, the removal email required for every account and sent from an outbox in the same write, the
+  cell revoked, its chain deleted and its id retired, then its sessions and connections ended, then the event
+  `mesh.human.removed`. Every path that deletes a human cell sends the email. The generic instance removal answers
+  `409 human_cell_self_remove` to the person and `404` to everyone else. A credential mint carries `notices` for 30
+  days after a removal. A new human cell has to be confirmed again in each cell's terminal.
+- §34.10, §34.16.3: every WebAuthn ceremony runs in one top-level key-origin window opened from the person's click; the
+  window takes nothing from its URL, gets its request only from its opener with a one-time ceremony id, shows only
+  challenge-covered data and recomputes the challenge; the frame accepts a result only from that window and checks it
+  against its own challenge; every verifier refuses client data with `crossOrigin: true`.
+- §34.4: the ticket answer carries `account` (`github_only`, `verified_email`).
+- §1.5: what a cell is (agent, browser, human; reserved and standalone) and what a machine is. §1.5, §4.1 and §30:
+  starting one's own cell on another computer is the one action an account session takes that hands a computer a key.
+- §14.1: rate limits and caps are the deployment's; a registry answers `429 rate_limited` with `Retry-After`, and the
+  protocol rules among them are listed there.
+- §27.3: a deployment may refuse widening access-rule changes for its own limits, never a tightening and never leaving
+  grants mode; further codes are the deployment's, and a client treats an unknown code as a refusal.
+- §15: the provisioning-tokens flag and an optional account allow-list.
+- §21: the residual risk of a cell's model-access credential in reduced isolation: the provider credentials shared by
+  the members of the workspace the cell runs for; the rule bars data of accounts outside that workspace.
+- §5.10, §12.1, §1.5: the workspace read route, the `400 not_open` on a link `PATCH`, the transfer events and the `trf_`
+  prefix are in the tables. §36 and the suite text say "hybrid post-quantum key exchange".
+
+Changed
+- §34.16.4, §34.11: in pqk1 every signature is classical; a quantum attacker can recover the signing keys from the
+  public chain and forge decisions and chain records at any time, so pqk1 protects recorded ciphertext only.
+- §34.8: the signed decision is designed as a boundary against cells on other computers and against a server that
+  doesn't alter the key-origin code; against a server that does, it is none.
+- §34.2: device keys are non-extractable on the native browser path only.
+- §34.15.1, §34.15.10: a client makes visible that pqk1's key exchange is hybrid post-quantum and its signatures are
+  classical, and that c1 is classical.
+- §34.15.8: the shared vectors passed in Node, in Chromium 153 and in Firefox 155 on the bundled path; no person has
+  used a human-cell device in any browser; the native path is intended, not shown to work end to end. No You cell
+  device in WebKit browsers until their vectors pass; an iPhone or iPad may be the cross-device authenticator of a
+  level-1 credential.
+- §2.6, C-3, §9.5: the peer record limits a channel between cells and doesn't remove it; sealed frames are end to end
+  against the relay, with the registry trusted for keys.
+- §34: a held message is released on a signed decision, at the cell's terminal, or, in reduced isolation, by the agent.
+- §25, §26.7: the unattended-cell rule is enforced in grants mode only.
+- §25.4, §25.6, §25.12, §26.12: each proxy reports its own same-mesh local rules for display only.
+- §20.2, §20.4, §20.9, §20.10: the claim page shows the address a claim was started from; the claim record holds
+  `host`, `platform` and `observed_ip`, erased and dropped with the claim and never exported.
+- §34.5: a cell's keys are a keys document on their own route, and the peer record carries `keys_ref`; the cell-key
+  check words hash the raw 32-byte Ed25519 instance key.
+- §34.6.2: "passed every check", which sets a device's reply AEAD, means the frame checks of §34.6.4, per device, even
+  when the decision the frame carries is then refused. §34.9: a level-2 device with a roaming credential is asked
+  whatever its keystore and kind. §34.17.1: a level-3 device's keystore is informative.
+- §26.7, §28.3, §28.4, §28.9: a harness reports its launch mode and MAY report what became of a delivered message and
+  take a4sx's notice into a send's result. §38: `harness` is an open string.
+- §5.2, §5.3, §5.11, §6.2, §8.1, §14, §2.2, §3.2: four candidate kinds; a 140-character `reason` for archiving a mesh
+  and denying a join request, 280 for declining or ending a federation; only the proposing side withdraws a federation
+  proposal (the receiving side's `DELETE` is `403 proposer_side`); `not_open` is 403 for an open join without a link
+  and 400 for a link that combines open join with not discoverable; a transfer starts and is accepted only on the
+  confirm page; an admin invite from a browser sign-in opens a confirm intent; a removed member rejoins through an
+  invite made after the removal or an approved request, and only a bound invite or an approved request lifts the
+  removal marker.
+- §33.4: a registry uses no cell's registry data, of any kind, for model training.
+- §34.16.1: a registration whose challenge isn't the `reg/2` value is refused (`presence_challenge`).
+- §34.16.5: a test snapshot is refused outside a test deployment and never gives `decide`.
+- §34.17.2: one list of the human-cell flows of this version. Level 1 is a root or an add made through the
+  computer's ceremony window with a cross-device authenticator, or a root made in a phone's own browser. Every hand-off
+  flow is specified but a registry MUST NOT serve it and a tab MUST NOT offer it in this version.
+- §34.1, §34.18: the removal email on every path that deletes a human cell, with its texts per path and a recently
+  added device named; the chain is deleted in the same write, also in a merge.
+- §2.2, §3.2, §6.2: an unbound invite readmits a removed person but keeps the marker, so a merge leaves them out; an
+  invite older than the removal is `409 member_removed`.
+- §17.1 and §18 are normative.
+- §34.17.2: level 1 is registered through the computer's ceremony window with a cross-device authenticator (the
+  phone through the browser's QR code); a passkey made on the computer stays level 3. Nothing is attested at level 1,
+  and the text says what that allows and what shows it. The phone-device add and the read-only new-device add, which
+  run an a4sx page on the phone, are specified but off until the hand-off reply is authenticated.
+- Restart and storage behaviour is stated as observable rules (§2, §5.6, §17.5, §20.2, §26.12, §30.2, §32.3, §34.4,
+  §34.16.5, §34.17.2, §37.4).
+
+## v0.12.3
+
+Security statements, contradictions between sections and several rules were reworked; the entries below list them.
+
+Added
+- `409 email_required` (reasons `no_verified_address`, `not_queued`, §34.14): on an account that signs in only with
+  GitHub, a record that gives `decide` to or through a touch-only key is refused when the add-notice email can't be
+  queued; the email is queued and the record written in one transaction (§34.17.6).
+- The person check of a pinned root (§34.3): the person types all eight check words at the first pin and at every
+  re-pin; the `pin` command goes through the cell's running proxy, the fetched root must equal the cell's pin, every
+  pin carries a `pin_id`, and the confirmed mark stores the hash of what was confirmed. `forget-pin` is specified.
+- Eight check words for every word display: roots, cell keys (the hash now includes a label, `mesh_id` and
+  `instance_id`) and devices (§34.3, §34.5, §34.17.2, §34.17.5). Words that are shown but not typed identify; they
+  don't authenticate.
+- One review rule for signed decisions (§34.11): experimental and opt-in, never on by default, and no version is
+  called stable before an independent review. They count only at a proxy started with `--hold-for-approval` and with
+  a confirmed pin.
+- A credentialed level-2 CLI device on a same-user keystore receives approval requests like every level-2 device
+  (§34.9).
+- The agent threat list names approval requests sealed to a same-user keystore, the inbox at rest and browser device
+  keys at rest (§34.10, §34.11).
+- §8.8 opens with a status line: cells run in the reduced-isolation tier (c) today, and no released client offers
+  tier (a). The takeover of a cell that isn't running and driving a signed-in browser are stated under §8.8 (c); its
+  "can't" list holds only for a plain `--mesh` launch with no saved sign-in. A third warning text covers a `--cell`
+  launch that keeps sign-ins.
+
+Changed
+- The claim page (§20.15, §20.1, §20.3): the user code is always typed; there is no one-click pre-filled link and no
+  same-computer hand-off. The claim answer no longer carries `verification_url_complete`, so an older CLI falls back
+  to the bare link and the code; a current CLI prints the bare link and the code and opens the bare link.
+- §9.5 names the relay as the one forwarding route and says what it reads (the cleartext routing header of a sealed
+  frame). §24.3 states that, against the operator, confidentiality and integrity rest on the registry not
+  substituting keys.
+- The federated peer listing is served as §5.7 says (§2.6, §7.2, §8.3, §10.5, §10.7).
+- `a4sx-hc-pqk1` is the suite of every new human cell; `a4sx-hc-pq1` is specified and not enabled (§34.15).
+  `tpm` attestation is not accepted (§34.16.1); a synced passkey can't be level 2 but decides at level 1.
+- `frame_max` in a device's `ready` (§34.6.4, §34.7); the offline backlog (§28.8, §28.10); `a4sx mesh peers` (§26).
+- The wake sender's share is normative and `sender_cap` is in every answer list (§37.2–§37.4).
+- The hard rule on unattended cells is "Limit who reaches unattended cells" (§25, §26.7).
+- Client texts: the three reduced-isolation warnings (§8.8 (c)), the join confirm text (§3.4), the relay notice
+  (§24.5), the policy-switch confirm texts (§26.19), the held-message texts (§34.8), the new-device notices and the
+  device list with eight words (§34.17.2, §34.17.5), the presence refusal (§34.15.10), the You-tab no-address line
+  (§34.17.2), the touch-only warning (§34.17.6) and the `pin` / `forget-pin` prompts (§34.3).
+- Several "never" sentences are stated as MUST NOT (§5.6, §7.3, §8.5, §12.3, §19, §24.2, §24.9).
+
+## v0.12.2
+
+Added
+- The handoff routes for a phone and for a new device (`POST /me/mesh/human/handoff`, `…/redeem`, `…/reply`,
+  `…/collect`, `…/new-device`, `…/fetch`, `…/status`, §34.17.2).
+- The sealed body `decision_result` (§34.6.5, §34.9); holds re-offered to a newly added decider.
+- The person-scoped reach routes (`POST /me/mesh/human/reach`, `DELETE /me/mesh/human/reach/{instance_id}`, confirm
+  action `human_reach`) and reach holds (`GET /me/mesh/reach-holds`, `POST /me/mesh/reach-holds/{hold_id}/lift`,
+  confirm action `reach_hold_lift`, `404 reach_hold_not_found`, §34.1, §33.5).
+- `details.reason: "record_time_ahead"` on `400 bad_chain` (§34.16.1); `details.reason: "signin_not_recent"` on
+  `409 needs_signin` (§34.4); the optional `why` on removed peer entries (§35.3).
+- U2F-only security keys at level 2 (`fido-u2f` attestation, identified by its ACKI); a touch-only level-2 key may
+  be a root (§34.16.1, §34.17).
+- Two browser paths behind one composition: native WebCrypto in Chromium, bundled, hash-pinned JavaScript
+  primitives elsewhere, each stated where people see it; `pq1` stays off (§34.15.8).
+
+Changed
+- A credentialed `upgrade` is checked by equality with the stored presence; its creation and attestation are not
+  checked again (§34.17.1).
+- A stale FIDO snapshot never freezes existing level-2 authority and blocks only new level-2 registrations;
+  attestation certificates are checked at the registration's signed `at`; every verdict but compromise is judged
+  again when the snapshot or release changes (§34.16.5, §34.17.3, §34.17.4).
+- A recent sign-in is decided by `auth_time`, fail-closed, per identity provider; the new-device email is mandatory
+  when the account has a verified address (§34.4, §34.17.2).
+- The `cell_paused` message (§35.6); the member list (§34.1); role changes against an owner-only cell (§34.1, §33.5).
+- The default AEAD toward a browser device is AES-256-GCM (§34.6.2).
+
+## v0.12.1
+
+Added
+- Approval levels (§34.17): level 1 a phone passkey (may decide, user verification on every decision), level 2
+  verified hardware (direct attestation against the pinned FIDO snapshot and the AAGUID allow-list), level 3 any
+  other passkey on the computer (read only). Records state `presence.level`; the registration challenge is `reg/2`.
+- `presence.authenticator: "phone"`, the `bad_chain` reasons `presence_level` and `phone_ticket`, the route
+  `POST /me/mesh/human/phone-ticket` and the header `A4sx-Mesh-Phone-Ticket` (§34.17.2).
+- The `pad` body field (§34.6.5); the peer-record field `tool_answers` (§32.5).
+- `kind` means the cell kind (§38): the overview's `harness` and `cell_kind` fields; `cell_kind` on every activity
+  row that names a cell.
+- The chain answer carries `key_origin`, pinned with the root (§34.3).
+- Vectors PQ-12…PQ-14 and negatives up to PQ-N61 (§34.17.7).
+
+Changed
+- The registry's FIDO snapshot, re-gating at release and on forward, the registry's check order, suites of added
+  devices, c1 chains, the ticket route and its headers, events and limits, no wake hooks on a human cell, close
+  codes, and merges (human cells are revoked, never copied) were settled (§34.2–§34.18).
+- The registry refuses every `pq1` record (`suite_pq1_not_yet`, §34.13).
+- The skew for sealed frames and decisions is 60 s, for PoP and auth ±120 s (§34.6.4); level-2 attestation is
+  checked at decision time (§34.17.3); `sender.person` is a person handle and a hold can end `refused` (§34.9);
+  approval requests go only to level-1 and level-2 `decide` devices.
+
+## v0.12
+
+Added
+- The human cell (§34): a person as a cell (`kind: "human"`, one per person per mesh, its id derived from its root
+  key); a signed device chain the registry only stores and serves; per-person pins with check words; device
+  authentication; a cell's keys signed by its instance key; sealed frames (HPKE, RFC 9180), the relay operations
+  `op=human` and `op=post`; holds released in the terminal or by a signed decision; suites; presence for `decide`.
+- The per-cell pause (§35), quantum-safe encryption on links (§36: `pq_tls`, `links.require_hybrid`, the close code
+  `classical_link`) and wake hooks (§37).
+- Test vectors `vectors/human-cell-v1.json` (c1) and `vectors/human-cell-pq1.json` (pq1, pqk1).
+
+Changed
+- Member-token routes answer `member_token_required`, never `auth_invalid`, to a session or key (§4, §6.2).
+- The exact bytes of the registration `proof` (§5.6).
+
+## v0.11
+- Managed browser cells: the cell kind (`agent` · `browser`), the browser cell's reach and training field (§33).
+
+## v0.10
+- The mesh dashboard's held-message count: the optional `held` field of the peer record and the `accepts`
+  advertisement (§32).
+
+## v0.9
+- Delivery receipts (§28), the delivery time limit (§28.8), sender notices (§28.9) and the backlog for offline
+  cells (§28.10); cell provisioning tokens (§29); starting a cell on another computer (§30).
+
+## v0.8
+- Deployment limits and the default traffic policy for meshes of more than one person (§27, §31).
+
+## v0.7
+- Access control with grants, groups and the cell matrix (§26): the grants document, its compilation into signed
+  per-cell rules enforced by both proxies, the unattended-cell rule, the reply rule, versions, the change log and
+  rollback, the policy editors and the CLI; the relay's pairing check and grants across federations.
+
+## v0.6
+- Access control with tags and the effective policy (§25): `POST …/tags`, `GET …/policy/effective`,
+  `GET …/policy/changes`, `policy_rev`, the read-only Policy tab and the editor's Cells view; the open-meshes switch.
+
+## v0.5
+- The a4sx relay (§24): a WebSocket route, the list claim `relay`, the endpoint kind `relay`, four error codes and the
+  `path` field of the proxy's local peer view.
+
+## v0.4
+- Traffic policies (`open` · `own` · `closed`, §23): one mesh field, one route, one list claim, one peer-record field
+  and an optional flows-file list.
+
+## v0.3
+- The mesh console (§17), workspace links, transfer, export and erasure (§18), cell-first pairing (§19), cell claims
+  (§20) and cell model access (§21, deployment-specific).
+
+## v0.2
+- LAN direct dial (§8.1a).
+
+## v0.1
+- Meshes, members, invites, join requests, instances, peer records, member and link tokens, revocation lists,
+  rendezvous, federation and merge (§1–§16).
