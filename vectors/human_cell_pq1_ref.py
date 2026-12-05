@@ -1103,14 +1103,169 @@ DECISION2_KEYS = {"v", "t", "mesh_id", "cell_iid", "hold_id", "item_sha256", "de
 
 def check_decision2(body: dict[str, Any], fr: dict[str, Any], *, hold: dict[str, Any], chain: dict[str, Any],
                     now: int, last_count: int | None = None, gate: dict[str, Any] | None = None) -> int:
-    """§34.9 step 5 for a pq1 decision (body `v: 2`), then the presence assertion. Returns the new signCount."""
-    if set(body) - {"presence"} != DECISION2_KEYS - {"presence"} or body["v"] != 2 or body["t"] != "decision":
+    """§34.9 step 5 for a pq1 decision (body `v: 2`), then the presence assertion. Returns the new signCount. The
+    decision layer: it treats `pad` and `presence.pad` as optional (the decision-layer vectors HC-3 / PQ-3 carry
+    none); on the wire `check_frame_body` has already dropped every body that isn't a padded step (§34.6.5)."""
+    if set(body) - {"presence", "pad"} != DECISION2_KEYS - {"presence"} or body["v"] != 2 or body["t"] != "decision":
         raise Refused("shape")
-    v1.check_decision({**{k: x for k, x in body.items() if k != "presence"}, "v": 1}, fr, hold=hold, chain=chain,
-                      now=now, gate=gate)
+    if "pad" in body:    # §34.6.5: JCS(the decision without `presence`) exactly 512 bytes (PQ-3 predates it)
+        if not isinstance(body["pad"], str) or body["pad"].strip(" ") \
+                or len(jcs({k: x for k, x in body.items() if k != "presence"})) != DECISION_PAD:
+            raise Refused("shape")
+    pp = body.get("presence", {}).get("pad") if isinstance(body.get("presence"), dict) else None
+    if pp is not None:   # v0.12.6: the whole decision is one of the steps (`presence.pad`, outside the decision hash)
+        if not isinstance(pp, str) or pp.strip(" ") or len(jcs(body)) not in msg_sizes(fr["suite"]):
+            raise Refused("shape")
+    v1.check_decision({**{k: x for k, x in body.items() if k not in ("presence", "pad")}, "v": 1}, fr, hold=hold,
+                      chain=chain, now=now, gate=gate)
     cred = chain["live"][fr["from_dev"]].get("presence")
     if cred is None:
         raise Refused("presence_required")
     lc = chain["counts"].get(fr["from_dev"], 0) if last_count is None else last_count
     return check_assertion(body.get("presence"), cred, decision_hash(fr["suite"], fr, body), chain["human_iid"],
                            last_count=lc)
+
+
+# --- chat bodies (v0.12.6, §34.19) ----------------------------------------------------------------------------------
+#: the padded sizes of a `msg` body (JCS bytes, §34.19.2): the smallest that holds it; above the largest one that fits
+#: under the suite's body cap, the body is padded to the cap itself
+MSG_BUCKETS = (2048, 4096, 16384)
+#: v0.12.6 (§34.6.5): every body between a device and a cell is exactly one of the steps (2 048, 4 096, 16 384, the
+#: chat cap), so size alone doesn't tell its kind: `decision_result`, `withdrawn` and `ack` are 2 048, a `msg`, an
+#: `approval_request` and a whole `decision` (with `presence`) the smallest step that holds them
+BODY_MIN = 2048
+DECISION_PAD = 512                               # JCS(the decision without `presence`), its hashed `pad` (v0.12.1)
+ACK_SIZE = BODY_MIN                              # every `ack`, both ways (§34.19.2)
+ACK_STATUSES = ("inbox", "waiting", "held", "released", "denied", "expired", "refused", "dropped")
+CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+
+def ulid(ts_ms: int, rand: bytes) -> str:
+    """A ULID (48-bit milliseconds, 80 random bits, Crockford base32, 26 characters): a `conv` (§26.8, §34.19.3)."""
+    assert len(rand) == 10 and 0 <= ts_ms < 1 << 48
+    n = (ts_ms << 80) | int.from_bytes(rand, "big")
+    return "".join(CROCKFORD[(n >> (5 * i)) & 31] for i in reversed(range(26)))
+
+
+def is_ulid(s: Any) -> bool:
+    return isinstance(s, str) and len(s) == 26 and s[0] in "01234567" and all(c in CROCKFORD for c in s)
+
+
+def padded(body: dict[str, Any], size: int) -> bytes:
+    """JCS(body) with `pad` (spaces) making it exactly `size` bytes; `body_too_large` when it can't fit."""
+    base = len(jcs({**body, "pad": ""}))
+    if base > size:
+        raise Refused("body_too_large")
+    return jcs({**body, "pad": " " * (size - base)})
+
+
+def chat_cap(suite: str, frame_max: int = 65536) -> int:
+    """The largest `msg` body, both ways (§34.19.2): the body cap at the frame size a device may send, the relay's
+    `frame_max` less the 1 280-byte reserve (what `ready` announces, §34.7), so a device's frame at the cap passes."""
+    return body_max(suite, frame_max - FRAME_RESERVE)
+
+
+def msg_sizes(suite: str, frame_max: int = 65536) -> list[int]:
+    cap = chat_cap(suite, frame_max)
+    return [b for b in MSG_BUCKETS if b < cap] + [cap]
+
+
+def pad_msg(body: dict[str, Any], suite: str, frame_max: int = 65536) -> bytes:
+    """A `msg` body padded to the smallest size of §34.19.2 that holds it; over the cap, the sender refuses."""
+    base = len(jcs({**body, "pad": ""}))
+    for size in msg_sizes(suite, frame_max):
+        if base <= size:
+            return padded(body, size)
+    raise Refused("body_too_large")
+
+
+def check_chat_body(raw: bytes, *, direction: str, suite: str, frame_max: int = 65536) -> dict[str, Any]:
+    """§34.19.2 for an opened body whose `t` is `msg` or `ack`: the fields, their types and the padded size.
+    `direction` is `to_cell` (a device's body at a proxy) or `to_device` (a cell's body at a device)."""
+    try:
+        b = json.loads(raw)
+    except ValueError:
+        raise Refused("bad_body") from None
+    if not isinstance(b, dict) or b.get("v") != 1 or not isinstance(b.get("pad"), str) or b["pad"].strip(" "):
+        raise Refused("bad_body")
+    if b.get("t") == "msg":
+        if len(raw) not in msg_sizes(suite, frame_max):
+            raise Refused("bad_body")
+        if not isinstance(b.get("text"), str) or not b["text"] or not is_ulid(b.get("conv")):
+            raise Refused("bad_body")
+        if not isinstance(b.get("ts"), int) or isinstance(b.get("ts"), bool) or b["ts"] < 0:
+            raise Refused("bad_body")
+        if "reply" in b and b["reply"] is not True:
+            raise Refused("bad_body")
+        if "in_reply_to" in b and not (isinstance(b["in_reply_to"], str) and len(b["in_reply_to"]) == 22):
+            raise Refused("bad_body")
+        return b
+    if b.get("t") == "ack":
+        if len(raw) != ACK_SIZE or not (isinstance(b.get("of"), str) and len(b["of"]) == 22):
+            raise Refused("bad_body")
+        if direction == "to_device" and b.get("status") not in ACK_STATUSES:
+            raise Refused("bad_body")
+        if direction == "to_cell" and "status" in b:
+            raise Refused("bad_body")
+        return b
+    raise Refused("bad_body")
+
+
+def pad_step(body: dict[str, Any], suite: str, frame_max: int = 65536) -> bytes:
+    """Any body between a device and a cell (§34.6.5, v0.12.6): `pad` making it the smallest step that holds it."""
+    return pad_msg(body, suite, frame_max)
+
+
+def pad_decision(body: dict[str, Any]) -> dict[str, Any]:
+    """A decision (without `presence`) with its hashed `pad` making its JCS exactly 512 bytes (§34.6.5, §34.9 step 3)."""
+    return json.loads(padded(body, DECISION_PAD))
+
+
+def pad_presence(dec: dict[str, Any], suite: str, frame_max: int = 65536) -> dict[str, Any]:
+    """v0.12.6: `presence.pad` (spaces, outside the decision hash and the assertion) making JCS(the whole decision)
+    the smallest step that holds it."""
+    base = len(jcs({**dec, "presence": {**dec["presence"], "pad": ""}}))
+    for size in msg_sizes(suite, frame_max):
+        if base <= size:
+            return {**dec, "presence": {**dec["presence"], "pad": " " * (size - base)}}
+    raise Refused("body_too_large")
+
+
+def check_padded(raw: bytes) -> dict[str, Any]:
+    """§34.6.5 (v0.12.6) for `withdrawn`, `decision_result` and `approval_request` as a pqk1 device receives them."""
+    b = json.loads(raw)
+    if b.get("t") in ("withdrawn", "decision_result"):
+        if len(raw) != BODY_MIN or not isinstance(b.get("pad"), str) or b["pad"].strip(" "):
+            raise Refused("bad_body")
+    elif b.get("t") == "approval_request":
+        if len(raw) not in msg_sizes(PQK1) or not isinstance(b.get("pad"), str) or b["pad"].strip(" "):
+            raise Refused("bad_body")
+    return b
+
+
+def check_ack(b: dict[str, Any], fr: dict[str, Any], sent: dict[str, str]) -> None:
+    """§34.19.2: an `ack` counts only for a `msg` this side sent, to the party that answers (`sent`: msg_id -> the
+    `to_iid` it went to); `of` and the frame's `from_iid` together, never `of` alone."""
+    if sent.get(b["of"]) != fr["from_iid"]:
+        raise Refused("ack_unknown")
+
+
+def check_frame_body(raw: bytes, suite: str, frame_max: int = 65536) -> dict[str, Any]:
+    """§34.6.5 "the wire wins": the frame layer, right after a device <-> cell frame opens and before any decision,
+    approval or chat logic: the body is one of the steps and carries its `pad` (a decision also `presence.pad`);
+    else `bad_frame`. The pads' content: checked here for every body but a decision; a decision's pads are the
+    decision layer's (`check_decision2`, `shape`, PQ-N76)."""
+    try:
+        b = json.loads(raw)
+    except ValueError:
+        raise Refused("bad_frame") from None
+    if not isinstance(b, dict) or len(raw) not in msg_sizes(suite, frame_max):
+        raise Refused("bad_frame")
+    pads = [b.get("pad")]
+    if b.get("t") == "decision":
+        pads.append(b["presence"].get("pad") if isinstance(b.get("presence"), dict) else None)
+    if any(not isinstance(p, str) for p in pads):
+        raise Refused("bad_frame")
+    if b.get("t") != "decision" and pads[0].strip(" "):
+        raise Refused("bad_frame")
+    return b

@@ -48,7 +48,7 @@ SOURCES = {
 }
 S = pq.PQ1
 #: the spec version these vectors were last checked against (§16); objects made for earlier versions keep their bytes
-SPEC = "mesh-registry v0.12.5 §34.15, §34.16, §34.17"
+SPEC = "mesh-registry v0.12.6 §34.15, §34.16, §34.17, §34.19"
 
 
 def _load(path: str, which: str) -> bytes:
@@ -749,6 +749,9 @@ def main(xwing_path: str, hpke_pq_path: str, composite_path: str, bip39_path: st
          member3, frecs[:2] + [{**frecs[2], "presence": {**frecs[2]["presence"], "alg": -8}}])
     out["negatives"] = neg
     v0125_vectors(out)
+    v0126_vectors(out)
+    v0126_strict_pad(out)
+    v0126_wire_wins(out)
     OUT.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
 
 
@@ -835,14 +838,284 @@ def v0125_vectors(out: dict) -> None:
                                  "records_append": [u2f_add("u2f" + nid, **kw)]})
 
 
+def v0126_vectors(out: dict) -> None:
+    """v0.12.6, the person's chat (§34.19), added from deterministic seeds and the checked-in PQ-12 chain (a pqk1
+    human cell: f1 and f2 decide, f3 reads); no other object changes. PQ-16 the setting (two cells with pqk1 keys
+    documents: A of the same person, B of another person), PQ-17 to PQ-21 the `msg` and `ack` frames both ways, PQ-22
+    the sizes, PQ-N70 to PQ-N75 the refused ones. HPKE sealing is randomized, so a new run gives new `enc` / `ct`
+    that open the same way (Ed25519 signatures are deterministic)."""
+    K1 = pq.PQK1
+    recs = out["PQ-12"]["records"]
+    hiid = out["PQ-12"]["human_iid"]
+    person_p = out["PQ-12"]["member_id"]
+    person_q = "mbr_" + "e6" * 16
+    ch = pq.verify_chain2(recs, mesh_id=MESH, member_id=person_p, mds=out["mds"], now=NOW)
+    assert set(ch["live"]) == {"dev_" + hashlib.sha256(n.encode()).hexdigest()[:16] for n in ("f1", "f2", "f3")}
+    dev = {n: {"dev": "dev_" + hashlib.sha256(n.encode()).hexdigest()[:16], "ed": hc.ed_sk(seed(f"pqk1:{n}.ed")),
+               "seal_seed": seed(f"pqk1:{n}.seal")} for n in ("f1", "f2", "f3")}
+    for n, d in dev.items():
+        assert ch["live"][d["dev"]]["sign_pk"] == hc.b64u(hc.ed_pk_raw(d["ed"]))
+
+    def cell(label, member):
+        iid = "ins_" + hashlib.sha256(f"chat:{label}".encode()).hexdigest()[:32]
+        inst = hc.ed_sk(seed(f"chat:{label}.inst"))
+        ed = hc.ed_sk(seed(f"chat:{label}.ed"))
+        xs = seed(f"chat:{label}.seal")
+        ipk, spk, xpk = hc.ed_pk_raw(inst), hc.ed_pk_raw(ed), pq.xwing_pk(xs)
+        entry = {"suite": K1, "sign_pk": hc.b64u(spk), "seal_pk": hc.b64u(xpk), "kseq": 1,
+                 "bind": hc.b64u(inst.sign(pq.cell_bind_input(K1, MESH, iid, ipk, spk))),
+                 "ksig": hc.b64u(ed.sign(pq.cell_keys_input2(K1, MESH, iid, 1, ipk, spk, xpk)))}
+        keys = {"pop_spki": "MCowBQYDK2VwAyEA" + hc.b64u(ipk), "kseq": 1, "suites": [entry]}
+        pq.check_cell_keys2(keys, mesh_id=MESH, instance_id=iid, inst_pk=ipk, pinned=None, my_suite=K1)
+        return {"instance_id": iid, "member_id": member, "inst": inst, "ed": ed, "seal_seed": xs, "keys": keys,
+                "pub": {"instance_id": iid, "member_id": member, "instance_seed": seed(f"chat:{label}.inst").hex(),
+                        "instance_pk": hc.b64u(ipk), "ed_seed": seed(f"chat:{label}.ed").hex(),
+                        "sign_pk": hc.b64u(spk), "seal_seed": xs.hex(), "seal_pk": hc.b64u(xpk), "keys": keys,
+                        "keys_ref": {"hash": pq.keys_hash(keys), "kseq": 1}}}
+
+    A, B = cell("cellA", person_p), cell("cellB", person_q)
+    out["PQ-16"] = {
+        "what": "the chat setting: person P's pqk1 human cell (PQ-12: f1 and f2 decide, f3 reads; all three live), "
+                "cell A of the same person P and cell B of another person Q, each with a pqk1 keys document",
+        "chain": "PQ-12", "suite": K1, "mesh_id": MESH, "human_iid": hiid, "person_p": person_p, "person_q": person_q,
+        "delivery_limit_s": 900,
+        "keys": {"cellA": A["pub"], "cellB": B["pub"],
+                 **{n: {"dev": d["dev"], "ed_seed": seed(f"pqk1:{n}.ed").hex(),
+                        "sign_pk": hc.b64u(hc.ed_pk_raw(d["ed"])), "seal_seed": d["seal_seed"].hex(),
+                        "seal_pk": hc.b64u(pq.xwing_pk(d["seal_seed"]))} for n, d in dev.items()}},
+        "expected": "both keys documents verify for a pqk1 device (check_cell_keys2, no pin yet)"}
+
+    def mid(label):
+        return hc.b64u(hc.sha(label.encode())[:16])
+
+    def to_cell(c, n, raw, msg_id, aead, exp, signer=None):
+        return pq.seal2(K1, aead, raw, signer or dev[n]["ed"], pq.xwing_pk(c["seal_seed"]), mesh_id=MESH,
+                        from_iid=hiid, from_dev=dev[n]["dev"], to_iid=c["instance_id"], msg_id=msg_id, exp=exp,
+                        rcpt_dev="cell")
+
+    def to_dev(c, n, raw, msg_id, aead, exp, signer=None):
+        return pq.seal2(K1, aead, raw, signer or c["ed"], pq.xwing_pk(dev[n]["seal_seed"]), mesh_id=MESH,
+                        from_iid=c["instance_id"], from_dev="", to_iid=hiid, msg_id=msg_id, exp=exp,
+                        rcpt_dev=dev[n]["dev"])
+
+    def frame_info(raw, fr):
+        hdr = pq.hdr2(K1, fr["aead"], MESH, fr["from_iid"], fr["from_dev"], fr["to_iid"], fr["msg_id"], fr["exp"])
+        return {"body_jcs": raw.decode(), "body_len": len(raw), "hdr_hex": hdr.hex(),
+                "sig_input_hex": pq.sig_input2(hdr, raw).hex()}
+
+    # PQ-17: P (phone f2) -> its own cell A, starting a conversation (the device picks `conv`)
+    conv1 = pq.ulid(NOW * 1000, hc.sha(b"chat:conv1")[:10])
+    m17, e17 = mid("PQ-17"), NOW + 900
+    b17 = pq.pad_msg({"v": 1, "t": "msg", "text": "Please run the tests and tell me when they pass.", "conv": conv1,
+                      "ts": NOW}, K1)
+    f17 = to_cell(A, "f2", b17, m17, "aes256gcm", e17)
+    out["PQ-17"] = {"what": "msg, person -> own cell: P's device f2 starts a conversation with P's cell A "
+                            "(pqk1 / aes256gcm, padded to 2 048 bytes)",
+                    "from": "f2", "to": "cellA", **frame_info(b17, f17), "frame": f17,
+                    "expected": {"opens": True, "own_person": True, "authority": "user", "person_hold": "skip",
+                                 "rules": "the pair's own rules (§26.6 receiving checks; no unattended rule between "
+                                          "cells of one member; no reply budget: message both ways)",
+                                 "ack_back": "PQ-21"}}
+
+    # PQ-18: P (f1) -> another person's cell B: untrusted at B, §26.6 receiving checks for H at B
+    conv2 = pq.ulid(NOW * 1000 + 1, hc.sha(b"chat:conv2")[:10])
+    m18, e18 = mid("PQ-18"), NOW + 900
+    b18 = pq.pad_msg({"v": 1, "t": "msg", "text": "Grüße! Could your agent send me the release notes for 0.9?",
+                      "conv": conv2, "ts": NOW}, K1)
+    f18 = to_cell(B, "f1", b18, m18, "chacha20poly1305", e18)
+    out["PQ-18"] = {"what": "msg, person -> another person's cell: P's device f1 starts a conversation with Q's cell B "
+                            "(pqk1 / chacha20poly1305; non-ASCII text, its UTF-8 bytes counted)",
+                    "from": "f1", "to": "cellB", **frame_info(b18, f18), "frame": f18,
+                    "expected": {"opens": True, "own_person": False, "authority": "none",
+                                 "person_hold": "as any peer message",
+                                 "rules": "B's signed rules must give `in` for the human cell (`in_named` when B is "
+                                          "unattended, §26.7); else refused `not_granted` / `unattended`, ack "
+                                          "`refused`. P's own reach grant (POST /me/mesh/human/reach) never opens it."}}
+
+    # PQ-19: cell A -> P, one frame per live device (f1, f2, f3), the same msg_id; a reply in conv1
+    m19, e19 = mid("PQ-19"), NOW + 930
+    b19 = pq.pad_msg({"v": 1, "t": "msg", "text": "The tests pass (412 passed). Anything else?", "conv": conv1,
+                      "reply": True, "in_reply_to": m17, "ts": NOW + 30}, K1)
+    f19 = [to_dev(A, n, b19, m19, "aes256gcm", e19) for n in ("f1", "f2", "f3")]
+    out["PQ-19"] = {"what": "msg, cell -> person: cell A answers in conv1, one frame for each live device f1, f2, f3 "
+                            "(read devices too), the same msg_id (pqk1 / aes256gcm)",
+                    "from": "cellA", "to": ["f1", "f2", "f3"], **frame_info(b19, f19[0]), "frames": f19,
+                    "info_hex": {dev[n]["dev"]: pq.info2(pq.hdr2(K1, "aes256gcm", MESH, A["instance_id"], "", hiid,
+                                                                 m19, e19), dev[n]["dev"]).hex()
+                                 for n in ("f1", "f2", "f3")},
+                    "expected": {"opens": True, "each_device_acks": "PQ-20 (f2's)"}}
+
+    # PQ-20: f2 -> A, ack of PQ-19 (a device received it; never "read")
+    m20, e20 = mid("PQ-20"), NOW + 960
+    b20 = pq.padded({"v": 1, "t": "ack", "of": m19}, pq.ACK_SIZE)
+    f20 = to_cell(A, "f2", b20, m20, "aes256gcm", e20)
+    out["PQ-20"] = {"what": "ack, person -> cell: f2 received PQ-19 (padded to 2 048 bytes; it never means read)",
+                    "from": "f2", "to": "cellA", **frame_info(b20, f20), "frame": f20,
+                    "expected": {"opens": True, "of": m19, "native_receipt": "inbox, once per msg_id"}}
+
+    # PQ-21: A -> f2 (the device that sent PQ-17 only), ack of PQ-17 with its status
+    m21, e21 = mid("PQ-21"), NOW + 900
+    b21 = pq.padded({"v": 1, "t": "ack", "of": m17, "status": "inbox"}, pq.ACK_SIZE)
+    f21 = to_dev(A, "f2", b21, m21, "aes256gcm", e21)
+    out["PQ-21"] = {"what": "ack, cell -> person: A took PQ-17 into its harness's inbox; sent to the sending device "
+                            "f2 only (padded to 2 048 bytes)",
+                    "from": "cellA", "to": "f2", **frame_info(b21, f21), "frame": f21,
+                    "expected": {"opens": True, "of": m17, "status": "inbox"}}
+
+    # PQ-22: sizes
+    cap = pq.chat_cap(K1)
+    big_base = {"v": 1, "t": "msg", "conv": conv1, "ts": NOW}
+    room = cap - len(hc.jcs({**big_base, "text": "", "pad": ""}))
+    big = pq.pad_msg({**big_base, "text": "x" * room}, K1)
+    assert len(big) == cap
+    big_fr = to_cell(A, "f2", big, mid("PQ-22"), "aes256gcm", NOW + 900)
+    out["PQ-22"] = {"what": "chat sizes (pqk1): the padded steps (every body between a device and a cell) at frame_max 65 536 and 16 384 (the chat cap is the "
+                            "body cap at frame_max - 1 280, what a device may send), the ack size, and the largest "
+                            "msg frame (a text that pads to the cap exactly), sent by a device",
+                    "msg_sizes": {"65536": pq.msg_sizes(K1), "16384": pq.msg_sizes(K1, 16384)},
+                    "ack_size": pq.ACK_SIZE, "first_step": pq.BODY_MIN, "chat_cap": cap, "body_cap_proxy_frame": pq.body_max(K1), "largest_text_len": room,
+                    "largest_frame_bytes": pq.frame_len(big_fr), "device_frame_max": 65536 - 1280}
+    assert out["PQ-22"]["largest_frame_bytes"] <= 65536 - 1280
+
+    # PQ-23 (v0.12.6, the 1 KiB minimum): A holds a message from B for P; approval request A -> f1, decision f1 -> A
+    # with `pad` (JCS without presence exactly 1 024) and f1's presence, decision_result A -> f1, withdrawn A -> f1
+    item = {"id": "m_" + "8" * 20, "sender": {"instance_id": B["instance_id"], "name": "release-bot",
+                                              "person": "q"}, "where": "lab", "mode": "prompting",
+            "text": "Ship 0.9 now?"}
+    item_h = hc.b64u(hc.sha(hc.jcs(item)))
+    hold = {"hold_id": "h_" + "R" * 22, "item": item, "hold_exp": NOW + 900}
+    areq = {"v": 1, "t": "approval_request", "hold_id": hold["hold_id"], "item": item, "item_sha256": item_h,
+            "hold_exp": hold["hold_exp"], "chain_seq": ch["seq"], "chain_head": ch["head"]}
+    b_req = pq.pad_step(areq, K1)
+    f_req = to_dev(A, "f1", b_req, mid("PQ-23 request"), "aes256gcm", NOW + 900)
+    m_dec, e_dec = mid("PQ-23 decision"), NOW + 600
+    dec = pq.pad_decision({"v": 2, "t": "decision", "mesh_id": MESH, "cell_iid": A["instance_id"],
+                           "hold_id": hold["hold_id"], "item_sha256": item_h, "decision": "deliver", "exp": e_dec,
+                           "chain_seq": ch["seq"], "chain_head": ch["head"]})
+    f1rec = next(r for r in recs if r.get("dev") == dev["f1"]["dev"] and "presence" in r)
+    cred = f1rec["presence"]
+    dh = pq.decision_hash(K1, {"mesh_id": MESH, "from_iid": hiid, "from_dev": dev["f1"]["dev"], "msg_id": m_dec},
+                          dec)
+    dec["presence"] = pq.make_assertion(pq.p256_sk(seed("pq1:f1.p256")), hc.unb64u(cred["cred_id"]), cred["rp_id"],
+                                        cred["origin"], dh, flags=pq.UP | pq.UV,
+                                        count=ch["counts"].get(dev["f1"]["dev"], 0) + 1)
+    dec = pq.pad_presence(dec, K1)
+    b_dec = hc.jcs(dec)
+    f_dec = to_cell(A, "f1", b_dec, m_dec, "aes256gcm", e_dec)
+    pq.check_decision2(dec, f_dec, hold=hold, chain=ch, now=NOW)
+    b_res = pq.padded({"v": 1, "t": "decision_result", "of": m_dec, "outcome": "accepted"}, pq.BODY_MIN)
+    f_res = to_dev(A, "f1", b_res, mid("PQ-23 result"), "aes256gcm", e_dec)
+    b_wd = pq.padded({"v": 1, "t": "withdrawn", "hold_id": hold["hold_id"], "outcome": "released",
+                      "item_sha256": item_h}, pq.BODY_MIN)
+    f_wd = to_dev(A, "f1", b_wd, mid("PQ-23 withdrawn"), "aes256gcm", NOW + 900)
+    out["PQ-23"] = {"what": "the shared steps (v0.12.6) on the approval path, pqk1: approval_request A -> f1 padded to "
+                            "2 048, decision f1 -> A (hashed pad: 512 without presence; presence.pad: the whole "
+                            "body 2 048, with f1's level-2 presence), decision_result and withdrawn A -> f1, each "
+                            "exactly 2 048",
+                    "hold": hold, "item_sha256": item_h,
+                    "decision_hash": dh.hex(),
+                    "bodies": {"approval_request": b_req.decode(), "decision": b_dec.decode(),
+                               "decision_result": b_res.decode(), "withdrawn": b_wd.decode()},
+                    "body_lens": {"approval_request": len(b_req), "decision": len(b_dec),
+                                  "decision_without_presence": len(hc.jcs({k: x for k, x in dec.items()
+                                                                           if k != "presence"})),
+                                  "decision_result": len(b_res), "withdrawn": len(b_wd)},
+                    "frames": {"approval_request": f_req, "decision": f_dec, "decision_result": f_res,
+                               "withdrawn": f_wd},
+                    "frame_lens": {k: pq.frame_len(v) for k, v in (("approval_request", f_req), ("decision", f_dec),
+                                                                   ("decision_result", f_res), ("withdrawn", f_wd))},
+                    "expected": "every frame opens; the decision passes §34.9 step 5 and §34.16.3 against PQ-12 and "
+                                "the hold; every body is exactly 2 048 bytes"}
+
+    # negatives PQ-N70 … PQ-N75
+    neg = [n for n in out["negatives"] if int(n["id"].removeprefix("PQ-N")) < 70]
+    neg.append({"id": "PQ-N70", "what": "PQ-17's msg frame received twice at cell A", "step": "replay",
+                "chat_frame": f17, "rcpt": "cellA", "sender": "f2", "twice": True})
+    neg.append({"id": "PQ-N71", "what": "PQ-17's msg frame 61 s past its exp", "step": "expired",
+                "chat_frame": f17, "rcpt": "cellA", "sender": "f2", "now": e17 + 61})
+    neg.append({"id": "PQ-N72", "what": "a msg whose padded body would be one byte over the pqk1 cap: the sender "
+                                        "refuses, never splits", "step": "body_too_large",
+                "chat_pad": {**big_base, "text_len": room + 1}})
+    bad = to_cell(A, "f2", b17, mid("PQ-N73"), "aes256gcm", e17, signer=dev["f3"]["ed"])
+    neg.append({"id": "PQ-N73", "what": "a msg frame from f2 signed with f3's key (f3 is live, the wrong signer)",
+                "step": "signature", "chat_frame": bad, "rcpt": "cellA", "sender": "f2"})
+    bad2 = to_dev(A, "f1", b19, mid("PQ-N74"), "aes256gcm", e19, signer=A["inst"])
+    neg.append({"id": "PQ-N74", "what": "a cell -> person msg signed with the cell's instance key, not its pqk1 "
+                                        "sign_pk", "step": "signature", "chat_frame": bad2, "rcpt": "f1",
+                "sender": "cellA"})
+    raw75 = hc.jcs({"v": 1, "t": "msg", "text": "unpadded", "conv": conv1, "ts": NOW})
+    f75 = to_cell(A, "f2", raw75, mid("PQ-N75"), "aes256gcm", e17)
+    neg.append({"id": "PQ-N75", "what": "a msg body without pad (not one of the padded sizes): it opens, then the "
+                                        "body check drops it", "step": "bad_body", "chat_frame": f75,
+                "rcpt": "cellA", "sender": "f2", "body_check": "to_cell"})
+    out["negatives"] = neg
+
+
+def v0126_strict_pad(out: dict) -> None:
+    """PQ-N76 (v0.12.6, the strict pad rule of §34.6.5): PQ-23's decision with one space of `presence.pad` replaced by
+    `x`, re-sealed to cell A (same length; the frame signature and the presence assertion still verify, since the
+    pad is outside both): refused at the decision's shape check. Built from the checked-in PQ-23."""
+    if any(n["id"] == "PQ-N76" for n in out["negatives"]):
+        return                                              # --extend: an existing PQ-N76 keeps its bytes
+    v = out["PQ-23"]
+    dec = json.loads(v["bodies"]["decision"])
+    pp = dec["presence"]["pad"]
+    dec["presence"]["pad"] = "x" + pp[1:]
+    raw = hc.jcs(dec)
+    assert len(raw) == len(v["bodies"]["decision"].encode())
+    fr = v["frames"]["decision"]
+    k = out["PQ-16"]["keys"]
+    f1 = hc.ed_sk(bytes.fromhex(k["f1"]["ed_seed"]))
+    bad = pq.seal2(pq.PQK1, fr["aead"], raw, f1, hc.unb64u(k["cellA"]["seal_pk"]), mesh_id=fr["mesh_id"],
+                   from_iid=fr["from_iid"], from_dev=fr["from_dev"], to_iid=fr["to_iid"], msg_id=fr["msg_id"],
+                   exp=fr["exp"], rcpt_dev="cell")
+    out["negatives"].append({"id": "PQ-N76", "what": "PQ-23's decision with one space of presence.pad replaced by "
+                                                     "'x' (same length; the assertion still verifies): pad must be "
+                                                     "spaces only", "step": "shape", "chat_decision": bad,
+                             "rcpt": "cellA", "sender": "f1"})
+
+
+def v0126_wire_wins(out: dict) -> None:
+    """PQ-N77 (v0.12.6, "the wire wins", §34.6.5): PQ-23's decision without `presence.pad`, re-sealed to cell A: off the
+    steps, so the frame layer drops it (`bad_frame`) although the decision itself would verify. Built from the
+    checked-in PQ-23; with --extend an existing PQ-N77 keeps its bytes."""
+    if any(n["id"] == "PQ-N77" for n in out["negatives"]):
+        return
+    v = out["PQ-23"]
+    dec = json.loads(v["bodies"]["decision"])
+    del dec["presence"]["pad"]
+    raw = hc.jcs(dec)
+    fr = v["frames"]["decision"]
+    k = out["PQ-16"]["keys"]
+    bad = pq.seal2(pq.PQK1, fr["aead"], raw, hc.ed_sk(bytes.fromhex(k["f1"]["ed_seed"])),
+                   hc.unb64u(k["cellA"]["seal_pk"]), mesh_id=fr["mesh_id"], from_iid=fr["from_iid"],
+                   from_dev=fr["from_dev"], to_iid=fr["to_iid"], msg_id=fr["msg_id"], exp=fr["exp"], rcpt_dev="cell")
+    out["negatives"].append({"id": "PQ-N77", "what": "PQ-23's decision without presence.pad (off the steps): dropped "
+                                                     "at the frame layer, before any decision logic; the decision "
+                                                     "itself would verify", "step": "bad_frame", "frame_body": bad,
+                             "rcpt": "cellA", "sender": "f1"})
+
+
 def extend() -> None:
-    """Brings the checked-in file to this generator's version without regenerating it (`--extend`): the header, the
-    PQ-14 description and `v0125_vectors`; every other object keeps its bytes."""
+    """Brings the checked-in file to this generator's version without regenerating it (`--extend`): the header and
+    the objects the newest version added (`v0126_vectors`); every other object keeps its bytes. (Each version's
+    `--extend` adds only its own objects: running an older version's function again would re-sign its randomized
+    objects, so v0.12.5's `v0125_vectors` runs only in a full regeneration.)"""
     out = json.loads(OUT.read_text())
     out["spec"] = SPEC
-    out["PQ-14"]["what"] = ("in a chain that holds a v2 record, a c1 device removes itself with a v: 1 record (PQ-11, "
-                            "then d3's own removal)")
-    v0125_vectors(out)
+    before = json.loads(json.dumps(out))
+    v0126_vectors(out)
+    # v0.12.6 was extended in passes (the vectors, the review's padding, the shared steps, the strict pad rule).
+    # This pass only ADDS: every object already in the file keeps its bytes, and PQ-N76 is built from the
+    # checked-in PQ-23
+    for k, v in before.items():
+        if k not in ("spec", "negatives"):
+            out[k] = v
+    old_neg = {n["id"]: n for n in before["negatives"]}
+    out["negatives"] = [old_neg.get(n["id"], n) for n in out["negatives"]] + \
+        [n for n in before["negatives"] if n["id"] in ("PQ-N76", "PQ-N77")]
+    v0126_strict_pad(out)
+    v0126_wire_wins(out)
     OUT.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
 
 

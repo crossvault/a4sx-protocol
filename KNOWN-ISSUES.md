@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.5
+# Known issues — a4sx mesh registry DRAFT v0.12.6
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
 are known and open; each names the section it affects.
@@ -92,21 +92,33 @@ these rules of the specification:
   `attestation_format`; for a U2F batch on both `allow_acki` and `compromised_acki` (PQ-N67) the reference proxy's
   first-sight check answers its own `aaguid_compromised` where §34.16.1 names `aaguid_not_allowed`.
 
+- **The person's chat** (v0.12.6, §34.19) is not implemented in the reference proxy and tab yet: neither takes
+  `msg` or `ack`, the proxy runs the human-cell client only with the hold and publishes its keys only then (the
+  `human_chat` capability), the device route `GET /meshes/{mesh_id}/human/{instance_id}/peers` is not served, and
+  `forget-pin --person` doesn't exist. Both still pad `withdrawn` and `decision_result` to 512 bytes, not to the
+  shared steps of §34.6.5, and send no `presence.pad`; the per-sender replay quotas and the fixed intake order of
+  §34.19.5 are not implemented.
+
 Also, in the reference registry an add notice still pending when its You cell is removed is dropped; only the removal
 email goes out. The specification has no rule for that case.
 
 ### KI-3 — What the vectors don't cover
 
-The vector files and their reference layouts follow v0.12.5: the 60 s delivery skew (HC-N36, HC-N37, PQ-N62), the
+The vector files and their reference layouts follow v0.12.6: the 60 s delivery skew (HC-N36, HC-N37, PQ-N62), the
 suite labels of §34.15.1, `fido-u2f` attestation with ACKIs (PQ-15, PQ-N63…PQ-N69), attestation validity at the
-record's signed `at` (checked by a reference-layout test only), and an `upgrade` that keeps its credential without a
-second creation check. Where a file and the specification still differ, the specification wins.
+record's signed `at` (checked by a reference-layout test only), an `upgrade` that keeps its credential without a
+second creation check, and the person's chat with the shared padding steps (PQ-16…PQ-23, PQ-N70…PQ-N77, all pqk1).
+Where a file and the specification still differ, the specification wins. HC-3 and PQ-3 are decision-layer vectors
+(the decision hash, the signatures, the assertion): their bodies carry no `pad`, so as frames they are dropped at the
+frame layer (§34.6.5); PQ-23 is the frame-layer example of a decision as it travels, and PQ-N77 a padless decision
+frame dropped there.
 
-**pqk1, the suite every new human cell uses, has no vector of its own** for a decision, for `F` or `D`, for a PoP, a
-device auth or a keys entry, and no refused pqk1 frame: every decision frame and every fingerprint in
-`human-cell-pq1.json` is `a4sx-hc-pq1` (§34.15.1a). The vectors also have no case for attestation validity at the signed `at` (PQ-15 is valid at both times),
-`record_time_ahead`, the
-`decision_result` frame, the person check's hashed mark and `pin_id`, the cell-key word hash with its label and ids
+**pqk1, the suite every new human cell uses,** now has vectors of its own for frames both ways, two cells' keys
+entries, a decision with its presence assertion and `presence.pad` (PQ-23), refused frames and two refused decisions
+(PQ-N76, PQ-N77), but still **none for `F` or `D`, a PoP or a device auth**: every fingerprint in `human-cell-pq1.json` is
+`a4sx-hc-pq1` (§34.15.1a). The chat vectors exist for pqk1 only, not for pq1. The vectors also have no case for
+attestation validity at the signed `at` (PQ-15 is valid at both times), `record_time_ahead`, the person check's
+hashed mark and `pin_id`, the cell-key word hash with its label and ids
 (§34.5), or a `fido-u2f` registration whose `x5c` isn't exactly one certificate; `email_required` is registry-only and
 has none by design. The cross-origin negative vectors the spec requires are not yet in this tree (§34.16.3).
 
@@ -190,6 +202,43 @@ The status note makes §1.3, §17.3 and the residual-risk lists informative and 
 contain informative paragraphs. A second registry can't always tell which console, router and email behaviour it must
 match to interoperate and which is the authors' product choice.
 
+### KI-14 — Timing can tell a chat line from an approval (§34.6.5, §34.19.9)
+
+No header field says what a sealed frame carries, and every body between a device and a cell is padded to shared size
+steps (2 048, 4 096 or 16 384 bytes, or the chat cap), so size alone doesn't tell the kinds apart. Timing can: a frame
+to a device answered at once by a frame from it is likely chat, and a decision follows an approval request. The relay
+also sees which devices and cells exchange frames, and when. The padding costs bytes: each acknowledgement and short
+chat line is about 4.6 KB per device on the relay, counted against its daily byte caps (§24.6).
+
+### KI-15 — Chat lines carry no presence, and user authority only from approving devices (§34.19.6, §34.17.6)
+
+A chat line carries no presence assertion. At the person's own cells it carries the person's user authority when one
+of their `decide` devices (level 1 or 2) sent it; in reduced isolation an agent of the person's OS user can read such
+a device's key from a same-user keystore or drive the signed-in tab, and so write a line as the person. A `read`
+device (a level-3 passkey of the computer, which a local program could have made, or the CLI's read key) may send
+chat lines too; they carry no user authority and are labelled as from the person's read-only device.
+
+### KI-16 — A just-removed device can still chat for up to 60 s (§34.19.5)
+
+A proxy opens chat lines on a chain fetched up to 60 s earlier, so a device removed in that window can still have a
+line taken; a decision is always checked against a chain fetched again. A waiting line is checked again when it is
+handed over.
+
+### KI-17 — Another person's You cell is pinned at first sight (§34.19.1)
+
+For chat, a proxy pins another person's You cell at first sight; a confirmation is offered (the eight words, through
+`a4sx mesh me cells` and the tab) but not required, so the server could substitute that person's root the first time
+it is seen. A person who re-creates their You cell must run `a4sx mesh me forget-pin --person` at every other
+person's cell that chatted with it, or ask that cell's person to: the old pin refuses the new root.
+
+### KI-18 — The chat's limits in this version (§34.19.2, §34.19.4, §34.19.9)
+
+- **The chat cap is below the frame caps.** A body at the body caps of §34.6.4 and §34.15.6 (46 987 bytes for pqk1 at
+  `frame_max` 65 536) doesn't fit the `frame_max − 1280` a device may send, so the chat cap is computed at that value:
+  46 027 bytes for pqk1. Decisions and approval requests are far below either cap.
+- **Local to each device.** A line written on one device isn't shown on the person's other devices.
+- **No wake from the tab.** A person can't wake a sleeping cell; the line waits in the tab until its time limit.
+
 ## Residual risks that are by design
 
 These are not defects; the specification states them so that nobody relies on more than the design gives. See
@@ -222,6 +271,9 @@ These are not defects; the specification states them so that nobody relies on mo
   can read the person's saved sign-in on that computer and start any of the person's cells that isn't running, handing
   itself that cell's key. Approval of new cells, the `mesh.cell.moved` event, the console's notice, the old computer's
   refusal text and isolated cells limit it; none of them prevents it for a cell that was already approved.
+- **Chat at rest and as the person.** The tab keeps the chat, decrypted, in the same 30-day store as the inbox, and
+  in reduced isolation an agent on the person's computer can write chat lines as the person to the person's own
+  cells (KI-15).
 - **The inbox and browser device keys at rest.** The tab keeps decrypted items for up to 30 days in the browser's site
   data, and a bundled-path device's keys are JavaScript values there; any process of the person's OS user can read
   them (§34.10, §34.11).

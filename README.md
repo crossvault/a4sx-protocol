@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # a4sx mesh protocol
 
-**Status: DRAFT v0.12.5 — not independently reviewed; the cryptography and its use have not had an outside review;
+**Status: DRAFT v0.12.6 — not independently reviewed; the cryptography and its use have not had an outside review;
 no date is set for a stable v1.** Anything here may change before v1. Do not rely on it for security-critical use yet. The open
 items are listed in [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md), the version history in [`CHANGELOG.md`](CHANGELOG.md), and how
 to report a security issue in [`SECURITY.md`](SECURITY.md).
@@ -40,6 +40,13 @@ decisions and chain records are not protected against a quantum attacker (spec �
 experimental and opt-in; of the browsers, only Chromium and Firefox have run the shared vectors, and no person has
 used a human-cell device in any browser ([`KNOWN-ISSUES.md`](KNOWN-ISSUES.md)).
 
+Since v0.12.6 the person can also **chat** from the human cell: with their own cells, and with another person's cell
+where a grant names their human cell, sealed per device like everything else (spec §34.19). A chat line carries no
+presence assertion. At the person's own cells it carries the person's authority only when one of their approving
+devices sent it, and in reduced isolation the agent on the person's computer can write such a line itself; at another
+person's cell it carries none. Every body between a device and a cell is padded to shared size steps, so its size
+doesn't tell a chat line from a decision; timing can ([`KNOWN-ISSUES.md`](KNOWN-ISSUES.md), KI-14).
+
 This repository holds the protocol only: the specification, the shared test vectors and a black-box conformance
 suite. It does not contain any implementation of a registry, a proxy or a client. Where the specification says "the
 reference implementation" or "the reference registry", it means the authors' own registry, proxy and CLI, which are
@@ -49,7 +56,7 @@ not part of this repository and are not open source; sections marked *Informativ
 
 | Path | What | Licence |
 |---|---|---|
-| [`spec/mesh-registry-v0.12.md`](spec/mesh-registry-v0.12.md) | The mesh registry specification, v0.12.5, as one current text. Normative text, security considerations and residual risks. | CC BY 4.0 |
+| [`spec/mesh-registry-v0.12.md`](spec/mesh-registry-v0.12.md) | The mesh registry specification, v0.12.6, as one current text. Normative text, security considerations and residual risks. | CC BY 4.0 |
 | [`CHANGELOG.md`](CHANGELOG.md) | The version history of the specification. | CC BY 4.0 |
 | [`SECURITY.md`](SECURITY.md) | How to report a security issue. | CC BY 4.0 |
 | [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) | Open items in this draft, the review status of the cryptography, and the browser crypto paths. | CC BY 4.0 |
@@ -80,7 +87,7 @@ python -m conformance --base-url https://registry.example.com --results results.
 [`conformance/README.md`](conformance/README.md) lists every setting, how results map to spec sections, and what is
 not covered yet. A test whose credential or feature is missing is skipped with the reason, never failed.
 
-The vector files and their reference layouts follow v0.12.5; what they don't cover is listed in
+The vector files and their reference layouts follow v0.12.6; what they don't cover is listed in
 [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) (KI-3; KI-8 for the conformance suite), and where they differ the specification
 wins. The generators are kept so the derivation can be checked. HPKE sealing and ML-DSA and ECDSA signing are
 randomized, so a new run gives new ciphertexts and signatures that verify the same way, not the checked-in bytes. The

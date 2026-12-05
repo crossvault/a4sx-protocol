@@ -6,6 +6,96 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.6 — the person's chat
+
+A person chats from the You tab with their own cells and, where a grant names their You cell, with other people's
+cells; cells write back. Everything is in the new §34.19, behind the human-cell flag and an experimental client
+opt-in. The relay is unchanged and learns nothing new.
+
+Added
+- §34.19: the chat. `msg` and `ack` both ways as sealed frames over `op=human` / `op=post`; who may chat with whom
+  (own cells; another person's cell only where that pair exists and the receiving side's rules allow the direction;
+  no browser cells; no person-to-person chat).
+- §34.19.1, §34.13: the proxy capability `human_chat`: the chat runs without the hold, and such a proxy publishes its
+  cell's keys document whenever chat is on. Another person's human cell is pinned at first sight (no confirmation in
+  this version) and only its `msg` and `ack` are taken.
+- §34.19.2: the exact bodies. `msg` `{v, t, text, conv, ts, reply?, in_reply_to?, pad}`, padded to 2 048, 4 096 or
+  16 384 bytes or the chat cap; `ack` padded to 2 048 bytes, human → cell `{v, t, of, pad}` (a device stored it) and
+  cell → human `{v, t, of, status, pad}` (the receiving proxy's receipt, to the sending device only: `inbox`,
+  `waiting`, `held`, `released`, `denied`, `expired`, `refused`, `dropped`), bound to the `msg` it names and the frame's verified sender. The chat cap is the body cap at
+  `frame_max − 1280`: 46 027 bytes for pqk1 at `frame_max` 65 536. No read state.
+- §34.19.3: the device picks `conv` for a conversation the person starts; tables are keyed by both ends' verified
+  ids; no reply budget between a person and their own cells, §26.8's budget with another person's cell. Order is
+  each reader's own receipt order; `ts` is display only.
+- §34.19.4: the tab's outbox (same `msg_id`, `exp` and body on every resend, until the cell's `ack` or `exp`),
+  decisions sent before chat, at most 8 unacknowledged chat frames per cell, and what the person sees. A person can't
+  wake a sleeping cell from the tab in this version, and the tab says so.
+- §34.19.5: one intake for every device frame, in a fixed order: a per-device bound of 16 frames before opening, a
+  chain at most 60 s old to open (a device removed less than 60 s ago can still have a chat line taken; never a
+  decision), then dispatch by kind; a decision from any human cell but the own person's is dropped before the
+  decision queue; a decision still fetches the chain again before it is accepted (§34.9) and has its own queue. The
+  replay store gets per-sender quotas (a reserved share for the own person, sized for 5 devices at 60 frames a
+  minute over the delivery limit; a quota per other person); no key is ever removed early. So a decision is never
+  `busy` because of chat from anyone else. The frame header carries no body kind.
+- §34.19.6: the receiving proxy applies §26.6's receiving checks (`in` / `in_named`, the unattended-cell rule, the
+  reply rule and budget, local denies) to a sealed `msg` from a human cell exactly as to an agent's message; a
+  person's own reach consent never opens another person's cell. At the person's own cells a `msg` carries the
+  person's user authority and skips the person hold; at another person's cell it carries none, is labelled "not your
+  user" and is held like any peer message. Neither carries a presence assertion, and under reduced isolation the
+  agent on the person's computer can write as the person.
+- §34.19.7: a cell writes to its person by the person's address (reference: `me.person`, `@me`; `person.«handle»`
+  for another person), sealed to every live device, with the backlog of §28.10 when no device is online.
+- §34.19.8: `GET /meshes/{mesh_id}/human/{instance_id}/peers` (device session and PoP): the agent cells the person
+  can chat with, own cells first, with `keys_ref` and whether the person may start a conversation there. When the
+  rules block one of the person's own cells, the tab says so ("Your mesh's rules don't let you message this cell.").
+- §34.19.1: an optional eight-word check of another person's pinned You cell (`a4sx mesh me cells`) and of another
+  person's cell in the tab.
+- §34.19.9: chat is local to each device in this version (a line written on one device isn't shown on the others),
+  kept in the same 30-day store as the inbox and cleared by Forget; the proxy keeps no chat text on disk.
+
+Changed
+- §34.6.5, §34.9, §34.16.3: **every body between a device and a cell is one of the shared steps: 2 048, 4 096 or
+  16 384 bytes of JCS, or the chat cap.** `withdrawn`, `decision_result` and both `ack`s are exactly 2 048 bytes
+  (`withdrawn` and `decision_result` were 512); `msg` and `approval_request` take the smallest step that holds them;
+  a `decision` keeps its hashed `pad` (512 bytes without `presence`) and gains `presence.pad`, outside the decision
+  hash and the assertion, so the whole decision is a step (2 048 for credential ids up to 684 bytes with ordinary
+  client data; the worst case, a 1 023-byte credential id, lands in 4 096). Size alone no longer tells the kinds
+  apart; timing still can, and the text says so. Implementations that pad to 512 must change. §24.6 and §34.7 give
+  the byte cost: each `ack` and short line is about 4.6 KB per device on the relay.
+- §34.6.5: `msg` gains `ts`, `in_reply_to` and `pad`, and `conv` is required; `ack` goes both ways and is padded.
+- §34.6.5: the wire wins: every body between a device and a cell is exactly a step with its pads, and a body
+  without them or off the steps is dropped at the frame layer (`bad_frame`) before any decision or chat logic; a
+  reference decision check may keep the pads optional internally. The frame layer checks the length and that the pads are
+  there; the pads' content is checked at the frame layer for `msg` and `ack`, and by the decision layer for a decision
+  (`shape`, with its `decision_result`). HC-3 and PQ-3 are labelled decision-layer vectors
+  (byte-unchanged); PQ-23 is the frame-layer example.
+- §34.6.5, §34.16.3, §34.19.2: `pad` in every body and `presence.pad` MUST be spaces only; a receiver drops a
+  body whose pad holds anything else, whatever its length (an ignored filler would be a side channel).
+- §34.6.4 step 6: the pin is confirmed for the cell's own person; another person's human cell is pinned at first
+  sight, and only `msg` and `ack` are taken from it.
+- §34.3: `pin` reaches the proxy over its terminal socket: the hold's, or, for a cell running without the hold,
+  the same socket offering only the pin operations, with the same caller check.
+- §34.3: `a4sx mesh me forget-pin` takes `--person HANDLE` for another person's pin; a proxy running the chat without
+  the hold serves the same local socket for `pin`, `forget-pin` and `cells`.
+- §34.17.6: a chat line carries user authority only from a `decide` device; a `read` device's lines carry none.
+- §34.6.4: a frame a device sends must also fit the `frame_max − 1280` its `ready` announces; the replay store is
+  one store for every kind, with per-kind accounting allowed only after opening.
+- §26.8: for a conversation a person starts in the You tab, the device picks `conv`.
+- §34.10: Forget clears the chat too.
+- §34.11: the agent on the person's computer can write chat lines as the person.
+
+Vectors
+- §34.19.10: `vectors/human-cell-pq1.json` gains PQ-16 … PQ-23 and PQ-N70 … PQ-N77, all pqk1: `msg` person → own
+  cell, person → another person's cell and cell → person, `ack` both ways, the sizes, and a replayed, an expired, an
+  oversize, two wrongly signed and an unpadded `msg`. PQ-23 (pqk1) is the approval path at the shared steps: a padded
+  `approval_request`, a decision with its hashed `pad`, its presence assertion and `presence.pad`, a
+  `decision_result` and a `withdrawn`, each 2 048 bytes. No object of an earlier version changed: the earlier
+  decision vectors (HC-3, PQ-3) carry no `pad` (they predate it). PQ-N76: a decision whose `presence.pad`
+  holds a non-space character (same length), refused. PQ-N77: a decision frame without `presence.pad`, dropped at
+  the frame layer although the decision itself verifies.
+  The reference layout gains the chat body checks. pqk1 now has frame and keys-entry vectors of its own, and still
+  none for a decision, `F` / `D`, a PoP or a device auth.
+
 ## v0.12.5 — the reference code agrees with the text
 
 The vector files, their reference layouts and the conformance suite now follow the specification where they

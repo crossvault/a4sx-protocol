@@ -315,6 +315,21 @@ def test_every_negative_is_refused_at_its_step(neg):
                 raise hc.Refused("signature")
         elif "select" in neg:
             pq.strongest_common(neg["select"]["sender"], neg["select"]["recipients"])
+        elif "chat_frame" in neg:
+            seen: set = set()
+            for _ in range(2 if neg.get("twice") else 1):
+                raw = _chat_open(neg["chat_frame"], neg["rcpt"], neg["sender"], now, seen)
+                if "body_check" in neg:
+                    pq.check_chat_body(raw, direction=neg["body_check"], suite=pq.PQK1)
+        elif "chat_decision" in neg:
+            raw = _chat_open(neg["chat_decision"], neg["rcpt"], neg["sender"], now, set())
+            chain = pq.verify_chain2(V["PQ-12"]["records"], mesh_id=MESH, member_id=CH["person_p"], mds=MDS, now=NOW)
+            pq.check_decision2(json.loads(raw), neg["chat_decision"], hold=V["PQ-23"]["hold"], chain=chain, now=now)
+        elif "frame_body" in neg:
+            pq.check_frame_body(_chat_open(neg["frame_body"], neg["rcpt"], neg["sender"], now, set()), pq.PQK1)
+        elif "chat_pad" in neg:
+            b = {k: x for k, x in neg["chat_pad"].items() if k != "text_len"}
+            pq.pad_msg({**b, "text": "x" * neg["chat_pad"]["text_len"]}, pq.PQK1)
         else:
             pytest.fail(f"unhandled negative {neg['id']}")
     assert ei.value.step == neg["step"], (neg["id"], ei.value.step)
@@ -328,10 +343,12 @@ def test_the_negatives_cover_what_the_spec_asks():
             "presence_counter", "presence_uv", "decide_needs_presence", "upgrade_signature", "upgrade_not_higher",
             "keys_hash", "attestation_none", "attestation_self", "aaguid_not_allowed", "attestation_synced",
             "attestation_chain", "upgrade_caps", "presence_level", "presence_unexpected", "by_cannot_sign",
-            "presence_registration", "expired", "attestation_mismatch", "attestation_signature"} <= steps
-    # §34.17.7: the ranges are PQ-1 … PQ-15 and PQ-N1 … PQ-N69 (v0.12.5: PQ-15, PQ-N62 … PQ-N69), ids never reused
-    assert [n["id"] for n in V["negatives"]] == [f"PQ-N{i}" for i in range(1, 70)]
-    assert all(f"PQ-{i}" in V for i in range(1, 16))
+            "presence_registration", "expired", "attestation_mismatch", "attestation_signature", "replay",
+            "bad_body"} <= steps
+    # §34.17.7, §34.19.10: the ranges are PQ-1 … PQ-23 and PQ-N1 … PQ-N77 (v0.12.5: PQ-15, PQ-N62 … PQ-N69; v0.12.6:
+    # the chat vectors PQ-16 … PQ-23, PQ-N70 … PQ-N77), ids never reused
+    assert [n["id"] for n in V["negatives"]] == [f"PQ-N{i}" for i in range(1, 78)]
+    assert all(f"PQ-{i}" in V for i in range(1, 24))
     whats = " ".join(n["what"] for n in V["negatives"])
     assert "ML-DSA-65 half invalid, Ed25519 half valid" in whats and "Ed25519 half invalid, ML-DSA-65 half valid" in whats
 
@@ -511,3 +528,184 @@ def test_attestation_certificates_are_checked_at_the_records_at():
         pq.check_attestation(pr["attestation"], pr, ch, HIID, MDS, NOW, pq.KEY_ORIGIN_HOST, at=NOW + 61)
     assert ei.value.step == "record_time_ahead"
 
+
+
+# --- the person's chat (v0.12.6, §34.19): pqk1 msg / ack both ways -------------------------------------------------
+CH = V["PQ-16"]
+CK = CH["keys"]
+K1 = pq.PQK1
+
+
+def _chat_key(name):
+    """For a chat party as the receiver: its iid, its dev, its sealing seed and the sender key it pins."""
+    k = CK[name]
+    if name.startswith("cell"):
+        return k["instance_id"], "cell", bytes.fromhex(k["seal_seed"]), hc.unb64u(k["sign_pk"])
+    return CH["human_iid"], k["dev"], bytes.fromhex(k["seal_seed"]), hc.unb64u(k["sign_pk"])
+
+
+def _chat_open(fr, rcpt, sender, now, seen):
+    my_iid, my_dev, seal_seed, _ = _chat_key(rcpt)
+    if sender.startswith("cell"):
+        spk = hc.unb64u(CK[sender]["sign_pk"])                    # the device's pin of the cell's pqk1 entry
+    else:
+        chain = pq.verify_chain2(V["PQ-12"]["records"], mesh_id=MESH, member_id=CH["person_p"], mds=MDS, now=NOW)
+        spk = hc.unb64u(chain["live"][CK[sender]["dev"]]["sign_pk"])   # the proxy's chain: from_dev live in it
+    return pq.open_frame2(fr, expected_suite=K1, my_mesh=MESH, my_iid=my_iid, my_dev=my_dev, my_seal_seed=seal_seed,
+                          sender_pk=spk, now=now, max_ahead_s=CH["delivery_limit_s"], seen=seen)
+
+
+def test_pq16_the_chat_cells_keys_verify_for_a_pqk1_device():
+    assert CH["chain"] == "PQ-12" and CH["human_iid"] == V["PQ-12"]["human_iid"]
+    assert CK["cellA"]["member_id"] == CH["person_p"] == V["PQ-12"]["member_id"] != CK["cellB"]["member_id"]
+    for c in ("cellA", "cellB"):
+        k = CK[c]
+        ipk = hc.unb64u(k["instance_pk"])
+        assert hc.ed_pk_raw(hc.ed_sk(bytes.fromhex(k["instance_seed"]))) == ipk
+        e = pq.check_cell_keys2(k["keys"], mesh_id=MESH, instance_id=k["instance_id"], inst_pk=ipk, pinned=None,
+                                my_suite=K1, keys_ref=k["keys_ref"])
+        assert e["sign_pk"] == k["sign_pk"] and e["seal_pk"] == k["seal_pk"]
+        assert len(hc.unb64u(e["sign_pk"])) == 32 and len(hc.unb64u(e["seal_pk"])) == pq.XWING_PK
+
+
+@pytest.mark.parametrize("vid", ["PQ-17", "PQ-18", "PQ-20"])
+def test_person_to_cell_frames_open_and_pass_the_body_check(vid):
+    v = V[vid]
+    fr = v["frame"]
+    assert (fr["v"], fr["suite"], fr["from_iid"], fr["from_dev"], fr["rcpt_dev"]) == (
+        2, K1, CH["human_iid"], CK[v["from"]]["dev"], "cell")
+    raw = _chat_open(fr, v["to"], v["from"], NOW, set())
+    assert raw.decode() == v["body_jcs"] and len(raw) == v["body_len"]
+    hdr = pq.hdr2(K1, fr["aead"], MESH, fr["from_iid"], fr["from_dev"], fr["to_iid"], fr["msg_id"], fr["exp"])
+    assert hdr.hex() == v["hdr_hex"] and pq.sig_input2(hdr, raw).hex() == v["sig_input_hex"]
+    b = pq.check_chat_body(raw, direction="to_cell", suite=K1)
+    assert set(b) - {"pad"} == ({"v", "t", "of"} if b["t"] == "ack" else {"v", "t", "text", "conv", "ts"})
+
+
+def test_pq19_cell_to_person_one_frame_per_live_device():
+    v = V["PQ-19"]
+    assert len({f["msg_id"] for f in v["frames"]}) == 1 and [f["rcpt_dev"] for f in v["frames"]] == [
+        CK[n]["dev"] for n in v["to"]]
+    for n, fr in zip(v["to"], v["frames"]):
+        raw = _chat_open(fr, n, "cellA", NOW, set())
+        assert raw.decode() == v["body_jcs"]
+        hdr = pq.hdr2(K1, fr["aead"], MESH, fr["from_iid"], "", fr["to_iid"], fr["msg_id"], fr["exp"])
+        assert pq.info2(hdr, fr["rcpt_dev"]).hex() == v["info_hex"][fr["rcpt_dev"]]
+    b = pq.check_chat_body(raw, direction="to_device", suite=K1)
+    assert b["conv"] == json.loads(V["PQ-17"]["body_jcs"])["conv"] and b["reply"] is True
+    assert b["in_reply_to"] == V["PQ-17"]["frame"]["msg_id"]
+
+
+def test_pq21_the_cells_ack_goes_to_the_sending_device_with_a_status():
+    v = V["PQ-21"]
+    raw = _chat_open(v["frame"], "f2", "cellA", NOW, set())
+    b = pq.check_chat_body(raw, direction="to_device", suite=K1)
+    assert (b["of"], b["status"]) == (V["PQ-17"]["frame"]["msg_id"], "inbox") and len(raw) == pq.ACK_SIZE
+    assert v["frame"]["rcpt_dev"] == V["PQ-17"]["frame"]["from_dev"]
+    with pytest.raises(hc.Refused):                               # a status is only ever on the cell's ack
+        pq.check_chat_body(raw, direction="to_cell", suite=K1)
+
+
+def test_pq17_pq18_own_and_other_persons_cell_differ_only_in_what_the_receiver_knows():
+    """The frames are the same kind; the receiver tells own from other by the verified member of the human cell
+    (its peer view) against its own member, never by anything in the frame (§34.19.6)."""
+    own, other = V["PQ-17"]["expected"], V["PQ-18"]["expected"]
+    assert (own["own_person"], own["authority"], own["person_hold"]) == (True, "user", "skip")
+    assert (other["own_person"], other["authority"]) == (False, "none")
+    for vid in ("PQ-17", "PQ-18"):
+        assert set(V[vid]["frame"]) == pq.FRAME2_KEYS        # no body-kind hint in the clear (§34.19.5)
+
+
+def test_pq22_chat_sizes_and_padding():
+    v = V["PQ-22"]
+    assert v["chat_cap"] == pq.chat_cap(K1) == pq.body_max(K1, 65536 - 1280)
+    assert v["msg_sizes"]["65536"] == [2048, 4096, 16384, v["chat_cap"]]
+    assert v["msg_sizes"]["16384"] == pq.msg_sizes(K1, 16384)
+    assert v["largest_frame_bytes"] <= v["device_frame_max"] == 65536 - 1280
+    for vid in ("PQ-17", "PQ-18", "PQ-19"):
+        assert V[vid]["body_len"] in v["msg_sizes"]["65536"]
+    for vid in ("PQ-20", "PQ-21"):
+        assert V[vid]["body_len"] == v["ack_size"] == v["first_step"] == 2048
+    base = {"v": 1, "t": "msg", "conv": pq.ulid(NOW * 1000, bytes(10)), "ts": NOW}
+    assert len(pq.pad_msg({**base, "text": "x" * v["largest_text_len"]}, K1)) == v["chat_cap"]
+    for n, want in ((1, 2048), (2000, 4096), (5000, 16384), (20000, v["chat_cap"])):
+        assert len(pq.pad_msg({**base, "text": "y" * n}, K1)) == want
+
+
+def test_conv_is_a_ulid():
+    for vid in ("PQ-17", "PQ-18", "PQ-19"):
+        assert pq.is_ulid(json.loads(V[vid]["body_jcs"])["conv"])
+    assert pq.ulid(0, bytes(10)) == "0" * 26 and not pq.is_ulid("8" + "0" * 25)
+
+
+def test_pq23_every_body_between_a_device_and_a_cell_is_one_of_the_steps():
+    """v0.12.6 (§34.6.5): every body between a device and a cell is one of the shared steps, from 2 048 bytes; a
+    whole decision too (its hashed pad: 512 without presence; `presence.pad` outside the hash)."""
+    v = V["PQ-23"]
+    L = v["body_lens"]
+    assert L["approval_request"] == L["decision"] == L["decision_result"] == L["withdrawn"] == pq.BODY_MIN == 2048
+    assert L["decision_without_presence"] == pq.DECISION_PAD == 512
+    chain = pq.verify_chain2(V["PQ-12"]["records"], mesh_id=MESH, member_id=CH["person_p"], mds=MDS, now=NOW)
+    for kind, fr in v["frames"].items():
+        if kind == "decision":
+            raw = _chat_open(fr, "cellA", "f1", NOW, set())
+            body = json.loads(raw)
+            assert pq.check_decision2(body, fr, hold=v["hold"], chain=chain, now=NOW) > 0
+            assert pq.decision_hash(K1, fr, body).hex() == v["decision_hash"]
+        else:
+            raw = _chat_open(fr, "f1", "cellA", NOW, set())
+            pq.check_padded(raw)
+        assert raw.decode() == v["bodies"][kind]
+    # a decision whose pad misses the minimum is refused at the shape check
+    body = json.loads(v["bodies"]["decision"])
+    with pytest.raises(hc.Refused) as ei:
+        pq.check_decision2({**body, "pad": body["pad"][:-1]}, v["frames"]["decision"], hold=v["hold"], chain=chain,
+                           now=NOW)
+    assert ei.value.step == "shape"
+
+
+def test_an_ack_counts_only_for_its_own_msg_and_sender():
+    """§34.19.2: an `ack` binds `of` to the frame's verified `from_iid`."""
+    fr20 = V["PQ-20"]["frame"]
+    b = json.loads(V["PQ-20"]["body_jcs"])
+    m19 = V["PQ-19"]["frames"][0]["msg_id"]
+    pq.check_ack(b, fr20, {m19: CH["human_iid"]})
+    with pytest.raises(hc.Refused):
+        pq.check_ack(b, fr20, {m19: "ins_" + "0" * 32})
+    with pytest.raises(hc.Refused):
+        pq.check_ack(b, fr20, {})
+
+
+def test_the_wire_wins_pq23_passes_the_frame_layer_pq3_and_pq_n77_dont():
+    """§34.6.5: the frame layer drops every body that isn't a padded step before any decision logic. PQ-23 passes it;
+    PQ-3 (a decision-layer vector) and PQ-N77 don't, although both decisions verify at the decision layer."""
+    chain = pq.verify_chain2(V["PQ-12"]["records"], mesh_id=MESH, member_id=CH["person_p"], mds=MDS, now=NOW)
+    pq.check_frame_body(V["PQ-23"]["bodies"]["decision"].encode(), K1)
+    with pytest.raises(hc.Refused) as ei:
+        pq.check_frame_body(V["PQ-3"]["body_jcs"].encode(), pq.PQ1)
+    assert ei.value.step == "bad_frame"
+    n77 = next(n for n in V["negatives"] if n["id"] == "PQ-N77")
+    raw = _chat_open(n77["frame_body"], "cellA", "f1", NOW, set())
+    assert pq.check_decision2(json.loads(raw), n77["frame_body"], hold=V["PQ-23"]["hold"], chain=chain, now=NOW) > 0
+
+
+def test_pad_content_is_the_decision_layers_for_a_decision_and_the_frame_layers_otherwise():
+    """§34.6.5 (who checks what): the frame layer checks length and presence of the pads; a decision's pad content is
+    the decision layer's (PQ-N76 passes the frame layer, then `shape`), a msg's or an ack's the frame layer's."""
+    n76 = next(n for n in V["negatives"] if n["id"] == "PQ-N76")
+    raw = _chat_open(n76["chat_decision"], "cellA", "f1", NOW, set())
+    pq.check_frame_body(raw, K1)                                    # length and pads present: passes
+    chain = pq.verify_chain2(V["PQ-12"]["records"], mesh_id=MESH, member_id=CH["person_p"], mds=MDS, now=NOW)
+    with pytest.raises(hc.Refused) as ei:
+        pq.check_decision2(json.loads(raw), n76["chat_decision"], hold=V["PQ-23"]["hold"], chain=chain, now=NOW)
+    assert ei.value.step == "shape"
+    n77 = next(n for n in V["negatives"] if n["id"] == "PQ-N77")
+    with pytest.raises(hc.Refused) as ei:
+        pq.check_frame_body(_chat_open(n77["frame_body"], "cellA", "f1", NOW, set()), K1)
+    assert ei.value.step == "bad_frame"
+    ack = json.loads(V["PQ-20"]["body_jcs"])
+    bad = hc.jcs({**ack, "pad": "x" + ack["pad"][1:]})
+    assert len(bad) == len(V["PQ-20"]["body_jcs"].encode())
+    with pytest.raises(hc.Refused) as ei:
+        pq.check_frame_body(bad, K1)
+    assert ei.value.step == "bad_frame"
