@@ -1183,7 +1183,7 @@ def check_chat_body(raw: bytes, *, direction: str, suite: str, frame_max: int = 
     """§34.19.2 for an opened body whose `t` is `msg` or `ack`: the fields, their types and the padded size.
     `direction` is `to_cell` (a device's body at a proxy) or `to_device` (a cell's body at a device). v0.12.7: the
     frame layer runs first (`check_frame_body`: the smallest step, the pads), so a size error is `bad_frame`."""
-    check_frame_body(raw, suite, frame_max)
+    check_formats(check_frame_body(raw, suite, frame_max))
     try:
         b = json.loads(raw)
     except ValueError:
@@ -1236,6 +1236,8 @@ def pad_presence(dec: dict[str, Any], suite: str, frame_max: int = 65536) -> dic
 def check_padded(raw: bytes) -> dict[str, Any]:
     """§34.6.5 (v0.12.6) for `withdrawn`, `decision_result` and `approval_request` as a pqk1 device receives them."""
     b = json.loads(raw)
+    if b.get("t") in OUTCOMES or b.get("t") == "approval_request":
+        check_formats(b)                                      # v0.12.8: every value in its format
     if b.get("t") in ("withdrawn", "decision_result"):
         if len(raw) != BODY_MIN or not isinstance(b.get("pad"), str) or b["pad"].strip(" "):
             raise Refused("bad_body")
@@ -1252,16 +1254,111 @@ def check_ack(b: dict[str, Any], fr: dict[str, Any], sent: dict[str, str]) -> No
         raise Refused("ack_unknown")
 
 
+#: v0.12.8 (§34.6.5): each padded device <-> cell body kind: its version (`v`), its REQUIRED and its OPTIONAL fields
+#: (the kind's table). The sets are CLOSED at every nesting level: a field outside them, a missing required field, or a
+#: `v` that isn't the kind's is `bad_frame` (an unknown field whatever `v` says). An ill-typed value stays with the
+#: layer that reads the body; so does an `ack`'s `status` in the wrong direction (`bad_body`, §34.19.2). Forward
+#: compatibility comes through `v`. A decision's `presence` is required on the wire (its `presence.pad` is, PQ-N77);
+#: the decision-layer vectors HC-3 and PQ-3 carry none and never pass this layer.
+BODY_KINDS: dict[str, tuple[int, frozenset[str], frozenset[str]]] = {
+    "msg": (1, frozenset({"v", "t", "text", "conv", "ts", "pad"}), frozenset({"reply", "in_reply_to"})),
+    "ack": (1, frozenset({"v", "t", "of", "pad"}), frozenset({"status"})),
+    "withdrawn": (1, frozenset({"v", "t", "hold_id", "outcome", "pad"}), frozenset({"reason", "item_sha256"})),
+    "decision_result": (1, frozenset({"v", "t", "of", "outcome", "pad"}), frozenset({"reason"})),
+    "approval_request": (1, frozenset({"v", "t", "hold_id", "item", "item_sha256", "hold_exp", "chain_seq",
+                                       "chain_head", "pad"}), frozenset()),
+    "decision": (2, frozenset({"v", "t", "mesh_id", "cell_iid", "hold_id", "item_sha256", "decision", "exp",
+                               "chain_seq", "chain_head", "pad", "presence"}), frozenset()),
+}
+#: the objects inside them, closed the same way (all fields required): a decision's `presence` (§34.16.3), an
+#: approval request's `item` and its `sender` (§34.9 step 1)
+PRESENCE_FIELDS = frozenset({"cred_id", "authenticator_data", "client_data_json", "signature", "pad"})
+ITEM_FIELDS = frozenset({"id", "sender", "where", "mode", "text"})
+SENDER_FIELDS = frozenset({"instance_id", "name", "person"})
+SAFE_INT = 2 ** 53 - 1
+#: v0.12.8 (§34.6.5): `reason` is closed, and only with `outcome: "refused"` (frame layer)
+WITHDRAWN_REASONS = frozenset({"sender_revoked", "sender_paused", "out_of_reach"})
+RESULT_REASONS = frozenset({
+    "shape", "cell_iid", "hold_id", "item_sha256", "exp_cap", "expired", "chain_ahead", "chain_fork",
+    "presence_required", "presence_unregistered", "presence_binding", "presence_client_data", "presence_challenge",
+    "presence_up", "presence_uv", "presence_signature", "presence_counter", "presence_registration", "presence_level",
+    "presence_unexpected", "decide_needs_presence", "bad_key", "attestation_none", "attestation_self",
+    "attestation_format", "attestation_synced", "attestation_mismatch", "attestation_chain", "attestation_signature",
+    "aaguid_not_allowed", "internal"})
+
+
+def _no_dup_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    keys = [k for k, _ in pairs]
+    if len(set(keys)) != len(keys):
+        raise Refused("bad_frame")
+    return dict(pairs)
+
+
+def _no_float(_s: str) -> Any:
+    raise Refused("bad_frame")      # the bodies carry no fractions or exponents; JCS writes integers plainly
+
+
+def _safe_int(s: str) -> int:
+    n = int(s)
+    if abs(n) > SAFE_INT:            # outside I-JSON's range JCS can't round-trip it (RFC 8785 §3.2.2.3)
+        raise Refused("bad_frame")
+    return n
+
+
+def parse_canonical(raw: bytes) -> Any:
+    """v0.12.8 (§34.6.5): canonical bytes are normative at the frame layer. The body parses (UTF-8 JSON, no duplicate
+    keys, integers only and within the safe range) and its bytes equal JCS(parse(raw)): no extra whitespace, keys in
+    JCS order, numbers and strings as JCS writes them. Else `bad_frame`."""
+    try:
+        b = json.loads(raw.decode("utf-8"), object_pairs_hook=_no_dup_keys, parse_float=_no_float,
+                       parse_int=_safe_int, parse_constant=_no_float)
+    except (ValueError, UnicodeDecodeError):
+        raise Refused("bad_frame") from None
+    try:
+        canon = jcs(b)
+    except UnicodeEncodeError:       # a lone surrogate (an escaped "\ud800"): no UTF-8, so no JCS form (PQ-N98)
+        raise Refused("bad_frame") from None
+    if canon != raw:
+        raise Refused("bad_frame")
+    return b
+
+
+def _closed(b: dict[str, Any]) -> None:
+    """v0.12.8 (§34.6.5): the kind is known, `v` is the kind's version (decision 2, every other kind 1), the fields are
+    exactly the kind's (required all there, nothing outside required + optional) at every nesting level, and
+    `presence` (with its `pad`) only on a decision. Else `bad_frame`."""
+    kind = BODY_KINDS.get(b.get("t")) if isinstance(b.get("t"), str) else None
+    if kind is None:
+        raise Refused("bad_frame")
+    version, required, optional = kind
+    if type(b.get("v")) is not int or b["v"] != version or not required <= set(b) <= required | optional:
+        raise Refused("bad_frame")
+    if b["t"] == "decision" and not (isinstance(b["presence"], dict) and set(b["presence"]) == PRESENCE_FIELDS):
+        raise Refused("bad_frame")
+    if b["t"] == "msg" and (("reply" in b) != ("in_reply_to" in b) or b.get("reply", True) is not True):
+        raise Refused("bad_frame")                     # together or not at all; `reply` is always `true`
+    if "reason" in b:
+        codes = WITHDRAWN_REASONS if b["t"] == "withdrawn" else RESULT_REASONS
+        if b.get("outcome") != "refused" or not isinstance(b["reason"], str) or b["reason"] not in codes:
+            raise Refused("bad_frame")
+    if b["t"] == "approval_request":
+        item = b["item"]
+        if not (isinstance(item, dict) and set(item) == ITEM_FIELDS and isinstance(item["sender"], dict)
+                and set(item["sender"]) == SENDER_FIELDS):
+            raise Refused("bad_frame")
+
+
 def check_frame_body(raw: bytes, suite: str, frame_max: int = 65536) -> dict[str, Any]:
     """§34.6.5 "the wire wins": the frame layer, right after a device <-> cell frame opens and before any decision,
     approval or chat logic: the body is one of the steps and carries its `pad` (a decision also `presence.pad`);
     else `bad_frame`. The pads' content: checked here for every body but a decision; a decision's pads are the
-    decision layer's (`check_decision2`, `shape`, PQ-N76)."""
-    try:
-        b = json.loads(raw)
-    except ValueError:
-        raise Refused("bad_frame") from None
-    if not isinstance(b, dict) or len(raw) not in msg_sizes(suite, frame_max):
+    decision layer's (`check_decision2`, `shape`, PQ-N76). v0.12.8: first the canonical bytes, the kind's `v` and its
+    closed field set (`presence` only on a decision), all `bad_frame`."""
+    b = parse_canonical(raw)
+    if not isinstance(b, dict):
+        raise Refused("bad_frame")
+    _closed(b)
+    if len(raw) not in msg_sizes(suite, frame_max):
         raise Refused("bad_frame")
     pads = [b.get("pad")]
     if b.get("t") == "decision":
@@ -1295,3 +1392,78 @@ def present_text(raw: str) -> str:
         if 0xE0000<=cp<=0xE007F or cp in {0x061c,0x200e,0x200f} or 0x202a<=cp<=0x202e or 0x2066<=cp<=0x2069 or 0xE0000<=cp<=0xE007f or (cp<32 and cp not in (9,10)) or 0x7f<=cp<=0x9f: i+=1; continue
         out.append(raw[i]); i+=1
     return '\n'.join('> '+line for line in ''.join(out).split('\n'))
+
+
+# --- v0.12.8: the field formats (§34.6.5 "Field formats"); a broken value is refused by the reading layer ----------
+import re as _re
+
+_B64U = _re.compile(r"[A-Za-z0-9_-]+")
+_HEX32 = _re.compile(r"[0-9a-f]{32}")
+_MESH_NAME = _re.compile(r"[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?")
+STATUS = frozenset(ACK_STATUSES)
+OUTCOMES = {"withdrawn": frozenset({"released", "denied", "expired", "refused"}),
+            "decision_result": frozenset({"accepted", "refused"})}
+MODES = frozenset({"accept", "hold", "bypass", "prompting"})
+
+
+def _b64u(x: Any, n: int | None = None) -> bool:
+    return isinstance(x, str) and bool(_B64U.fullmatch(x)) and (n is None or len(x) == n)
+
+
+def _uint(x: Any) -> bool:
+    return type(x) is int and x >= 0
+
+
+def _prefixed(x: Any, prefix: str) -> bool:
+    return isinstance(x, str) and x.startswith(prefix) and bool(_HEX32.fullmatch(x[len(prefix):]))
+
+
+def _text(x: Any) -> bool:
+    return isinstance(x, str) and x != ""
+
+
+def is_hold_id(x: Any) -> bool:
+    """A human cell's hold id (§1.5): `h_` + 22 base64url characters (128 random bits), as the proxy makes it."""
+    return isinstance(x, str) and x.startswith("h_") and _b64u(x[2:], 22)
+
+
+def is_item_id(x: Any) -> bool:
+    """`item.id` (§1.5): the held message's id as its sending proxy made it: a ULID, `.`, the 16 lowercase hex of
+    that proxy's launch."""
+    return (isinstance(x, str) and len(x) == 43 and x[26] == "." and is_ulid(x[:26])
+            and bool(_re.fullmatch(r"[0-9a-f]{16}", x[27:])))
+
+
+def is_person(x: Any) -> bool:
+    """`item.sender.person` (§34.9 step 1): the per-mesh handle (`uid_h`, `h_` + 16 base64url, §1.5) or the
+    `member_id` (`mbr_` + 32 lowercase hex)."""
+    return (isinstance(x, str) and x.startswith("h_") and _b64u(x[2:], 16)) or _prefixed(x, "mbr_")
+
+
+def check_formats(b: dict[str, Any]) -> dict[str, Any]:
+    """§34.6.5 "Field formats" for a body that passed the frame layer: every value of the kind's table in its format,
+    else refused (`shape` for a decision, `bad_body` otherwise), never ignored."""
+    step = "shape" if b["t"] == "decision" else "bad_body"
+    checks: dict[str, Any] = {
+        "text": _text, "conv": is_ulid, "ts": _uint, "exp": _uint, "hold_exp": _uint, "chain_seq": _uint,
+        "in_reply_to": lambda x: _b64u(x, 22), "of": lambda x: _b64u(x, 22), "hold_id": is_hold_id,
+        "item_sha256": lambda x: _b64u(x, 43), "chain_head": lambda x: _b64u(x, 43),
+        "mesh_id": lambda x: _prefixed(x, "msh_"), "cell_iid": lambda x: _prefixed(x, "ins_"),
+        "status": lambda x: x in STATUS, "decision": lambda x: x in ("deliver", "decline"),
+        "outcome": lambda x: x in OUTCOMES.get(b["t"], ()),
+    }
+    for k, ok in checks.items():
+        if k in b and not ok(b[k]):
+            raise Refused(step)
+    if b["t"] == "approval_request":
+        it = b["item"]
+        if not (is_item_id(it["id"]) and _text(it["text"]) and isinstance(it["where"], str)
+                and (_MESH_NAME.fullmatch(it["where"]) or _prefixed(it["where"], "msh_")) and it["mode"] in MODES
+                and _prefixed(it["sender"]["instance_id"], "ins_") and isinstance(it["sender"]["name"], str)
+                and _MESH_NAME.fullmatch(it["sender"]["name"]) and is_person(it["sender"]["person"])):
+            raise Refused(step)
+    if b["t"] == "decision":
+        pr = b["presence"]
+        if not all(_b64u(pr[k]) for k in ("cred_id", "authenticator_data", "client_data_json", "signature")):
+            raise Refused(step)
+    return b

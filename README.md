@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # a4sx mesh protocol
 
-**Status: DRAFT v0.12.7 — not independently reviewed; the cryptography and its use have not had an outside review;
+**Status: DRAFT v0.12.8 — not independently reviewed; the cryptography and its use have not had an outside review;
 no date is set for a stable v1.** Anything here may change before v1. Do not rely on it for security-critical use yet. The open
 items are listed in [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md), the version history in [`CHANGELOG.md`](CHANGELOG.md), and how
 to report a security issue in [`SECURITY.md`](SECURITY.md).
@@ -56,7 +56,7 @@ not part of this repository and are not open source; sections marked *Informativ
 
 | Path | What | Licence |
 |---|---|---|
-| [`spec/mesh-registry-v0.12.md`](spec/mesh-registry-v0.12.md) | The mesh registry specification, v0.12.7, as one current text. Normative text, security considerations and residual risks. | CC BY 4.0 |
+| [`spec/mesh-registry-v0.12.md`](spec/mesh-registry-v0.12.md) | The mesh registry specification, v0.12.8, as one current text. Normative text, security considerations and residual risks. | CC BY 4.0 |
 | [`CHANGELOG.md`](CHANGELOG.md) | The version history of the specification. | CC BY 4.0 |
 | [`SECURITY.md`](SECURITY.md) | How to report a security issue. | CC BY 4.0 |
 | [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) | Open items in this draft, the review status of the cryptography, and the browser crypto paths. | CC BY 4.0 |
@@ -87,7 +87,7 @@ python -m conformance --base-url https://registry.example.com --results results.
 [`conformance/README.md`](conformance/README.md) lists every setting, how results map to spec sections, and what is
 not covered yet. A test whose credential or feature is missing is skipped with the reason, never failed.
 
-The vector files and their reference layouts follow v0.12.7; what they don't cover is listed in
+The vector files and their reference layouts follow v0.12.8; what they don't cover is listed in
 [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) (KI-3; KI-8 for the conformance suite), and where they differ the specification
 wins. The generators are kept so the derivation can be checked. HPKE sealing and ML-DSA and ECDSA signing are
 randomized, so a new run gives new ciphertexts and signatures that verify the same way, not the checked-in bytes. The

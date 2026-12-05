@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.7 (public Draft)
+# a4sx mesh registry — v0.12.8 (public Draft)
 
-> **Status: DRAFT v0.12.7 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.8 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -82,8 +82,10 @@ A signed-in person, or an agent acting for that person with a scoped key, can:
   `precode_id`, §17.12; the code itself is a secret, below), and, derived rather than random,
   `mcr_` (a claim's event reference, §20.11). `mrk_` (a removal marker, §2.2) is internal and never returned. Ids of
   other shapes: `uid_h` is `h_` + 16 base64url characters (§2.2); a human-cell device id is `dev_` + 16 hex (§34.2);
-  a sealed frame's `msg_id`, a `vs_id` and a human cell's hold id (`hold_id`, the proxy's own, §34.9) are 128 random
-  bits as base64url (22 characters); a conversation id (`conv`, §26.8) is a ULID (26 characters of Crockford
+  a sealed frame's `msg_id` and a `vs_id` are 128 random bits as base64url (22 characters); a human cell's hold id
+  (`hold_id`, the proxy's own, §34.9) is prefixed: `h_` + 128 random bits as base64url (24 characters in all); the id
+  of a message between cells, as a held item carries it (`item.id`, §34.9), is the sending proxy's: a ULID, `.`, and
+  the 16 lowercase hex characters of that proxy's launch (43 characters); a conversation id (`conv`, §26.8) is a ULID (26 characters of Crockford
   base32); a reach hold's `hold_id` (§34.1) is an opaque string of at most 64 characters from the base64url
   alphabet. Ids the registry takes from elsewhere keep their own shape: `tenant_id` names a platform workspace (§2.8,
   an opaque string), `launch_id` is the proxy's (22–64 base64url characters, §5.6), and a `launch_profile_id` is 1–64
@@ -7229,6 +7231,17 @@ smallest that holds it, made up by `pad`, a string of spaces:
   the decision hash and not part of the assertion, §34.16.3) makes JCS(the **whole** decision) the smallest step that
   holds it.
 
+**Below the chat cap (normative, v0.12.8).** "Exactly 2 048 bytes" for `withdrawn`, `decision_result` and both
+`ack`s stands; where the chat cap is below 2 048 bytes, those bodies and the first step can't be sent. So **chat and
+decisions are offered only where the device's chat cap is at least 2 048 bytes**: the chat cap (§34.19.2) is the body cap of the frame's suite at the
+frame size a device may send, `frame_max − 1280`, so the bound is `body cap(suite, frame_max − 1280) ≥ 2 048`. With the
+body caps of §34.6.4, §34.15.1a and §34.15.6 it holds from a relay `frame_max` of (informative) **11 309** bytes for
+pq1, **6 897** for pqk1 and **5 403** for c1 (a device `ready` announcing at least 10 029, 5 617 and 4 123). A relay's
+`frame_max` is at least 16 384 (§24.6), and a proxy that clamps the `frame_max` it uses to at least 16 384 never
+reaches the bound; it guards against a `ready` that announces less. Below the bound the tab shows that cell in the
+"can't chat" state of §34.19.8, with the reason "Chat can't work with this cell: its relay only carries messages too
+small for chat." The bound is checked whenever a `ready` announces a frame_max or the suite changes, and before each chat frame is sealed; below it, chat with that cell stops at once with the 'can't chat' line, and frames already sent stand.
+
 **"The smallest step that holds it" (normative, v0.12.7).** For every body, the step is the smallest one at least
 as long as JCS(the body with an empty `pad`); for a decision, JCS(the whole decision with its 512-byte hashed `pad`
 in place and an empty `presence.pad`). A body padded to any other step, a larger one included, is off the steps.
@@ -7244,10 +7257,11 @@ it: `chain_seq` is at most two digits (64 records) and `chain_head` a fixed 43 c
 a step chat uses. The `rcpt` a holding proxy sends for a person hold (§28.1, §34.8) goes between proxies, not to a
 device, and stays padded to **256 bytes** of its JSON. **`pad` (in every body) and `presence.pad` MUST consist of
 spaces (U+0020) only**, whatever the length: an ignored filler would be a free side channel for a modified sender.
-**Who checks what:** the frame layer checks only the body's length and that its pads are there (below); the pads'
-**content** is checked by the layer that reads the body. A `msg` or `ack` (and every other body without a decision
-layer) whose `pad` holds anything else is dropped at the frame layer (`bad_frame`); a **decision** whose `pad` or
-`presence.pad` holds anything else is refused by the decision layer (`decision_refused` with `shape`, and its
+**Who checks what:** the frame layer checks the body's bytes, its kind, `v` and field set, its length and that its
+pads are there (below), and the **content** of the pads of every body except a decision: a `msg`, an `ack`, a
+`withdrawn`, a `decision_result` or an `approval_request` whose `pad` holds anything but spaces is dropped at the
+frame layer (`bad_frame`). A **decision**'s pads are the exception: a decision whose `pad` or `presence.pad` holds
+anything else passes the frame layer and is refused by the decision layer (`decision_refused` with `shape`, and its
 `decision_result` goes back to the device, §34.9 step 8; PQ-N76). Beyond that check, a receiver ignores them.
 **A body whose JSON would be larger than its target without `pad` is never sent**: the sender refuses it
 (`body_too_large` for its person) and never sends an unpadded or partly padded body; a receiver drops a body of
@@ -7259,19 +7273,87 @@ follows an approval request (§34.19.9).
 (and, in a decision, `presence.pad`), and a receiver **drops at the frame layer** (`bad_frame`) any body without them
 or whose length isn't **the smallest step that holds it** (above; PQ-N78 is a body padded one step too big) (the
 pads' content: above), right after the frame opens and before any decision, approval or chat logic sees it
-(PQ-N77). The decision-layer checks of §34.9 and §34.16.3 therefore only ever see padded bodies; a reference layout's
-decision check MAY treat the pads as optional internally for that reason (the decision-layer vectors HC-3 and PQ-3
-carry none, below). PQ-23 is the frame-layer example of a decision as it travels.
+(PQ-N77). The frame layer also drops (`bad_frame`), before the length checks, a body that breaks one of these rules
+(normative, v0.12.8):
+- **Canonical bytes.** The body's bytes are exactly JCS(parse(body)) (RFC 8785): no duplicate keys, no whitespace
+  outside strings, keys in JCS order, numbers and strings as JCS writes them (every number in these bodies is an
+  integer within ±(2^53 − 1)). Byte equality with the JCS of the parsed body is the check; a receiver doesn't
+  re-canonicalize and carry on (PQ-N85: two `pad` keys; PQ-N88: keys out of order). No new refusal code: these are
+  `bad_frame`. A body that can't be encoded as UTF-8, and so has no JCS form, is dropped at the frame layer (bad_frame); it is never an error. (PQ-N98: a lone surrogate, escaped `\ud800`.)
+  With these rules, the only free content **inside the sealed body** is text, item.text and the spaces-only pads; the outer frame's encoding is not yet canonical (KNOWN-ISSUES) (§34.11).
+- **The kind's version.** `v` is the kind's version: decision 2, every other kind 1 (PQ-N89, PQ-N90).
+- **Closed field sets, at every nesting level.** A `msg`, `ack`, `withdrawn`, `decision_result`, `approval_request`
+  or `decision` has **exactly** the fields of its kind in the table below: every required field, and no field outside
+  the required and optional ones. The objects inside these bodies are closed the same way (`item` and its `sender`,
+  `presence`). A field outside the set (PQ-N86; inside `item`: PQ-N92) or a missing required one (PQ-N91) is dropped.
+  An unknown field is dropped **whatever `v` says**, and a `v` other than the kind's is dropped for a known `t`.
+  Forward compatibility comes through `v`: a new field is a new version of that kind. The frame layer also drops a
+  `msg` whose `reply` and `in_reply_to` don't come together, or whose `reply` isn't `true` (PQ-N93, PQ-N94), and a
+  `reason` that isn't one of its listed codes, or comes without `outcome: "refused"` (PQ-N95). This replaces
+  "unknown fields are ignored" for **these six bodies only**; every other surface of this document keeps that rule.
+- **Every value has its format (normative, v0.12.8).** Each field below has the format the "Field formats" table
+  gives. A value that breaks it is **refused** by the layer that reads the body, never ignored or passed on: `bad_body`
+  for a chat body (§34.19.2) and for a cell's body at a device, `shape` for a decision (§34.9 step 5), as is an
+  `ack`'s `status` in the wrong direction (`bad_body`, §34.19.2).
+- **`presence` only on a decision.** `presence`, and so `presence.pad`, exists only on a decision; on any other kind
+  the body is dropped (PQ-N87).
 
-All bodies are JCS objects with `v: 1`. Unknown `t` values are dropped (`bad_frame`); unknown fields are ignored,
-except in a `decision`, which has exactly the fields of §34.9.
+| `t` | `v` | Required | Optional |
+|---|---|---|---|
+| `msg` | 1 | `v`, `t`, `text`, `conv`, `ts`, `pad` | `reply`, `in_reply_to` (together or not at all; `reply` is always `true`) |
+| `ack` | 1 | `v`, `t`, `of`, `pad` | `status` (cell → human only; there it is required, §34.19.2) |
+| `withdrawn` | 1 | `v`, `t`, `hold_id`, `outcome`, `pad` | `reason` (only with `outcome: "refused"`; one of `sender_revoked`, `sender_paused`, `out_of_reach`), `item_sha256` |
+| `decision_result` | 1 | `v`, `t`, `of`, `outcome`, `pad` | `reason` (only with `outcome: "refused"`; one of the codes of §34.9 step 8: `shape`, `cell_iid`, `hold_id`, `item_sha256`, `exp_cap`, `expired`, `chain_ahead`, `chain_fork`, `presence_required`, `presence_unregistered`, `presence_binding`, `presence_client_data`, `presence_challenge`, `presence_up`, `presence_uv`, `presence_signature`, `presence_counter`, `presence_registration`, `presence_level`, `presence_unexpected`, `decide_needs_presence`, `bad_key`, `attestation_none`, `attestation_self`, `attestation_format`, `attestation_synced`, `attestation_mismatch`, `attestation_chain`, `attestation_signature`, `aaguid_not_allowed`, `internal`) |
+| `approval_request` | 1 | `v`, `t`, `hold_id`, `item`, `item_sha256`, `hold_exp`, `chain_seq`, `chain_head`, `pad` | none |
+| `decision` | 2 | `v`, `t`, `mesh_id`, `cell_iid`, `hold_id`, `item_sha256`, `decision`, `exp`, `chain_seq`, `chain_head`, `pad`, `presence` | none |
+| `item` (in an `approval_request`) | | `id`, `sender`, `where`, `mode`, `text` | none |
+| `item.sender` | | `instance_id`, `name`, `person` | none |
+| `presence` (in a decision) | | `cred_id`, `authenticator_data`, `client_data_json`, `signature`, `pad` | none |
+
+**Field formats.** Ids take the shapes of §1.5.
+
+| Field | Format |
+|---|---|
+| `v` | integer: the kind's version |
+| `t` | one of the six kinds |
+| `text` (`msg`), `item.text` | a non-empty string; free text, bounded by the step |
+| `pad`, `presence.pad` | spaces (U+0020) only |
+| `conv` | a ULID: 26 characters of Crockford base32 (§1.5, §26.8) |
+| `ts`, `exp`, `hold_exp` | a non-negative integer, epoch seconds |
+| `chain_seq` | a non-negative integer |
+| `reply` | `true` (with `in_reply_to`) |
+| `in_reply_to`, `of` | a sealed frame's `msg_id`: 22 base64url characters (§1.5, §34.6.3) |
+| `hold_id` | `h_` + 22 base64url characters (§1.5, §34.9 step 1) |
+| `item_sha256`, `chain_head` | base64url of a SHA-256: 43 characters |
+| `mesh_id` | `msh_` + 32 lowercase hex (§1.5) |
+| `cell_iid`, `item.sender.instance_id` | `ins_` + 32 lowercase hex (§1.5) |
+| `status` | `inbox`, `waiting`, `held`, `released`, `denied`, `expired`, `refused`, `dropped` (§34.19.2) |
+| `outcome` | `withdrawn`: `released`, `denied`, `expired`, `refused`; `decision_result`: `accepted`, `refused` |
+| `decision` | `deliver`, `decline` |
+| `reason` | the codes in the table above |
+| `item.where` | a mesh name (§2.1 `name`), or the `mesh_id` where the proxy has no name for it |
+| `item.sender.name` | an instance name: the pattern of a mesh name (§2.1, §2.5 `name`) |
+| `item.sender.person` | the per-mesh handle (`uid_h`: `h_` + 16 base64url, §1.5, §2.2) or the `member_id` (`mbr_` + 32 lowercase hex) |
+| `item.mode` | `accept`, `hold`, `bypass`, `prompting` (§28.4) |
+| `item.id` | the held message's id: a ULID, `.`, 16 lowercase hex (43 characters, §1.5) |
+| `presence.cred_id`, `.authenticator_data`, `.client_data_json`, `.signature` | base64url (§34.16.3; `cred_id` at most 1 023 bytes, §34.16.1) |
+
+A decision's `presence` is required on the wire because its `presence.pad` is (PQ-N77). The decision-layer checks of
+§34.9 and §34.16.3 therefore only ever see padded, closed bodies; a reference layout's decision check MAY treat the
+pads as optional internally for that reason (the decision-layer vectors HC-3 and PQ-3 carry none and are never
+frames, below). PQ-23 is the frame-layer example of a decision as it travels.
+
+All bodies are JCS objects; `v` is the kind's version: decision 2, every other kind 1, and a body whose `v` isn't
+its kind's is dropped at the frame layer (`bad_frame`). A c1 decision (`v: 1`, no `presence`) is the decision-layer
+layout of HC-3 only; it never passes the frame layer (it has no `presence.pad`, and its `v` isn't 2). Unknown `t`
+values are dropped (`bad_frame`); every kind below has exactly the fields of its table (above: closed field sets).
 
 | `t` | Direction | Fields |
 |---|---|---|
 | `msg` | cell → human, human → cell | `{v, t: "msg", text, conv, ts, reply?, in_reply_to?, pad}`: a chat line (§34.19.2: the fields, padded to 2 048, 4 096 or 16 384 bytes or the chat cap); `conv` / `reply` as in §26.8 and §34.19.3. The tab renders `text` **as text only**: no markdown, no HTML, no link detection. |
 | `ack` | human → cell, cell → human | Padded to 2 048 bytes (§34.19.2). Human → cell `{v, t: "ack", of, pad}`: a device received the cell's `msg`; the proxy answers its sender `rcpt inbox` (§28.1). Cell → human `{v, t: "ack", of, status, pad}`: the receiving proxy's receipt for the person's `msg`, to the device that sent it. Neither ever means "read". |
-| `approval_request` | cell → human | `{v, t, hold_id, item, item_sha256, hold_exp, chain_seq, chain_head}` (§34.9). |
-| `decision` | human → cell | §34.9. |
+| `approval_request` | cell → human | `{v, t, hold_id, item, item_sha256, hold_exp, chain_seq, chain_head, pad}` (§34.9). |
+| `decision` | human → cell | `v: 2`: the exact fields of §34.9 step 3 and `presence` (§34.16.3, with its `pad`). |
 | `withdrawn` | cell → human | `{v, t: "withdrawn", hold_id, outcome: "released" \| "denied" \| "expired" \| "refused" (with `reason`, §34.9), item_sha256?, pad}` (padded, see below): the hold ended (decided elsewhere, in the terminal, or expired); the tab stops offering it. §34.16.4: after a signed decision it carries the decided `item_sha256`, and the tab shows its first 8 hex digits (the item check). |
 | `decision_result` | cell → human | §34.9 step 8: `{v, t: "decision_result", of, outcome: "accepted" \| "refused", reason?, pad}`. `of` is the `msg_id` of the decision frame it answers; `reason` only when `refused`. Padded like `withdrawn`: JCS(body) exactly **2 048 bytes**, accepted or refused. |
 
@@ -7462,12 +7544,16 @@ with outcome **`tool`**, detail **`own_browser`**, and the cell's peer record re
    read the requests sealed to it (§34.11); authority then rests on the authenticator alone: on a touch-only key, one stolen touch (§34.17.6). Devices below the floor, a c1
    device and a `read` (level-3) device get no request and no item: they are notice-only, and learn that something is held from the cell's `held` count (§32) and when it ended
    from `withdrawn`.
-   - `hold_id`: its local id, 128 random bits, b64u;
-   - `item`: `{id, sender: {instance_id, name, person}, where: mesh name, mode, text}`: `where` is the mesh name,
+   - `hold_id`: its local id, `h_` + 128 random bits as base64url (§1.5);
+   - `item`: `{id, sender: {instance_id, name, person}, where: mesh name, mode, text}`: `id` is the held message's
+     id (§1.5), `sender.name` the sending cell's instance name (§2.5, the pattern of a mesh name), `where` is the mesh
+     name (or, where the proxy has none, the `mesh_id`),
      `mode` the permission mode the message was sent under (§28.4), `text` the message text exactly as the receiving
      harness would get it. `sender.person` is the sending cell's **person handle** from the proxy's peer list (the
      `person:<member handle>` of §34.1, without the prefix), or its `member_id` when the handle is unknown; **never
-     a display name**, which the person can change and another person can copy;
+     a display name**, which the person can change and another person can copy. Every value of the request has its
+     format (§34.6.5 "Field formats"); a proxy sends no request for a held message whose item breaks one (an id,
+     name or handle of another shape), and that hold is decided in the terminal (§34.8);
    - `item_sha256`: b64u SHA-256 of JCS(`item`);
    - `hold_exp` (§34.8);
    - `chain_seq` / `chain_head`: the chain it sealed to.
@@ -7483,7 +7569,9 @@ with outcome **`tool`**, detail **`own_browser`**, and the cell's peer record re
    ```
 
    `pad` (§34.6.5) is one of these exact fields; a `v: 2` decision adds `presence` (§34.16.3), which carries
-   `presence.pad` (§34.6.5) so the whole decision is one of the shared steps.
+   `presence.pad` (§34.6.5) so the whole decision is one of the shared steps. Between a device and a cell a decision
+   is always `v: 2` with `presence`; any other `v`, or a field outside these, is dropped at the frame layer
+   (§34.6.5). The `v: 1` form above is the decision-layer layout of the legacy suite (HC-3).
 
    - `cell_iid` equals the frame's `to_iid`, and `mesh_id` the frame's `mesh_id`.
    - `exp` ≤ the frame's `exp`, ≤ `hold_exp`, and ≤ the time of signing + **600 s**.
@@ -7670,6 +7758,12 @@ action (URL, element, text, a screenshot's hash), and the decision binds to that
   person's own cells, unless a grant names the human cell.
 - **Key loss.** A wiped browser is a lost device; frames sealed only to it are unreadable (sent, not delivered: the
   sender is told). A second `decide` device (a security key, or a phone passkey through the QR code, §34.17.2) is the recovery.
+- **Chosen content inside signed bytes.** Every body between a device and a cell is its own JCS, has a closed field
+  set and the `v` of its kind, and carries `presence` only as a decision (§34.6.5), so a modified sender can't hide
+  content in a duplicate key, an unknown field, a `presence.pad` on another kind or a choice of key order or number
+  form, and every other value has a format its reader refuses when it is broken (§34.6.5 "Field formats"). With
+  that, the only free content **inside the sealed body** is text, item.text and the spaces-only pads; the outer frame's encoding is not yet canonical (KNOWN-ISSUES). One limit inside the body: a decision's `presence` carries the assertion, whose client data the
+  browser composes and the authenticator signs (§34.16.3).
 - **Replay.** `(from_iid, from_dev, msg_id)` replay stores that survive restarts; `exp` caps on every frame and
   decision; the ids bound into the signature and `info`.
 - **Clock skew.** `exp` checks allow the delivery skew (60 s for sealed frames and decisions, §34.6.4); PoP and
@@ -7775,8 +7869,8 @@ The derived `human_iid` is `ins_378419eb0e6f2f9332d171a0e2a781df`. HC-5's root w
 | HC-N36 | expired by 61 s (exp + 61; the delivery skew is 60 s, not the PoP window's 120 s) | `expired` |
 | HC-N37 | expired by 120 s (inside a 120 s window, outside the 60 s one) | `expired` |
 
-The pq1 vectors (`vectors/human-cell-pq1.json`, PQ-1…PQ-26 and PQ-N1…PQ-N84) are in §34.15.9; the chat vectors among
-them (PQ-16…PQ-26, PQ-N70…PQ-N84, all pqk1) are in §34.19.10. Under the
+The pq1 vectors (`vectors/human-cell-pq1.json`, PQ-1…PQ-26 and PQ-N1…PQ-N98) are in §34.15.9; the chat vectors among
+them (PQ-16…PQ-26, PQ-N70…PQ-N98, all pqk1) are in §34.19.10. Under the
 presence rule of §34.16 a c1 decision doesn't count, so HC-3 is a decision-layer layout vector only: a verifier with
 that rule refuses it (`presence_required`). HC-3 and PQ-3 are **decision-layer** vectors (the decision hash, the
 signatures, the assertion): their bodies carry no `pad`, so as frames they are dropped at the frame layer (§34.6.5);
@@ -7926,7 +8020,7 @@ this table says how it applies to pqk1. `lp`,
 | Presence registration | The challenge of §34.16.1 for `v: 2` records (`"a4sx-human-presence-reg/2"`, with `lp(suite)`). |
 | Record and size limits | 5 live devices (`409 device_limit`); **64 records** (`409 chain_full`) while the chain's highest suite reached is pqk1, 32 once a device has upgraded to pq1; one record at most **12 KiB** as JCS (`400 bad_chain`, `reason: "record_too_large"`). |
 | Rank and labels | Rank 2 (§34.15.1). Hybrid post-quantum key exchange (X-Wing), not independently reviewed; **every signature is classical** (Ed25519, and the P-256 presence assertion), so pqk1 protects recorded ciphertext, not authority, against a quantum attacker (§34.11, §34.16.4). A client MUST make visible that the key exchange is hybrid post-quantum and the signatures are classical. |
-| Vectors | PQ-9 holds a pqk1 chain and one pqk1 frame; PQ-11 to PQ-14 and the negatives PQ-N36, PQ-N37, PQ-N41, PQ-N47 to PQ-N57, PQ-N60 and PQ-N61 involve pqk1 records (§34.15.9). Since v0.12.6 the chat vectors (PQ-16 to PQ-26, PQ-N70 to PQ-N84, §34.19.10) are pqk1: frames both ways, two cells' pqk1 keys entries, a padded pqk1 decision with its presence assertion (PQ-23), refused pqk1 frames (replay, expiry, signatures) and one refused pqk1 decision (PQ-N76, its pad). **pqk1, the suite every new human cell uses, still has no vector of its own for `F` or `D`, for a PoP or a device auth**: every fingerprint in the pq1 file is `a4sx-hc-pq1`. Until such vectors exist, this table is the reference. |
+| Vectors | PQ-9 holds a pqk1 chain and one pqk1 frame; PQ-11 to PQ-14 and the negatives PQ-N36, PQ-N37, PQ-N41, PQ-N47 to PQ-N57, PQ-N60 and PQ-N61 involve pqk1 records (§34.15.9). Since v0.12.6 the chat vectors (PQ-16 to PQ-26, PQ-N70 to PQ-N98, §34.19.10) are pqk1: frames both ways, two cells' pqk1 keys entries, a padded pqk1 decision with its presence assertion (PQ-23), refused pqk1 frames (replay, expiry, signatures) and one refused pqk1 decision (PQ-N76, its pad). **pqk1, the suite every new human cell uses, still has no vector of its own for `F` or `D`, for a PoP or a device auth**: every fingerprint in the pq1 file is `a4sx-hc-pq1`. Until such vectors exist, this table is the reference. |
 
 #### 34.15.2 Where the suite is named
 
@@ -8393,7 +8487,8 @@ PQ-4's record hashes (each is the next record's `prev`; the last one is the head
 | PQ-N68 | PQ-15's add whose certificate is issued by a root the snapshot doesn't list for its ACKI | `attestation_chain` |
 | PQ-N69 | PQ-15's add whose `fido-u2f` signature is by another attestation key | `attestation_signature` |
 
-The chat vectors PQ-16 … PQ-23 and PQ-N70 … PQ-N78 (v0.12.6, all pqk1) are listed in §34.19.10.
+The chat vectors PQ-16 … PQ-23 and PQ-N70 … PQ-N78 and PQ-N85 … PQ-N98 (v0.12.6 to v0.12.8, all pqk1) are listed in
+§34.19.10.
 
 **Gate before a proxy accepts pq1 decisions:** a JavaScript run of this file through the browser code path, on each browser path of §34.15.8
 (native and bundled), passes every vector and every negative, next to the Python run in this repository.
@@ -8572,7 +8667,8 @@ A `root`, `add` or `upgrade` record whose `caps` hold `decide` carries `keystore
 
 An assertion is `{"cred_id", "authenticator_data", "client_data_json", "signature"}` (base64url); in a decision the
 `presence` object also carries `pad` (spaces only, §34.6.5), which is not part of the assertion; a verifier refuses
-the decision (`shape`) when it holds anything but spaces. The authenticator
+the decision (`shape`) when it holds anything but spaces. `presence` holds these five fields and no other (another
+field is dropped at the frame layer, §34.6.5), and only a decision carries `presence` (on any other body: `bad_frame`). The authenticator
 signs `authenticator_data ‖ SHA-256(client_data_json)` with ECDSA P-256 / SHA-256 (DER signature).
 `authenticator_data` is `rpIdHash (32) ‖ flags (1) ‖ signCount (4, big-endian)` and any extensions after them.
 
@@ -9360,12 +9456,13 @@ from the person's `decide` devices (§34.19.6, §34.17.6).
 
 #### 34.19.2 The bodies: `msg` and `ack`
 
-Every chat body is a JCS object with `v: 1` (in pqk1 and pq1 frames too, §34.15.5), **padded**: `pad` is a string
-of spaces that makes JCS(body) exactly one of the sizes below. A body without `pad`, of any other length, or whose
+Every chat body is a JCS object with `v: 1` (in pqk1 and pq1 frames too, §34.15.5; another `v` is dropped at the
+frame layer, §34.6.5), **padded**: `pad` is a string of spaces that makes JCS(body) exactly one of the sizes below. A body without `pad`, of any other length, or whose
 `pad` holds anything but spaces is dropped at the frame layer (`bad_frame`, §34.6.5 "The wire wins"; PQ-N75); a
 padded chat body whose fields break the table below is dropped by the chat layer (`bad_body`, counted with
 `bad_frame`). Nothing is answered. A sender never sends an unpadded or
-partly padded chat body. Unknown fields are ignored (§34.6.5), and count toward the size.
+partly padded chat body. A `msg` or an `ack` has exactly the fields of its table below (closed, §34.6.5): an unknown
+field, or a `presence`, is dropped at the frame layer (`bad_frame`), and so is a body that isn't its own JCS.
 
 **`msg`**, both directions:
 
@@ -9378,8 +9475,8 @@ partly padded chat body. Unknown fields are ignored (§34.6.5), and count toward
 | `text` | A non-empty string, rendered **as text only** (§34.6.5: no markdown, no HTML, no link detection). Its length is bounded only by the padded size below. |
 | `conv` | The conversation's ULID (26 characters, Crockford base32, §1.5), always present; who picks it: §34.19.3. |
 | `ts` | The sender's clock when it first sent this message, epoch seconds, a non-negative integer. **Display only** (§34.19.3). |
-| `reply` | `true` when the message is a reply inside a conversation the **other** side started (§26.8); absent otherwise. Any other value: `bad_body`. |
-| `in_reply_to` | Optional: the `msg_id` (22 characters) of the message this one answers, for display. It never makes a frame a reply. |
+| `reply` | `true` when the message is a reply inside a conversation the **other** side started (§26.8); absent otherwise. It comes only with `in_reply_to`; any other value, or `reply` without `in_reply_to`, is dropped at the frame layer (`bad_frame`, §34.6.5). |
+| `in_reply_to` | The `msg_id` (22 characters) of the message this one answers; it comes exactly when `reply: true` does (together or not at all; else `bad_frame`, §34.6.5). |
 | `pad` | Spaces only (U+0020); anything else: the body is dropped (§34.6.5). |
 
 - **Sizes.** JCS(body) is exactly the smallest of **2 048, 4 096 and 16 384 bytes** that holds the body with an empty
@@ -9388,7 +9485,7 @@ partly padded chat body. Unknown fields are ignored (§34.6.5), and count toward
   the body cap of the frame's suite computed at the frame size a **device** may send, the relay's `frame_max` less
   1 280 (what `ready` announces, §34.7), so a device's frame at the cap passes the relay: for pqk1 **46 027** bytes at
   `frame_max` 65 536 and **9 163** at 16 384 (PQ-22; the formulas of §34.15.1a and §34.15.6 with `frame_max − 1280`
-  in place of `frame_max`). The same cap holds in both directions, so a cell never sends what a device couldn't
+  in place of `frame_max`). Where the chat cap is below 2 048 bytes, chat isn't offered (§34.6.5 "Below the chat cap"). The same cap holds in both directions, so a cell never sends what a device couldn't
   answer at the same length. A body that doesn't fit the chat cap is refused by its sender (`body_too_large`, PQ-N72),
   never split; the person or the agent is told (§34.19.4, §34.19.7).
 - **Why padded.** A frame's length must not tell the relay the length of what a person writes, nor its kind. The
@@ -9659,6 +9756,8 @@ A device-authenticated list for the tab's chat, so the console never hands the k
   `{"instance_id", "name", "own": bool, "person"?, "keys_ref"?, "start": bool}`:
   - `person`: the cell's person handle (`person:<handle>` without the prefix), only when `own` is false;
   - `keys_ref`: the cell's keys reference (§34.15.5), absent when it published none (the tab shows "can't chat");
+    the tab shows the same state, with the reason "Chat can't work with this cell: its relay only carries messages
+    too small for chat.", where the device's chat cap is below 2 048 bytes (§34.6.5 "Below the chat cap");
   - `start`: whether the cell's signed rules let the human cell **start** a conversation with it (§34.19.6: `in`, or
     `in_named` where the cell is unattended). When it is false the person can only answer conversations the cell
     started. It is a hint for the tab: the receiving proxy decides.
@@ -9709,7 +9808,7 @@ randomized, so each frame records its `enc` / `ct`; Ed25519 signatures are deter
 | PQ-20 | `ack` human → cell: f2 acknowledges PQ-19 | opens at A; 2 048 bytes; no `status`; counts only for PQ-19 from P's human cell |
 | PQ-21 | `ack` cell → human: A → f2 (the sender of PQ-17), `status: "inbox"` | opens at f2; 2 048 bytes |
 | PQ-22 | Sizes: the padded steps at `frame_max` 65 536 and 16 384, the chat cap, the largest `msg` frame from a device | 2 048 / 4 096 / 16 384 / 46 027; the frame fits `frame_max − 1280` |
-| PQ-23 | The shared steps on the approval path: A holds a message for P; `approval_request` A → f1, `decision` f1 → A with `pad`, f1's presence and `presence.pad`, `decision_result` and `withdrawn` A → f1 | every frame opens; the decision passes §34.9 step 5 and §34.16.3; JCS(the decision without `presence`) 512 bytes; the whole decision, the request, the result and the withdrawal each exactly 2 048 |
+| PQ-23 | The shared steps on the approval path: A holds a message for P; `approval_request` A → f1, `decision` f1 → A with `pad`, f1's presence and `presence.pad`, `decision_result` and `withdrawn` A → f1 (v0.12.8: regenerated with its `item.id` and `sender.person` in the proxy's formats) | every frame opens; the decision passes §34.9 step 5 and §34.16.3; JCS(the decision without `presence`) 512 bytes; the whole decision, the request, the result and the withdrawal each exactly 2 048 |
 
 | Id | What | Step |
 |---|---|---|
@@ -9722,6 +9821,20 @@ randomized, so each frame records its `enc` / `ct`; Ed25519 signatures are deter
 | PQ-N76 | PQ-23's decision with one space of `presence.pad` replaced by `x` (same length; the assertion still verifies) | `shape` |
 | PQ-N77 | PQ-23's decision without `presence.pad`, re-sealed: off the steps, dropped at the frame layer although the decision itself would verify | `bad_frame` |
 | PQ-N78 | PQ-17's `msg` padded to 4 096 bytes instead of the 2 048 that holds it (one step too big), sealed again: dropped at the frame layer (v0.12.7) | `bad_frame` |
+| PQ-N85 | PQ-17's `msg` as a 2 048-byte body with two `pad` keys (the first holds chosen text, the second spaces), sealed again: not its own JCS, dropped at the frame layer (v0.12.8) | `bad_frame` |
+| PQ-N86 | PQ-17's `msg` with an unknown field, canonical and 2 048 bytes, sealed again: closed field set (v0.12.8) | `bad_frame` |
+| PQ-N87 | PQ-20's `ack` with a `presence` object holding a 1 500-byte `presence.pad`, 2 048 bytes, sealed again: `presence` only on a decision (v0.12.8) | `bad_frame` |
+| PQ-N88 | PQ-17's `msg` with its keys in a non-canonical order (same fields, same length), sealed again (v0.12.8) | `bad_frame` |
+| PQ-N89 | PQ-23's decision with `v: 1` instead of 2 (same length), sealed again: the kind's version (v0.12.8) | `bad_frame` |
+| PQ-N90 | PQ-17's `msg` with `v: 2` instead of 1 (same length), sealed again: the kind's version (v0.12.8) | `bad_frame` |
+| PQ-N91 | PQ-17's `msg` without its required `conv`, padded back to 2 048 bytes, sealed again: the field set is exact (v0.12.8) | `bad_frame` |
+| PQ-N92 | PQ-23's `approval_request` (A → f1) with an unknown field inside `item`, its `pad` shrunk to keep 2 048 bytes, sealed again: closed at every level (v0.12.8) | `bad_frame` |
+| PQ-N93 | PQ-17's `msg` with `in_reply_to` but no `reply`, padded back to 2 048 bytes, sealed again: together or not at all (v0.12.8) | `bad_frame` |
+| PQ-N94 | PQ-17's `msg` with `reply: false` and `in_reply_to`, padded back to 2 048 bytes, sealed again: `reply` is always `true` (v0.12.8) | `bad_frame` |
+| PQ-N95 | PQ-23's `decision_result` (A → f1) with `outcome: "refused"` and a free-string `reason`, 2 048 bytes, sealed again: `reason` is one of the listed codes (v0.12.8) | `bad_frame` |
+| PQ-N96 | PQ-23's `approval_request` (A → f1) with a `hold_id` one character short, 2 048 bytes, sealed again: it passes the frame layer, the device refuses the value (v0.12.8) | `bad_body` |
+| PQ-N97 | PQ-23's `approval_request` (A → f1) with `item.sender.name` "Release Bot!", off the instance-name pattern, 2 048 bytes, sealed again: the device refuses it (v0.12.8) | `bad_body` |
+| PQ-N98 | PQ-17's `msg` whose `text` holds a lone surrogate (the JSON escape `\ud800`), 2 048 bytes, sealed again: no UTF-8, so no JCS form; dropped, never an error (v0.12.8) | `bad_frame` |
 
 Both implementations (the proxy's and the key origin's) MUST pass them before chat is offered (§34.11's gate for
 signed decisions doesn't apply to chat, which signs no decision; chat stays behind the experimental opt-in, §34.19.1).

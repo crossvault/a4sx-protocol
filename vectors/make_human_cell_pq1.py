@@ -48,7 +48,7 @@ SOURCES = {
 }
 S = pq.PQ1
 #: the spec version these vectors were last checked against (§16); objects made for earlier versions keep their bytes
-SPEC = "mesh-registry v0.12.7 §34.15, §34.16, §34.17, §34.19"
+SPEC = "mesh-registry v0.12.8 §34.15, §34.16, §34.17, §34.19"
 
 
 def _load(path: str, which: str) -> bytes:
@@ -755,6 +755,7 @@ def main(xwing_path: str, hpke_pq_path: str, composite_path: str, bip39_path: st
     v0127_errata(out)
     v0127_smallest_step(out)
     v0127_presentation(out)
+    v0128_frame_layer(out)
     OUT.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
 
 
@@ -982,8 +983,11 @@ def v0126_vectors(out: dict) -> None:
 
     # PQ-23 (v0.12.6, the 1 KiB minimum): A holds a message from B for P; approval request A -> f1, decision f1 -> A
     # with `pad` (JCS without presence exactly 1 024) and f1's presence, decision_result A -> f1, withdrawn A -> f1
-    item = {"id": "m_" + "8" * 20, "sender": {"instance_id": B["instance_id"], "name": "release-bot",
-                                              "person": "q"}, "where": "lab", "mode": "prompting",
+    # v0.12.8: the item as the proxy writes it: `id` the held message's id (a ULID, `.`, the sending proxy's 16-hex
+    # launch), `person` the sender's per-mesh handle (`uid_h`: `h_` + 16 base64url)
+    item = {"id": pq.ulid(NOW * 1000 - 5000, hc.sha(b"chat:item")[:10]) + "." + hc.sha(b"chat:launchB").hex()[:16],
+            "sender": {"instance_id": B["instance_id"], "name": "release-bot",
+                       "person": "h_" + hc.b64u(hc.sha(b"chat:uid_h:q")[:12])}, "where": "lab", "mode": "prompting",
             "text": "Ship 0.9 now?"}
     item_h = hc.b64u(hc.sha(hc.jcs(item)))
     hold = {"hold_id": "h_" + "R" * 22, "item": item, "hold_exp": NOW + 900}
@@ -1144,7 +1148,179 @@ def v0127_presentation(out: dict) -> None:
       ("PQ-N84", "bidi control", "x\u202ey", "> xy"),
     ]
     out["PQ-24"]={"what":"SF12 presentation fixtures (three RGI flags)","cases":[{"id":i,"raw":r,"expected":e,"what":w} for i,w,r,e in cases[:3]]}
-    for i,w,r,e in cases[1:]: out["negatives"].append({"id":i,"what":"SF12 presentation fixture: "+w,"step":"presentation","raw":r,"expected":e})
+    if any(n["id"] == "PQ-N79" for n in out["negatives"]):
+        return                                              # --extend: the fixtures are already in the file
+    for i,w,r,e in cases[3:]: out["negatives"].append({"id":i,"what":"SF12 presentation fixture: "+w,"step":"presentation","raw":r,"expected":e})
+
+
+def v0128_frame_layer(out: dict) -> None:
+    """PQ-N85 … PQ-N98 (v0.12.8, §34.6.5): one negative per new frame-layer rule, each a body of the right step that the
+    v0.12.7 frame layer let through, sealed again to cell A by its real sender, so it opens and the frame layer drops
+    it (`bad_frame`): canonical bytes (a duplicate `pad` key; keys out of JCS order), closed field sets (an unknown field
+    on a `msg`, a missing required field, an unknown field inside an approval request's `item`), `presence` only on a
+    decision (`presence.pad` on an `ack`), and the kind's `v` (a decision with `v: 1`, a `msg` with `v: 2`). Built from the checked-in PQ-17, PQ-20 and PQ-23; with --extend an existing id keeps its
+    bytes."""
+    have = {n["id"] for n in out["negatives"]}
+    k = out["PQ-16"]["keys"]
+    cell_a = hc.unb64u(k["cellA"]["seal_pk"])
+
+    def reseal(nid, raw, base, sender):
+        fr = out[base]["frame"] if "frame" in out[base] else out[base]["frames"]["decision"]
+        return pq.seal2(pq.PQK1, fr["aead"], raw, hc.ed_sk(bytes.fromhex(k[sender]["ed_seed"])), cell_a,
+                        mesh_id=fr["mesh_id"], from_iid=fr["from_iid"], from_dev=fr["from_dev"], to_iid=fr["to_iid"],
+                        msg_id=hc.b64u(hc.sha(nid.encode())[:16]), exp=fr["exp"], rcpt_dev="cell")
+
+    def add(nid, what, raw, base, sender):
+        if nid in have:
+            return
+        assert len(raw) == 2048, (nid, len(raw))
+        try:                                                   # the v0.12.8 frame layer drops it
+            pq.check_frame_body(raw, pq.PQK1)
+        except hc.Refused as e:
+            assert e.step == "bad_frame"
+        else:
+            raise AssertionError(f"{nid} passes the frame layer")
+        out["negatives"].append({"id": nid, "what": what, "step": "bad_frame", "body_len": len(raw),
+                                 "frame_body": reseal(nid, raw, base, sender), "rcpt": "cellA", "sender": sender})
+
+    b17 = json.loads(out["PQ-17"]["body_jcs"])
+    core17 = {x: y for x, y in b17.items() if x != "pad"}
+    # PQ-N85: two `pad` keys; the first carries chosen content, the second (which a last-key-wins parser keeps) spaces
+    chosen = "SIDE-CHANNEL " * 40
+    j = hc.jcs({**core17, "pad": "@"}).decode()
+    two = j.replace('"pad":"@"', '"pad":"' + chosen + '","pad":"@"')
+    raw85 = two.replace('"pad":"@"', '"pad":"' + " " * (2048 - len(two.encode()) + 1) + '"').encode()
+    room = 2048 - len(two.encode()) + 1
+    assert len(raw85) == 2048 and json.loads(raw85)["pad"] == " " * room
+    add("PQ-N85", "PQ-17's msg as a 2 048-byte body with two pad keys (the first holds chosen text, the second "
+                  "spaces): not JCS, dropped at the frame layer (v0.12.8)", raw85, "PQ-17", "f2")
+    # PQ-N86: an unknown field on a msg, canonical and padded to 2 048
+    raw86 = pq.padded({**core17, "note": "an unknown field carrying chosen content"}, 2048)
+    add("PQ-N86", "PQ-17's msg with an unknown field (canonical, 2 048 bytes): the msg's field set is closed, "
+                  "dropped at the frame layer (v0.12.8)", raw86, "PQ-17", "f2")
+    # PQ-N87: presence.pad on an ack (person -> cell)
+    b20 = json.loads(out["PQ-20"]["body_jcs"])
+    core20 = {x: y for x, y in b20.items() if x != "pad"}
+    base87 = len(hc.jcs({**core20, "presence": {"pad": ""}, "pad": ""}))
+    raw87 = hc.jcs({**core20, "presence": {"pad": " " * 1500}, "pad": " " * (2048 - base87 - 1500)})
+    add("PQ-N87", "PQ-20's ack with a presence object holding a 1 500-byte presence.pad (2 048 bytes, canonical): "
+                  "presence exists only on a decision, dropped at the frame layer (v0.12.8)", raw87, "PQ-20", "f2")
+    # PQ-N88: PQ-17's own body with its keys out of JCS order (same bytes otherwise, same length)
+    order = ["v", "t", "text", "conv", "ts", "pad"]
+    raw88 = json.dumps({x: b17[x] for x in order}, separators=(",", ":"), ensure_ascii=False).encode()
+    assert len(raw88) == 2048 and json.loads(raw88) == b17 and raw88 != hc.jcs(b17)
+    add("PQ-N88", "PQ-17's msg with its keys in a non-canonical order (same fields and length): not JCS, dropped at "
+                  "the frame layer (v0.12.8)", raw88, "PQ-17", "f2")
+    # PQ-N89: PQ-23's decision with v: 1 (same length; the decision layer would answer `shape`)
+    dec = json.loads(out["PQ-23"]["bodies"]["decision"])
+    raw89 = hc.jcs({**dec, "v": 1})
+    add("PQ-N89", "PQ-23's decision with v: 1 instead of the decision's 2 (same length): dropped at the frame layer "
+                  "(v0.12.8)", raw89, "PQ-23", "f1")
+    # PQ-N90: PQ-17's msg with v: 2 (same length; the chat layer would answer `bad_body`)
+    raw90 = hc.jcs({**b17, "v": 2})
+    add("PQ-N90", "PQ-17's msg with v: 2 instead of a msg's 1 (same length): dropped at the frame layer (v0.12.8)",
+        raw90, "PQ-17", "f2")
+    # PQ-N91: a missing required field: PQ-17's msg without `conv`, padded back to 2 048 (balanced)
+    raw91 = pq.padded({x: y for x, y in core17.items() if x != "conv"}, 2048)
+    add("PQ-N91", "PQ-17's msg without its required conv, padded back to 2 048 bytes: the field set is exact, "
+                  "dropped at the frame layer (v0.12.8)", raw91, "PQ-17", "f2")
+    # PQ-N92: the sets are closed at every level: PQ-23's approval_request (cell A -> f1) with an unknown field inside
+    # `item`, its pad shrunk so the body stays exactly 2 048 bytes
+    if "PQ-N92" not in have:
+        req = json.loads(out["PQ-23"]["bodies"]["approval_request"])
+        core = {x: y for x, y in req.items() if x != "pad"}
+        raw92 = pq.padded({**core, "item": {**core["item"], "note": "an unknown field inside item"}}, 2048)
+        assert len(raw92) == 2048
+        try:
+            pq.check_frame_body(raw92, pq.PQK1)
+        except hc.Refused as e:
+            assert e.step == "bad_frame"
+        else:
+            raise AssertionError("PQ-N92 passes the frame layer")
+        fr = out["PQ-23"]["frames"]["approval_request"]
+        bad = pq.seal2(pq.PQK1, fr["aead"], raw92, hc.ed_sk(bytes.fromhex(k["cellA"]["ed_seed"])),
+                       hc.unb64u(k["f1"]["seal_pk"]), mesh_id=fr["mesh_id"], from_iid=fr["from_iid"],
+                       from_dev=fr["from_dev"], to_iid=fr["to_iid"], msg_id=hc.b64u(hc.sha(b"PQ-N92")[:16]),
+                       exp=fr["exp"], rcpt_dev=fr["rcpt_dev"])
+        out["negatives"].append({"id": "PQ-N92", "what": "PQ-23's approval_request with an unknown field inside item, "
+                                                         "pad shrunk to keep 2 048 bytes: the field sets are closed at "
+                                                         "every level, dropped at the frame layer (v0.12.8)",
+                                 "step": "bad_frame", "body_len": 2048, "frame_body": bad, "rcpt": "f1",
+                                 "sender": "cellA"})
+    # PQ-N93 / PQ-N94: `reply` and `in_reply_to` together or not at all, `reply` always `true` (balanced, f2 -> A)
+    m19 = out["PQ-19"]["frames"][0]["msg_id"]                 # the cell's msg that f2 answers
+    add("PQ-N93", "PQ-17's msg with in_reply_to but no reply, padded back to 2 048 bytes: together or not at all, "
+                  "dropped at the frame layer (v0.12.8)", pq.padded({**core17, "in_reply_to": m19}, 2048), "PQ-17", "f2")
+    add("PQ-N94", "PQ-17's msg with reply: false and in_reply_to, padded back to 2 048 bytes: reply is always true, "
+                  "dropped at the frame layer (v0.12.8)",
+        pq.padded({**core17, "reply": False, "in_reply_to": m19}, 2048), "PQ-17", "f2")
+    # PQ-N95: a free-string reason on a decision_result (A -> f1), 2 048 bytes
+    if "PQ-N95" not in have:
+        res = json.loads(out["PQ-23"]["bodies"]["decision_result"])
+        raw95 = pq.padded({**{x: y for x, y in res.items() if x != "pad"}, "outcome": "refused",
+                           "reason": "a free string chosen by the cell"}, 2048)
+        try:
+            pq.check_frame_body(raw95, pq.PQK1)
+        except hc.Refused as e:
+            assert e.step == "bad_frame"
+        else:
+            raise AssertionError("PQ-N95 passes the frame layer")
+        fr = out["PQ-23"]["frames"]["decision_result"]
+        bad95 = pq.seal2(pq.PQK1, fr["aead"], raw95, hc.ed_sk(bytes.fromhex(k["cellA"]["ed_seed"])),
+                         hc.unb64u(k["f1"]["seal_pk"]), mesh_id=fr["mesh_id"], from_iid=fr["from_iid"],
+                         from_dev=fr["from_dev"], to_iid=fr["to_iid"], msg_id=hc.b64u(hc.sha(b"PQ-N95")[:16]),
+                         exp=fr["exp"], rcpt_dev=fr["rcpt_dev"])
+        out["negatives"].append({"id": "PQ-N95", "what": "PQ-23's decision_result with outcome refused and a "
+                                                         "free-string reason (2 048 bytes): reason is one of the "
+                                                         "listed codes, dropped at the frame layer (v0.12.8)",
+                                 "step": "bad_frame", "body_len": 2048, "frame_body": bad95, "rcpt": "f1",
+                                 "sender": "cellA"})
+    # PQ-N96 / PQ-N97: values off their format, refused by the layer that reads the body (a device: `bad_body`), never
+    # ignored: PQ-23's approval_request with a hold_id one character short, and with an item.sender.name off the
+    # instance-name pattern; each passes the frame layer
+    req = json.loads(out["PQ-23"]["bodies"]["approval_request"])
+    core = {x: y for x, y in req.items() if x != "pad"}
+    for nid, what, body in (
+            ("PQ-N96", "PQ-23's approval_request with a hold_id of h_ + 21 characters (2 048 bytes): off its format, "
+                       "refused by the device (v0.12.8)", {**core, "hold_id": core["hold_id"][:-1]}),
+            ("PQ-N97", "PQ-23's approval_request with item.sender.name 'Release Bot!' (off the instance-name pattern, "
+                       "2 048 bytes): refused by the device (v0.12.8)",
+             {**core, "item": {**core["item"], "sender": {**core["item"]["sender"], "name": "Release Bot!"}}})):
+        if nid in have:
+            continue
+        raw = pq.padded(body, 2048)
+        pq.check_frame_body(raw, pq.PQK1)                    # the frame layer passes it
+        try:
+            pq.check_padded(raw)
+        except hc.Refused as e:
+            assert e.step == "bad_body"
+        else:
+            raise AssertionError(f"{nid} passes the device's check")
+        fr = out["PQ-23"]["frames"]["approval_request"]
+        sealed = pq.seal2(pq.PQK1, fr["aead"], raw, hc.ed_sk(bytes.fromhex(k["cellA"]["ed_seed"])),
+                          hc.unb64u(k["f1"]["seal_pk"]), mesh_id=fr["mesh_id"], from_iid=fr["from_iid"],
+                          from_dev=fr["from_dev"], to_iid=fr["to_iid"], msg_id=hc.b64u(hc.sha(nid.encode())[:16]),
+                          exp=fr["exp"], rcpt_dev=fr["rcpt_dev"])
+        out["negatives"].append({"id": nid, "what": what, "step": "bad_body", "body_len": 2048, "cell_body": sealed,
+                                 "rcpt": "f1", "sender": "cellA"})
+    # PQ-N98: a lone surrogate (the JSON escape \ud800) in a msg's text: valid JSON, but no UTF-8 and so no JCS
+    # form; the frame layer drops it (bad_frame), never an error. The body is 2 048 bytes of ASCII.
+    if "PQ-N98" not in have:
+        ph = "SURROGATEXX"                                     # 11 bytes, as long as \ud800 plus five letters
+        raw98 = pq.padded({**core17, "text": ph}, 2048).replace(ph.encode(), b"\\ud800abcde")
+        assert len(raw98) == 2048 and "\ud800" in json.loads(raw98)["text"]
+        try:
+            pq.check_frame_body(raw98, pq.PQK1)
+        except hc.Refused as e:
+            assert e.step == "bad_frame"
+        else:
+            raise AssertionError("PQ-N98 passes the frame layer")
+        add_raw = reseal("PQ-N98", raw98, "PQ-17", "f2")
+        out["negatives"].append({"id": "PQ-N98", "what": "PQ-17's msg whose text holds a lone surrogate (the JSON escape "
+                                                         "\\ud800), 2 048 bytes: no UTF-8, so no JCS form; dropped at "
+                                                         "the frame layer, never an error (v0.12.8)",
+                                 "step": "bad_frame", "body_len": 2048, "frame_body": add_raw, "rcpt": "cellA",
+                                 "sender": "f2"})
 
 
 def extend() -> None:
@@ -1159,6 +1335,12 @@ def extend() -> None:
     # v0.12.6 was extended in passes (the vectors, the review's padding, the shared steps, the strict pad rule).
     # This pass only ADDS: every object already in the file keeps its bytes, and PQ-N76 is built from the
     # checked-in PQ-23
+    # v0.12.8 regenerates PQ-23 (its item in the proxy's formats: item.id and sender.person) and the negatives built
+    # from it; every other object keeps its bytes
+    REBUILT = {"PQ-N76", "PQ-N77", "PQ-N89", "PQ-N92", "PQ-N95"}
+    if before["PQ-23"]["hold"]["item"]["sender"]["person"] == "q":
+        before.pop("PQ-23")
+        before["negatives"] = [n for n in before["negatives"] if n["id"] not in REBUILT]
     for k, v in before.items():
         if k not in ("spec", "negatives"):
             out[k] = v
@@ -1173,6 +1355,8 @@ def extend() -> None:
     v0127_errata(out)
     v0127_smallest_step(out)
     v0127_presentation(out)
+    v0128_frame_layer(out)
+    out["negatives"].sort(key=lambda n: int(n["id"].removeprefix("PQ-N")))
     OUT.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
 
 

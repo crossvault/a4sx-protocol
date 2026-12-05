@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.7
+# Known issues — a4sx mesh registry DRAFT v0.12.8
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
 are known and open; each names the section it affects.
@@ -97,17 +97,21 @@ these rules of the specification:
   `human_chat` capability), the device route `GET /meshes/{mesh_id}/human/{instance_id}/peers` is not served, and
   `forget-pin --person` doesn't exist. Both still pad `withdrawn` and `decision_result` to 512 bytes, not to the
   shared steps of §34.6.5, and send no `presence.pad`; the per-sender replay quotas and the fixed intake order of
-  §34.19.5 are not implemented.
+  §34.19.5 are not implemented. The frame layer's body rules of v0.12.8 (§34.6.5: canonical bytes, the kind's `v`,
+  closed field sets, `presence` only on a decision, closed `reason` codes, the field formats and the chat-cap bound)
+  are not all implemented in the reference proxy and tab yet; the reference layouts in `vectors/` follow them.
 
 Also, in the reference registry an add notice still pending when its You cell is removed is dropped; only the removal
 email goes out. The specification has no rule for that case.
 
 ### KI-3 — What the vectors don't cover
 
-The vector files and their reference layouts follow v0.12.7: the 60 s delivery skew (HC-N36, HC-N37, PQ-N62), the
+The vector files and their reference layouts follow v0.12.8: the 60 s delivery skew (HC-N36, HC-N37, PQ-N62), the
 suite labels of §34.15.1, `fido-u2f` attestation with ACKIs (PQ-15, PQ-N63…PQ-N69), attestation validity at the
 record's signed `at` (checked by a reference-layout test only), an `upgrade` that keeps its credential without a
-second creation check, and the person's chat with the shared padding steps (PQ-16…PQ-23, PQ-N70…PQ-N77, all pqk1).
+second creation check, the person's chat with the shared padding steps (PQ-16…PQ-23, PQ-N70…PQ-N78, all pqk1), and
+the frame layer's body rules of v0.12.8: canonical bytes, the kind's `v`, closed field sets, `presence` only on a
+decision, closed `reason` codes and the field formats (PQ-N85…PQ-N98).
 Where a file and the specification still differ, the specification wins. HC-3 and PQ-3 are decision-layer vectors
 (the decision hash, the signatures, the assertion): their bodies carry no `pad`, so as frames they are dropped at the
 frame layer (§34.6.5); PQ-23 is the frame-layer example of a decision as it travels, and PQ-N77 a padless decision
@@ -238,6 +242,14 @@ person's cell that chatted with it, or ask that cell's person to: the old pin re
   46 027 bytes for pqk1. Decisions and approval requests are far below either cap.
 - **Local to each device.** A line written on one device isn't shown on the person's other devices.
 - **No wake from the tab.** A person can't wake a sleeping cell; the line waits in the tab until its time limit.
+
+### KI-19 — The outer frame's encoding is not canonical (§34.6.4)
+
+The outer frame has no canonical encoding, so its spelling can vary its size and carry data to the relay; to be fixed in the next errata (the outer frame in JCS, rejected otherwise at check 1).
+
+### KI-20 — A just-added device's frames are dropped for up to 60 s (§34.19.5)
+
+A device added within the 60 s chain-cache window has its frames dropped until the cache expires (§34.19.5 step 2), decisions included; to be fixed in the next errata (fetch on a from_dev miss).
 
 ## Residual risks that are by design
 

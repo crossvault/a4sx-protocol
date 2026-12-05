@@ -6,6 +6,61 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.8 — errata: the frame layer's bodies
+
+Corrections to the frame layer of §34.6.5; no new refusal code.
+
+Changed
+- §34.6.5, §34.16.3, §34.19.2: **canonical bytes** are normative at the frame layer: a body between a device and a
+  cell must be byte-equal to JCS(parse(body)) (no duplicate keys, no extra whitespace, keys in JCS order, numbers as
+  JCS writes them), else `bad_frame`. A body that can't be encoded as UTF-8 (a lone surrogate) has no JCS form and
+  is dropped the same way; it is never an error.
+- §34.6.5, §34.9, §34.19.2: **`v` is the kind's version**: decision 2, every other kind 1; another `v` is `bad_frame`.
+  A `v: 1` (c1) decision stays the decision-layer layout of HC-3 and never passes the frame layer.
+- §34.6.5, §34.9, §34.16.3, §34.19.2: **closed field sets** for the six padded device↔cell bodies (`msg`, `ack`,
+  `withdrawn`, `decision_result`, `approval_request`, `decision`), at every nesting level (`item` and its `sender`,
+  `presence`): exactly the fields of the kind's table, required and optional; an unknown field (whatever `v` says) or
+  a missing required field is `bad_frame`. Forward compatibility comes through `v`. This replaces "unknown fields are
+  ignored" for these bodies only; other surfaces keep that rule. §34.6.5 now has the table of required and optional
+  fields; `approval_request`'s row names its `pad`.
+- §34.6.5, §34.16.3: **`presence` (and `presence.pad`) only on a decision**; on any other kind, `bad_frame`.
+- Reason for these four: a duplicate `pad` key, an unknown field or a presence.pad on a non-decision body could carry
+  chosen content inside signed bytes, up to the body size (1,903 bytes measured on a 2,048-byte msg; a 45,827-byte
+  unknown field was accepted at the chat cap).
+- §34.6.5 "Who checks what": the frame layer checks the pads' content (spaces only) of every body but a decision
+  (`bad_frame`); a decision's pads stay with the decision layer (`shape`). The general sentence said the content was
+  always the reading layer's, which contradicted the next one.
+- §34.6.5, §34.19.2, §34.19.8: **below the chat cap.** "Exactly 2 048" for `withdrawn`, `decision_result` and the
+  `ack`s stands; chat and decisions are offered only where the device's chat cap is at least 2 048 bytes, i.e. from
+  a relay `frame_max` of 11 309 (pq1), 6 897 (pqk1) or 5 403 (c1) (informative). Below it the tab shows the "can't
+  chat" state with its reason. The bound is checked whenever a `ready` announces a `frame_max` or the suite changes,
+  and before each chat frame is sealed; frames already sent stand.
+- §34.6.5, §34.19.2: `reply` and `in_reply_to` come together or not at all, and `reply` is always `true`; else
+  `bad_frame` (a `reply` of another value was `bad_body`).
+- §34.6.5: `reason` on `withdrawn` and `decision_result` is closed to its listed codes and comes only with
+  `outcome: "refused"`; else `bad_frame`.
+- §34.6.5: a "Field formats" table gives every value its format (enums, integers, the id shapes of §1.5); a broken
+  value is refused by the layer that reads the body (`bad_body`, or `shape` for a decision), never ignored.
+- §1.5, §34.9 step 1: the formats follow what the proxy writes: `hold_id` is `h_` + 22 base64url; `item.id` is the
+  held message's id (a ULID, `.`, the sending proxy's 16-hex launch); `item.sender.name` an instance name;
+  `item.sender.person` the per-mesh handle (`uid_h`) or the `member_id`; `item.where` the mesh name or, without
+  one, the `mesh_id`. A proxy sends no approval request for an item that breaks one; that hold is decided in the
+  terminal.
+- §34.6.5, §34.11: with the above, the only free content **inside the sealed body** is text, item.text and the spaces-only pads; the outer frame's encoding is not yet canonical (KNOWN-ISSUES). The channel is closed inside the sealed body only;
+  the outer frame is still open.
+
+Vectors
+- PQ-N85 … PQ-N98 (all pqk1, each 2 048 bytes, sealed again by its real sender, each passing the v0.12.7 frame layer
+  and dropped by this one, `bad_frame`): two `pad` keys; an unknown field on a `msg`; `presence.pad` on an `ack`; keys
+  out of JCS order; a decision with `v: 1`; a `msg` with `v: 2`; a `msg` without `conv`; an unknown field inside an
+  `approval_request`'s `item`; `in_reply_to` without `reply`; `reply: false`; a `decision_result` with a free-string
+  `reason` (all `bad_frame`); a `hold_id` one character short and an `item.sender.name` off its pattern (PQ-N96,
+  PQ-N97: they pass the frame layer, the device refuses them, `bad_body`); a `msg` whose `text` holds a lone
+  surrogate (PQ-N98: no UTF-8, so no JCS form, `bad_frame`, never an error).
+- PQ-23 is regenerated: its `item.id` and `item.sender.person` now have the proxy's formats (they were `m_…` and
+  `q`), so its hash, decision, presence assertion and frames are new; PQ-N76, PQ-N77, PQ-N89, PQ-N92 and PQ-N95,
+  built from it, are rebuilt the same way. No other object changed.
+
 ## v0.12.7 — errata to the chat section
 
 Final text fold-in

@@ -327,6 +327,10 @@ def test_every_negative_is_refused_at_its_step(neg):
             raw = _chat_open(neg["chat_decision"], neg["rcpt"], neg["sender"], now, set())
             chain = pq.verify_chain2(V["PQ-12"]["records"], mesh_id=MESH, member_id=CH["person_p"], mds=MDS, now=NOW)
             pq.check_decision2(json.loads(raw), neg["chat_decision"], hold=V["PQ-23"]["hold"], chain=chain, now=now)
+        elif "cell_body" in neg:                      # v0.12.8: a value off its format, refused by the device
+            raw = _chat_open(neg["cell_body"], neg["rcpt"], neg["sender"], now, set())
+            pq.check_frame_body(raw, pq.PQK1)
+            pq.check_padded(raw)
         elif "frame_body" in neg:
             pq.check_frame_body(_chat_open(neg["frame_body"], neg["rcpt"], neg["sender"], now, set()), pq.PQK1)
         elif neg.get("step") == "presentation":
@@ -350,9 +354,9 @@ def test_the_negatives_cover_what_the_spec_asks():
             "attestation_chain", "upgrade_caps", "presence_level", "presence_unexpected", "by_cannot_sign",
             "presence_registration", "expired", "attestation_mismatch", "attestation_signature", "replay",
             "bad_frame", "presentation"} <= steps
-    # §34.17.7, §34.19.10: the ranges are PQ-1 … PQ-26 and PQ-N1 … PQ-N84 (v0.12.5: PQ-15, PQ-N62 … PQ-N69; v0.12.6:
-    # the chat vectors PQ-16 … PQ-26, PQ-N70 … PQ-N84), ids never reused
-    assert [n["id"] for n in V["negatives"]] == [f"PQ-N{i}" for i in range(1, 85)]
+    # §34.17.7, §34.19.10: the ranges are PQ-1 … PQ-26 and PQ-N1 … PQ-N98 (v0.12.5: PQ-15, PQ-N62 … PQ-N69; v0.12.6:
+    # the chat vectors PQ-16 … PQ-26, PQ-N70 … PQ-N84; v0.12.8: PQ-N85 … PQ-N98), ids never reused
+    assert [n["id"] for n in V["negatives"]] == [f"PQ-N{i}" for i in range(1, 99)]
     assert all(f"PQ-{i}" in V for i in range(1, 25))
     whats = " ".join(n["what"] for n in V["negatives"])
     assert "ML-DSA-65 half invalid, Ed25519 half valid" in whats and "Ed25519 half invalid, ML-DSA-65 half valid" in whats
@@ -741,3 +745,206 @@ def test_sf12_reference_presentation_cases():
 
 def test_sf12_mixed_line_case():
     assert pq.present_text("hi there\nline two") == "> hi there\n> line two"
+
+
+# --- v0.12.8: the frame layer's bodies (§34.6.5) -------------------------------------------------------------------
+V128 = [n for n in V["negatives"] if 85 <= int(n["id"].removeprefix("PQ-N")) <= 95]
+V128B = [n for n in V["negatives"] if int(n["id"].removeprefix("PQ-N")) in (96, 97)]
+
+
+@pytest.mark.parametrize("neg", V128B, ids=lambda n: n["id"])
+def test_v0128_a_value_off_its_format_passes_the_frame_layer_and_the_device_refuses_it(neg):
+    raw = _chat_open(neg["cell_body"], "f1", "cellA", NOW, set())
+    assert len(raw) == 2048 and pq.check_frame_body(raw, K1)
+    with pytest.raises(hc.Refused) as ei:
+        pq.check_padded(raw)
+    assert ei.value.step == "bad_body" == neg["step"]
+
+
+def test_v0128_pq23_item_is_in_the_proxys_formats():
+    it = V["PQ-23"]["hold"]["item"]
+    assert pq.is_item_id(it["id"]) and pq.is_person(it["sender"]["person"]) and pq.is_hold_id(V["PQ-23"]["hold"]["hold_id"])
+
+
+@pytest.mark.parametrize("neg", V128, ids=lambda n: n["id"])
+def test_v0128_each_new_negative_opens_is_on_its_step_and_is_dropped_at_the_frame_layer(neg):
+    """Each v0.12.8 negative opens (the frame and its signature are fine), is exactly 2 048 bytes, and the frame layer
+    drops it (`bad_frame`) before any chat, approval or decision logic."""
+    raw = _chat_open(neg["frame_body"], neg["rcpt"], neg["sender"], NOW, set())
+    assert len(raw) == 2048 == neg["body_len"] and neg["step"] == "bad_frame"
+    with pytest.raises(hc.Refused) as ei:
+        pq.check_frame_body(raw, K1)
+    assert ei.value.step == "bad_frame"
+
+
+def test_v0128_the_two_pad_body_hides_chosen_text_from_a_last_key_wins_parser():
+    n85 = next(n for n in V["negatives"] if n["id"] == "PQ-N85")
+    raw = _chat_open(n85["frame_body"], "cellA", "f2", NOW, set())
+    assert raw.count(b'"pad":') == 2 and json.loads(raw)["pad"].strip(" ") == ""
+    assert hc.jcs(json.loads(raw)) != raw
+
+
+def _bodies():
+    """One positive body of each of the six kinds, as the vectors carry them (all 2 048 bytes, all canonical)."""
+    out = {"msg": V["PQ-17"]["body_jcs"], "ack_to_cell": V["PQ-20"]["body_jcs"], "ack_to_device": V["PQ-21"]["body_jcs"]}
+    out.update(V["PQ-23"]["bodies"])
+    return {k: json.loads(x) for k, x in out.items()}
+
+
+def _repad(body):
+    """`body` with its `pad` (a decision: `presence.pad`) set so JCS is exactly 2 048 bytes again (balanced)."""
+    if body.get("t") == "decision" and isinstance(body.get("presence"), dict) and "pad" in body["presence"]:
+        base = len(hc.jcs({**body, "presence": {**body["presence"], "pad": ""}}))
+        return hc.jcs({**body, "presence": {**body["presence"], "pad": " " * (2048 - base)}})
+    if "pad" not in body:
+        return hc.jcs(body)
+    base = len(hc.jcs({**body, "pad": ""}))
+    return hc.jcs({**body, "pad": " " * (2048 - base)})
+
+
+def _drops(raw):
+    with pytest.raises(hc.Refused) as ei:
+        pq.check_frame_body(raw, K1)
+    assert ei.value.step == "bad_frame"
+
+
+def test_v0128_every_positive_body_still_passes():
+    for name, b in _bodies().items():
+        assert pq.check_frame_body(hc.jcs(b), K1) == b, name
+        assert _repad(b) == hc.jcs(b), name
+
+
+@pytest.mark.parametrize("kind", ["msg", "ack_to_cell", "ack_to_device", "approval_request", "decision",
+                                  "decision_result", "withdrawn"])
+def test_v0128_closed_sets_presence_and_v_for_each_kind(kind):
+    b = _bodies()[kind]
+    req, opt = pq.BODY_KINDS[b["t"]][1:]
+    _drops(_repad({**b, "zz": "x"}))                                  # an unknown key, balanced
+    _drops(_repad({**b, "zz": "x", "v": 2 if b["v"] == 1 else 3}))    # ... whatever v says
+    _drops(_repad({**b, "v": b["v"] + 1}))                            # an unknown v for a known t
+    for k in ("Pad", "T", "pad ", ""):                                # case or a trailing space: unknown keys
+        _drops(_repad({**b, k: " "}))
+    for k in sorted(req - {"pad", "presence"}):                       # a missing required key, balanced
+        _drops(_repad({x: y for x, y in b.items() if x != k}))
+    if b["t"] != "decision":
+        _drops(_repad({**b, "presence": {"pad": " " * 100}}))         # presence only on a decision
+    if b["t"] != "msg":
+        for k in ("reply", "in_reply_to"):
+            _drops(_repad({**b, k: True if k == "reply" else "A" * 22}))
+
+
+def test_v0128_nested_objects_are_closed():
+    d = _bodies()["decision"]
+    _drops(_repad({**d, "presence": {**d["presence"], "zz": "x"}}))
+    _drops(_repad({**d, "presence": {x: y for x, y in d["presence"].items() if x != "signature"}}))
+    r = _bodies()["approval_request"]
+    _drops(_repad({**r, "item": {**r["item"], "zz": "x"}}))
+    _drops(_repad({**r, "item": {**r["item"], "sender": {**r["item"]["sender"], "zz": "x"}}}))
+    _drops(_repad({**r, "item": {x: y for x, y in r["item"].items() if x != "where"}}))
+
+
+def test_v0128_optional_fields_are_optional_and_reply_comes_with_in_reply_to():
+    m = {x: y for x, y in _bodies()["msg"].items() if x != "pad"}
+    for extra in ({}, {"reply": True, "in_reply_to": "A" * 22}):
+        pq.check_frame_body(pq.pad_msg({**m, **extra}, K1), K1)
+    for extra in ({"reply": True}, {"in_reply_to": "A" * 22}, {"reply": False, "in_reply_to": "A" * 22},
+                  {"reply": 1, "in_reply_to": "A" * 22}, {"reply": "true", "in_reply_to": "A" * 22}):
+        _drops(pq.pad_msg({**m, **extra}, K1))
+    pq.check_chat_body(V["PQ-19"]["body_jcs"].encode(), direction="to_device", suite=K1)   # both
+    pq.check_chat_body(V["PQ-17"]["body_jcs"].encode(), direction="to_cell", suite=K1)     # neither
+
+
+def test_v0128_reason_is_closed_and_only_with_refused():
+    w = {x: y for x, y in _bodies()["withdrawn"].items() if x not in ("pad", "item_sha256")}
+    r = {x: y for x, y in _bodies()["decision_result"].items() if x != "pad"}
+    pq.check_frame_body(pq.padded({**w, "outcome": "refused", "reason": "out_of_reach"}, 2048), K1)
+    pq.check_frame_body(pq.padded({**r, "outcome": "refused", "reason": "presence_counter"}, 2048), K1)
+    _drops(pq.padded({**w, "outcome": "refused", "reason": "presence_counter"}, 2048))   # another kind's code
+    _drops(pq.padded({**r, "outcome": "refused", "reason": "out_of_reach"}, 2048))
+    _drops(pq.padded({**r, "outcome": "accepted", "reason": "internal"}, 2048))          # only with refused
+    _drops(pq.padded({**w, "outcome": "released", "reason": "out_of_reach"}, 2048))
+    _drops(pq.padded({**r, "outcome": "refused", "reason": "anything the cell likes"}, 2048))
+
+
+def _refused_by_reader(body, step):
+    raw = _repad(body)
+    b = pq.check_frame_body(raw, K1)                       # the frame layer passes it
+    with pytest.raises(hc.Refused) as ei:
+        pq.check_formats(b)
+    assert ei.value.step == step
+
+
+def test_v0128_every_value_has_its_format_and_a_broken_one_is_refused():
+    for name, b in _bodies().items():
+        assert pq.check_formats(b) == b, name
+    m, a = _bodies()["msg"], _bodies()["ack_to_device"]
+    for bad in ({"conv": "x" * 26}, {"ts": -1}, {"ts": "1"}, {"text": ""}):
+        _refused_by_reader({**m, **bad}, "bad_body")
+    for bad in ({"of": "short"}, {"status": "read"}):
+        _refused_by_reader({**a, **bad}, "bad_body")
+    d = _bodies()["decision"]
+    for bad in ({"decision": "maybe"}, {"exp": "soon"}, {"chain_seq": -1}, {"mesh_id": "msh_XYZ"},
+                {"cell_iid": "ins_" + "0" * 31}, {"chain_head": "A" * 42}, {"item_sha256": "A" * 44},
+                {"hold_id": "h_not base64url!!!!!!!"}):
+        _refused_by_reader({**d, **bad}, "shape")
+    r = _bodies()["approval_request"]
+    for bad in ({"where": "Not A Mesh Name"}, {"mode": "yolo"}, {"id": ""}):
+        _refused_by_reader({**r, "item": {**r["item"], **bad}}, "bad_body")
+    for bad in ({"instance_id": "cell"}, {"name": "Release Bot!"}, {"name": "x" * 65}, {"person": "q"},
+                {"person": "h_" + "A" * 15}, {"person": ""}):
+        _refused_by_reader({**r, "item": {**r["item"], "sender": {**r["item"]["sender"], **bad}}}, "bad_body")
+    for bad in ({"id": "m_" + "8" * 20}, {"id": r["item"]["id"].upper()}, {"where": "msh_" + "0" * 31}):
+        _refused_by_reader({**r, "item": {**r["item"], **bad}}, "bad_body")
+    pq.check_formats({**r, "item": {**r["item"], "where": "msh_" + "0" * 32}})          # the mesh_id fallback
+    pq.check_formats({**r, "item": {**r["item"], "sender": {**r["item"]["sender"], "person": "mbr_" + "0" * 32}}})
+    for bad in ("RRRRRRRRRRRRRRRRRRRRRR", "h_" + "R" * 21, "h_" + "R" * 23, "x_" + "R" * 22):
+        _refused_by_reader({**r, "hold_id": bad}, "bad_body")
+    _refused_by_reader({**_bodies()["withdrawn"], "outcome": "accepted"}, "bad_body")
+    _refused_by_reader({**_bodies()["decision_result"], "outcome": "released"}, "bad_body")
+
+
+def test_v0128_canonical_bytes():
+    """Byte equality with JCS(parse(body)): each variant keeps 2 048 bytes (its pad shrunk) and parses to the same
+    kind of body, but isn't its own JCS."""
+    raw = hc.jcs(_bodies()["msg"])
+
+    def shrink(r, n):
+        out = r.replace(b'"pad":"' + b" " * n, b'"pad":"', 1)
+        assert len(out) == 2048, len(out)
+        return out
+    _drops(shrink(raw.replace(b'{"conv"', b'{ "conv"', 1), 1))                     # whitespace outside strings
+    _drops(shrink(raw.replace(b'"v":1}', b'"v":1.0}', 1), 2))                      # a number JCS writes as 1
+    ts = str(_bodies()["msg"]["ts"]).encode()
+    _drops(shrink(raw.replace(b'"ts":' + ts, b'"ts":' + str(2 ** 53).encode(), 1), 16 - len(ts)))  # beyond 2^53 - 1
+    _drops(shrink(raw.replace(b'"text":"Please', b'"text":"\\u0050lease', 1), 5))  # an escape JCS doesn't write
+    k = raw.index(b'"t":"msg"')
+    _drops(shrink(raw[:k] + b'"t":"msg",' + raw[k:], 10))                          # a duplicate key, equal value
+
+
+def test_v0128_the_45_827_byte_unknown_field_at_the_chat_cap():
+    """The measured exposure, at full size: a `msg` at the pqk1 chat cap (46 027) carrying a 45 827-byte unknown field
+    passed the v0.12.7 frame layer; v0.12.8 drops it."""
+    m = {x: y for x, y in _bodies()["msg"].items() if x != "pad"}
+    raw = pq.padded({**m, "zz": "z" * 45827}, pq.chat_cap(K1))
+    assert len(raw) == pq.chat_cap(K1) == 46027
+    _drops(raw)
+
+
+def test_v0128_the_chat_cap_bound_per_suite():
+    """§34.6.5 "Below the chat cap": the smallest relay frame_max at which the chat cap is still 2 048 bytes."""
+    for suite, fm in ((pq.PQ1, 11309), (pq.PQK1, 6897), (pq.C1, 5403)):
+        assert pq.chat_cap(suite, fm) >= pq.BODY_MIN > pq.chat_cap(suite, fm - 1)
+        assert pq.chat_cap(suite, 16384) > pq.BODY_MIN                 # a clamp to 16 384 never reaches it
+
+
+def test_v0128_a_lone_surrogate_is_bad_frame_never_an_error():
+    """§34.6.5: a body with no UTF-8 (and so no JCS) form is dropped at the frame layer; it never raises (an implementation
+    let a UnicodeEncodeError escape the frame layer). PQ-N98 is the shared vector; here also a decision and an ack."""
+    n98 = next(n for n in V["negatives"] if n["id"] == "PQ-N98")
+    raw = _chat_open(n98["frame_body"], "cellA", "f2", NOW, set())
+    assert b"\\ud800" in raw and len(raw) == 2048
+    _drops(raw)
+    for name in ("ack_to_cell", "decision"):
+        body = hc.jcs(_bodies()[name])
+        k = body.index(b'"pad":"') + 7
+        _drops(body[:k] + b"\\udfff" + body[k + 6:])            # same length, a lone low surrogate in the pad
