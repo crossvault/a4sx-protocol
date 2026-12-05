@@ -321,12 +321,17 @@ def test_every_negative_is_refused_at_its_step(neg):
                 raw = _chat_open(neg["chat_frame"], neg["rcpt"], neg["sender"], now, seen)
                 if "body_check" in neg:
                     pq.check_chat_body(raw, direction=neg["body_check"], suite=pq.PQK1)
+                if neg.get("frame_check"):
+                    pq.check_frame_body(raw, pq.PQK1)
         elif "chat_decision" in neg:
             raw = _chat_open(neg["chat_decision"], neg["rcpt"], neg["sender"], now, set())
             chain = pq.verify_chain2(V["PQ-12"]["records"], mesh_id=MESH, member_id=CH["person_p"], mds=MDS, now=NOW)
             pq.check_decision2(json.loads(raw), neg["chat_decision"], hold=V["PQ-23"]["hold"], chain=chain, now=now)
         elif "frame_body" in neg:
             pq.check_frame_body(_chat_open(neg["frame_body"], neg["rcpt"], neg["sender"], now, set()), pq.PQK1)
+        elif neg.get("step") == "presentation":
+            assert pq.present_text(neg["raw"]) == neg["expected"]
+            raise hc.Refused("presentation")
         elif "chat_pad" in neg:
             b = {k: x for k, x in neg["chat_pad"].items() if k != "text_len"}
             pq.pad_msg({**b, "text": "x" * neg["chat_pad"]["text_len"]}, pq.PQK1)
@@ -344,11 +349,11 @@ def test_the_negatives_cover_what_the_spec_asks():
             "keys_hash", "attestation_none", "attestation_self", "aaguid_not_allowed", "attestation_synced",
             "attestation_chain", "upgrade_caps", "presence_level", "presence_unexpected", "by_cannot_sign",
             "presence_registration", "expired", "attestation_mismatch", "attestation_signature", "replay",
-            "bad_body"} <= steps
-    # §34.17.7, §34.19.10: the ranges are PQ-1 … PQ-23 and PQ-N1 … PQ-N77 (v0.12.5: PQ-15, PQ-N62 … PQ-N69; v0.12.6:
-    # the chat vectors PQ-16 … PQ-23, PQ-N70 … PQ-N77), ids never reused
-    assert [n["id"] for n in V["negatives"]] == [f"PQ-N{i}" for i in range(1, 78)]
-    assert all(f"PQ-{i}" in V for i in range(1, 24))
+            "bad_frame", "presentation"} <= steps
+    # §34.17.7, §34.19.10: the ranges are PQ-1 … PQ-26 and PQ-N1 … PQ-N84 (v0.12.5: PQ-15, PQ-N62 … PQ-N69; v0.12.6:
+    # the chat vectors PQ-16 … PQ-26, PQ-N70 … PQ-N84), ids never reused
+    assert [n["id"] for n in V["negatives"]] == [f"PQ-N{i}" for i in range(1, 85)]
+    assert all(f"PQ-{i}" in V for i in range(1, 25))
     whats = " ".join(n["what"] for n in V["negatives"])
     assert "ML-DSA-65 half invalid, Ed25519 half valid" in whats and "Ed25519 half invalid, ML-DSA-65 half valid" in whats
 
@@ -709,3 +714,30 @@ def test_pad_content_is_the_decision_layers_for_a_decision_and_the_frame_layers_
     with pytest.raises(hc.Refused) as ei:
         pq.check_frame_body(bad, K1)
     assert ei.value.step == "bad_frame"
+
+
+def test_v0127_the_smallest_step_and_every_positive_body_is_on_it():
+    """v0.12.7 (SF3): every positive body is on the smallest step that holds it; PQ-N78 (one step too big) isn't."""
+    for vid in ("PQ-17", "PQ-18", "PQ-19", "PQ-20", "PQ-21"):
+        pq.check_frame_body(V[vid]["body_jcs"].encode(), K1)
+    for raw in V["PQ-23"]["bodies"].values():
+        pq.check_frame_body(raw.encode(), K1)
+    n78 = next(n for n in V["negatives"] if n["id"] == "PQ-N78")
+    raw = _chat_open(n78["frame_body"], "cellA", "f2", NOW, set())
+    assert len(raw) == 4096
+    with pytest.raises(hc.Refused) as ei:
+        pq.check_frame_body(raw, K1)
+    assert ei.value.step == "bad_frame"
+
+
+def test_sf12_rgi_tags_and_bad_tags_are_documented():
+    assert V["PQ-24"]["cases"][0]["expected"]
+    assert "PQ-N79" in {n["id"] for n in V["negatives"]} and "PQ-N80" in {n["id"] for n in V["negatives"]}
+
+
+def test_sf12_reference_presentation_cases():
+    cases = V["PQ-24"]["cases"] + [n for n in V["negatives"] if n["id"] in {"PQ-N79","PQ-N80","PQ-N81","PQ-N82","PQ-N83","PQ-N84"}]
+    for c in cases: assert pq.present_text(c["raw"]) == c["expected"]
+
+def test_sf12_mixed_line_case():
+    assert pq.present_text("hi there\nline two") == "> hi there\n> line two"

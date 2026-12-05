@@ -1,6 +1,6 @@
 {
  "v": 1,
- "spec": "mesh-registry v0.12.6 §34.15, §34.16, §34.17, §34.19",
+ "spec": "mesh-registry v0.12.7 §34.15, §34.16, §34.17, §34.19",
  "suite": "a4sx-hc-pq1",
  "now": 1796256000,
  "bip39_english_sha256": "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda",
@@ -5521,8 +5521,8 @@
   },
   {
    "id": "PQ-N75",
-   "what": "a msg body without pad (not one of the padded sizes): it opens, then the body check drops it",
-   "step": "bad_body",
+   "what": "a msg body without pad (not one of the steps): it opens, then the frame layer drops it (v0.12.7: the expected step was bad_body before the wire wins)",
+   "step": "bad_frame",
    "chat_frame": {
     "v": 2,
     "t": "sealed",
@@ -5540,7 +5540,7 @@
    },
    "rcpt": "cellA",
    "sender": "f2",
-   "body_check": "to_cell"
+   "frame_check": true
   },
   {
    "id": "PQ-N76",
@@ -5585,6 +5585,70 @@
    },
    "rcpt": "cellA",
    "sender": "f1"
+  },
+  {
+   "id": "PQ-N78",
+   "what": "PQ-17's msg padded to 4 096 bytes instead of 2 048 (one step too big): dropped at the frame layer",
+   "step": "bad_frame",
+   "frame_body": {
+    "v": 2,
+    "t": "sealed",
+    "suite": "a4sx-hc-pqk1",
+    "aead": "aes256gcm",
+    "mesh_id": "msh_a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "from_iid": "ins_b38d0d3275f3c94caeda6ed10b42976d",
+    "from_dev": "dev_e4ab4e3b1493d5a9",
+    "to_iid": "ins_4f7453cafd2bdaf9049c6d6930c28d66",
+    "msg_id": "zAbFaZAdS0d4Dhwu5mUJhw",
+    "exp": 1796256900,
+    "rcpt_dev": "cell",
+    "enc": "myNTyeEYVBVWz23RyFp30r-bXaFTiXxU8jHuro62zSdc9tnPEhL-MjzZPPSwi2tWTVFXe_Z4OcnwOBwDiCULKEl4hGvoRDXBb_Nmu0sHQYKbzHxJPovrLrUUW57t4z04QjSy_z9oQhIB_nHa3HtR3L5jMI4I2svqZ1RBC3KXGY8WrDtmXRDXFvjRrK7osXltr8F8pa0pvL9Jing8k4nlOLt6bpoUPI5ImDFxQq8Ziz_558iPH7T3LnqVVISIlFZMgObVDzCqWCJLhMAgspXCd-HJBc8QsYSLz7kHJjxkWv5OM0gxiXfbaIvbnXyNDOW7rW7Q2vLL3lwlAOCbvRPhmOaYZ8yKLyRfL8ffEY5h1M3Sbj-U57EWnnIcPf6kPQajANUDF16b9c6zdfjFEjhDz9tNzRTn_fcR4vzAiwRHCjxpjQzr-1W-TpmEINLe_7CI6A0Gk35rbbIenfDzZapVyamC_SwvielKVQ1Irgo0ZHsv1faEcYMqEG-apTBBTpTWpaXmpIULjPpuFoHe11paLIDxGx-lb9-sgidc9vhPhG9BWjwiS-VDINEwaJPT3YU-GPJNt55LHpwRw_Sc7c_991apH29TPY4bjBTLXA5hYV15Foiy_RdGPCs3gMxYRhI7WzacD3IvOPLyxGdfbDYZ2kulsXLU46JhiNAh-ZewcMta7W1iV-aO6R-VosRKpgT7427egf2_5aFwcOZQoqeA0G7PycGMn4C-nb5Cd9EOkpouWcg8kzmOPwvPsMVFTvqNkULUs7u_g40cmGUNRX0RiqAVgjjyTKaVD9mERoBUl6ILsm22NO_K4fdmEUN_DLGiduEWIEV1y17cj_wJ36FPptslJVB-QB7-LrlFNihJWPpNSJInt4X_U39dZK16X9sVKGL0Z4TrNJT3AktCdQv6-_O3PbPM7H2Yn8FjMYR4YdyLZdcTFv77NhLvGGgQVoiOydjRIjt08Dkfy6iWrFzEu-VOe9KZwDAl9LXlY9iAK6tXAgKw7WyPsLixYCx0L5YQbgh4xYCutEdJIfkXDvB0i05Pi1VFieXJgV42bejA2o-Xx1DAb_qBR2uNbQnr0UA2wnwli03p_3A_48aKG5rsg0m14EMbR1caKfU4DzWONoiTKH_nUo5q65UvJdTrPZvIkAO-sa2yHKrwwTEm7kzJ0d7Yn12k5rxZomp9kZ2zDYrnCRjgIW2x7jYU1vHTHoX41gIHfckQEPVb-rFM8TAQGX0lDnew56cyR8eeztZMoWBnNsnidC99SoxkHMz4UlWONlHlUQ1hT2Mruas12iKhNTDQxyxfw2dSmESAr4ZNEFnW6iaPmkeDg3qCM_2LdNOdInri6Tsul1j6li-Xz9naKr_Mqixy-RhMAHiYBlDVSfjpw6HVds0bhG3rt3lZOYLOIjc0R4aB0hP1Yfwm_M4GkwoptTcsJTYpMJFILPzDQmwYKutNItBVhCtiG4pNkf3C--ocHBOfLOBAHj5N0efPNg",
+    "ct": "3dgAQhhVcrYhFKmcgtoaJnyYfDOLAou9vKccemzlZ8u0u34s2UHMcxMuYkLM-bJgFALahMa_p38qXExaIB-NpRpePFGRMUyttlA8obYMluM2oAddHBYtvaBOHG6zDaJWzLXWQchCEa-fmQPgUijmfNj8XEGIiST-uD29fakpIKOK92sp2eTpcn3GxqxSk6QPcP02kgnEM2edNIR9-kO4MHet7NrAN-UAp91rU3sIIgPZdPI2aqU2Pn1jkVVBrN9ZH-fEzN0rp8Zl6J8Gqf1HX-Sb4KtSaSaz0pjhKDM5ikChVE5Vdmrh4XnrSwiC-DVbyp9Pk3VDXfkJCHx78mP1GVQl_s7gqO1FSWvD_GJZKJMDN02NGce7K8cXCZas2zhDLa_vQ82dHvmBsyW1RJLpy-4LLQBXwfPGCl3S68-Ng-zxjhZqATDy8XwNqU9Kd4uz4fJKPh2eiY0BQ_3je-0XhwNNf5kHNMePXRl1CKgJYm_IhZWDEPmpiS3oGIIWJLpMdqiyBM_InRnewbyHzHqGI5KnQ4R-refpANOrA-3yyFRzTZDKmo4nGpnmb5dgL2e7v5mtcrndyqO0_5HXeUfUT5qRgHiO0wDVgL4HDwq4oldQ_l97XQNW2hEl1uMBuolBhOfgJLES7nVf52vb0_1vrDCyYdgVpF-naWBS6o0jM0csJ4d4s_qMrMBc3y6_G3K8wJSGYZH4MFxkQ4sEtsAdvlCMKLnSBZYNm8zJTeOroKjcqiNCqSFMmFWA3AwrFnBlMal7R8OsRsGy2XIxJ1VYLxLT3qLjM2cIY5vAxJYRdpAxR-yDL9EADJj7tY7ZgqY7QpeSNMXoj2RgqODfOF79b-TTIgzUw1aY4tK4RZC3rcJE8Sv-eqr6yXp9GTjV60trUaB8pFphPLHtJMsJQPWHG2hfC2xCX5Q8rOLem04aGDfi5IYkoqZL3Au-jRfpteIP2QdLA_MtMrBX5p7PuHX2qTglAujZcS-Uxz8ty27t2tyNfUu2RnecQcQuNEDcgJrnc5H3CX1XNOYnIShUA0icwwcELGe8IHL1YCbY6yX3BZtRWTFI5zs5Ob6vOtBKlWysCgzahpfVJX_SgvBAFkvVvct10EVagLln_Usnz7qYvX41YwBf_y122r8zaN8Q6tgznIM2PhAxNemLvG6Z3xeNP_3PhIngEiRLhVY_Aw8lD4VB23n0Q8sc5dBZnJeC1h1AQmumqyR5cheo9-fhkfXww0cq9W7zBUsLP6O-dM7PCCLFMQDzDl73WFPEviB736d5pX3KC4KLSCtVns6PMp7RG4GhUqxztPcaqjsGLr5yU7bVKTmwMnD6z93Q8MDmLm5pDUJA6xdWVhGeOxhGk1u5QFAfCAmytyUsb32ZDZt7osEAqcmDxArjhPFf8l5t3vIfXLujfnXfgsgWoMgWeNMyGnjxd5er9egF-8daHrRhJV9RBVOFWbaH6zFiMd6u2iZQtDmLwgGfuQMrDCA5TJdMtf2lB1pio7j4TynhjupkUs0wEzHoGkvaZy5TE6gbEcr3Ly0B3lFcwec8D3t_ixNK4o1dDO0noJsSi5RoEtRUihItZ9rv2rUEB90iMqWRd9oSU2MeDp99fLbZq01TqHX-Z_1d7LWaN2hatJKrIVluKipB51gug7NjZYQZC_GZ_CKOSHTwYvasJii0pDhYjz-dEm5ycXZHRHIxwiCIsEzlDwQ4V--IIbNZhf8UNSAuo5xRoVvTpbvt2_jTwx43Y6zkvZp4dxiolJ4JV50WzHywZGNdJzPB-7wtztWDVJq3liiMeL1lhzEimC5eU2eoa2i_au9HTIevaUv_kLFpXuf3COcSvUF6fdmz5gZh5xrfR8FzVw4VqPH5ZFt9RUy30NHk_ICLt7uTfdyu5C-XqwWxL4gn1Xfb62go4-MZsJXDB5m1fKZwc71I2GlEvmy1LSg_4H0-P1o_hFgKvr3b1wpFSaVlFGSFfseGPjG7uFFzYF8E7Ggce42S3UV9LKko3Lx6dOBNqgErtfF0QIH0C3UXpVfSebTCYF4aerq9t2xejXqbrVq_3hsRXwgv510apNdhjy-e6WXc5J7JnemO4KMViy3HJsL7BDwYonVQZCuVAq5_9GIqa_tALtF_84VeaZeDbPePJYk5ksSOedH6awiETarHYRgdqPcFlrPyPYnijBbJPXR_3flkPxxOdcCCRjRmtCvbi1KZowJN-okqrRKjozsKKHicSWB1A2SGSm12c2WlpP-CEZN_e4HwyNE-pBk_TIxcCUdwWt1xY6rAtX4gC1tKtGwPU7DcqzD79rTSccRkYRo7wuoiqYSnNiNhFmt5_lqefrgWWyzl9DelfmVFGa5OWwf-KNs-Q2h0YUcnJqy2EGz2exCyGrKtHX3ZdhOsfi68Mokx1toE6dVBoXa5yhZF_bS6Nw5AhO-xzO7vHDbIqhgahRSDlQubtBdEzb0e-iBzUzCUNErvGoY8f3X_gUIDYG3-MuKN73yjU6j5qrgUvCTW3nvYzf9_yqfcCmowqpVQWpTbpwmMunj6fv7syU4vnjPlx3m9hLMvk6oCqoJ2Sas8Dszv3nTv2FBwuILmN0to0nk0Wc1f3DfgE_vMd3mmwx7CBxrLQlN-Z_BbvJLkUsB6bslj_VgEWlzOBesOvmfAlpt1gjVTT0p7HG3k3GWo_f-hmZBeniAU3A0mLOG7n5pz03Gooje7YolePvjNqZSLiWbgwETRqive1imBmeLNvEAR1lpp0dRfTr1qZc0DQVrGR1ERvvtVfG-3E5gq4vkBKUlmAIEJXsawF9FbDkVsIpt9fuPY0LZLqpmvD4OWEl6wR8rszA9E6k49n2rBzhbOq2CFC-R2PXhBH9VkIrJrGrnj5KwW3QtztpDdckDXdWNAUmF9K37HaL3yna0XjfwnNn5puVw-gs1yGB095iSpoKnccEqbKXBTZnN65cmHjllLkznfNPKlR3fWrqYYy1uAq3SOvDCB_-nXV8WsKr0o65mJC8W6XoqG7WsngoYZwnZgXZmsPRxvShmJE5BFlD8gYuBRst1ISyZeSclpg1_SUN4X78a2zNF373M-Yoe1hIN8hTCWpIMGESqPT0XyMf-pTgEa_Mshf_yqHP7UPbtMODmKnYaY7LZ11Hti2WsVaFDqZU4_zi7Smg34lnVZIrgqgYGR68h_AIQm8DLFMXin3FEV-TInVuPDIkVCfqawwkv-V5UT-gmKhXui1b0wh5us-2ytgGIvU0UYSWpUxjK4MOpIsHI5hLQxmB9zQ7-eWeRYjEXiWBm_ezDjjfdl8eFxQyyleBFZ6AgWLSVRKEnBAZdrBx6qEt-XkL__4uZYZwbtUKAmUEzsqvXHBUhT51mIHLVdc47zQxEiLVG5_x445yc3gCnqFlyM9MlQ5LDgcl6J2GOzLf8FA2qSyhvPkooWVvW9W_QzzAb1nt4bzk8Nlw_SDUJKsORdnlrzez7x6maSAHoxjiI5wE49F1T-EdZC1-P_oRYwSNkL6wmB_kRM0RMczPvkDoaFmQyhATUtzXXMvOHkIRL0gI7wb3aycteRY2vS1Px9k7omWTKV9nvi2hT5THSEvx2ohNB7C0pzgJabXB9Sv_XNiU_lPI4QczrQiCTErg6R8GcpNnS6wKasZLAWZMA-UJNSl5PC77GjYFxXBRtnR8TArwpyzB1bBzcNDMtS_7OISWWPDz1y-tWFqgNTZh7BPKb9KfBg9dJOF-oOfN-E_WV61JCjN-Hh3bblKuT-ixlFtjOaAJOSRE0tOwfLPyhi-J2-CJjh1JdJwOa1Lo0Y8xBGW1KRGpjK47jht9euPT5IboeVB2xMQRz71tAoB3xW7vi6B4ZAePOs6XBoKDvRNsyPH8Uwpl7EcupCewtc7DY0h0y4N6GOhNTzpeZEh0Q3eFB2Cm64Y15LWJncH8y30L3vP-uzZ9yc_qwz9DPK50qwM6PV6aJzJprrQPBgNvnK21fBgm6hCiA7FIDcR7Kbqp1HUr3hfV5b4dGzvSKPXGkiZO9FnI40CDNQGTRdTr8KP_HgAsDkgHUQI64NdedaWAh0tKqgqwKnjK5YXea5CS52L0YQFQ2xSu8rjZGcrmb05uJ5GgcPT2VhYb4yV0GJxWPFolHksrPt58pXWHo0IJzh4zNgPABjazTuV2YA_-1DvfRRK5MVnsD3qR6VERjo2Gul4ZvCJ7AqLvgpolPd9twG6dozIdrLGwHMC8UTEpL_TxZ2PnbNIHvCm_eqhXz8OP6t39czYpCDBdjbg9p1NvXR7ioiV5oXAxioNrU0MwDBOACKyvDEGVYyuCX2B0Zoq9bkothohK88gjxgihp9QcVqrXs8tepj8pNsF81ozdVUUbVd00gG0M0uY-i72X0BNJ8RQAm4MexLbMzenxGP6g16EXPhTpUBICnzUigOlgGR1ybLP560cr0JeakoEWhT_ohOvL9_fx4axh6dXUzB2g4rDCTJkaahEzUQBv3ybE3EsLQeKLzx4ZesVhrmxOtN06nWwKBwQ3qx7Rcvf4mYqZKncQabDduyne4y_-ui1AXAmKW8vV9ww6Q4YLWiCENIob0bzJuWQ0-LTJPG8QxCxYjLOW05BYu6FWpAOaLCTms5DK5HMiHw1Vh1h2VCqY_I_nMyj83mnb4fsw4gyCqj3ScR7YtkUHf12kYNkHhLHpC6Be7dT5sAa5-JHIeTs6WE_r4v9KLqbNsOMdnrz-cKr_ppENajo6oRYVKlo53wiuP5W_iLQduCY71Yf6KbpbkuMSTLNDz5j1KUTPirI3HQusDH8lvcqIRnEqabw14xTZrKN8tl_gY5f3Mn165L6ceD8O7-CXO_yTrCr6H6E6FNDPrylVZR28-1HlkSk6G4zjBHWeUBW9JXkEmWg8ZnqvsanXo0_deHUzrFnokp8_6zxseMVXSo9VLp8XnblcG9jdVycxaiRS9_KfgP_CzruJNw7pIMfXGvRiNSEzIRR1n-CrKziy3GT6G2FLURfVXaGRZZ08By3kBFaxMYgbPx4JGsgna1do2Gy4k9xbldyn2kFzVdeT50wn0xiItA97hNXGshq-ZvcKrIj_tYI02eLC--plYev7Kwr3I-nJ0BT3JIBRQneFEXfWNAwArl4-P959Q351GcsRlPoj_hqbfluuKm4GtQTLYrVPycorU-G9lKR7WwCV5aQFlYLux6i1EHj5F1q20aJWhL9kPz1zp6mMgDWR5rgjLEVKRktH9bBcc61qwzolb7nkF1dtarGaKTHJLE69h0DR4HVVOiXJ91uj-H9iHZ2Ukg5rrY0qirj1j9o4l-9kjFRO-Z2mMPrNQu52yq8EmxkM4pE4FhksDFhXNCwhxNwZyysrlMi7dbBuZ-GlO1PRo90hyKJE2VEg2GZVijwPc3UHHGpxzNeD7b8Y-p66PxHMza2hukEk2NQSTvFoU5LrqFcesGoWgyPmndax1Wv6L1Bev5FmdYmvrXcFGboJz5RmdzEydmc3aylr5MZXEP-vTN3-NDkTXrH-mtQOwIg4zMdqBe_Pmt77OS1h7KeAH8dqDlnr9oByBlaHsQ8VlVsouJp3FMBYBnC2foUcSC8TuyhFrdAGPySHcqjw"
+   },
+   "rcpt": "cellA",
+   "sender": "f2"
+  },
+  {
+   "id": "PQ-N79",
+   "what": "SF12 presentation fixture: black flag + gbeng + extra ustx + cancel",
+   "step": "presentation",
+   "raw": "🏴󠁧󠁢󠁥󠁮󠁧󠁿󠁵󠁳󠁴󠁸󠁿",
+   "expected": "> 🏴󠁧󠁢󠁥󠁮󠁧󠁿"
+  },
+  {
+   "id": "PQ-N80",
+   "what": "SF12 presentation fixture: unterminated gbsct",
+   "step": "presentation",
+   "raw": "🏴󠁧󠁢󠁳󠁣󠁴",
+   "expected": "> 🏴"
+  },
+  {
+   "id": "PQ-N81",
+   "what": "SF12 presentation fixture: pseudo-flag ustx + cancel",
+   "step": "presentation",
+   "raw": "🏴󠁵󠁳󠁴󠁸󠁿",
+   "expected": "> 🏴"
+  },
+  {
+   "id": "PQ-N82",
+   "what": "SF12 presentation fixture: bare tag run",
+   "step": "presentation",
+   "raw": "󠁧󠁳󠁢",
+   "expected": "> "
+  },
+  {
+   "id": "PQ-N83",
+   "what": "SF12 presentation fixture: line breaks",
+   "step": "presentation",
+   "raw": "a\r\nb cd",
+   "expected": "> a\n> b\n> c\n> d"
+  },
+  {
+   "id": "PQ-N84",
+   "what": "SF12 presentation fixture: bidi control",
+   "step": "presentation",
+   "raw": "x‮y",
+   "expected": "> xy"
   }
  ],
  "PQ-15": {
@@ -6045,5 +6109,28 @@
    "withdrawn": 4662
   },
   "expected": "every frame opens; the decision passes §34.9 step 5 and §34.16.3 against PQ-12 and the hold; every body is exactly 2 048 bytes"
+ },
+ "PQ-24": {
+  "what": "SF12 presentation fixtures (three RGI flags)",
+  "cases": [
+   {
+    "id": "PQ-24",
+    "raw": "🏴󠁧󠁢󠁥󠁮󠁧󠁿",
+    "expected": "> 🏴󠁧󠁢󠁥󠁮󠁧󠁿",
+    "what": "positive gbeng flag"
+   },
+   {
+    "id": "PQ-25",
+    "raw": "🏴󠁧󠁢󠁳󠁣󠁴󠁿",
+    "expected": "> 🏴󠁧󠁢󠁳󠁣󠁴󠁿",
+    "what": "positive gbsct flag"
+   },
+   {
+    "id": "PQ-26",
+    "raw": "🏴󠁧󠁢󠁷󠁬󠁳󠁿",
+    "expected": "> 🏴󠁧󠁢󠁷󠁬󠁳󠁿",
+    "what": "positive gbwls flag"
+   }
+  ]
  }
 }

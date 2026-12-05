@@ -48,7 +48,7 @@ SOURCES = {
 }
 S = pq.PQ1
 #: the spec version these vectors were last checked against (§16); objects made for earlier versions keep their bytes
-SPEC = "mesh-registry v0.12.6 §34.15, §34.16, §34.17, §34.19"
+SPEC = "mesh-registry v0.12.7 §34.15, §34.16, §34.17, §34.19"
 
 
 def _load(path: str, which: str) -> bytes:
@@ -752,6 +752,9 @@ def main(xwing_path: str, hpke_pq_path: str, composite_path: str, bip39_path: st
     v0126_vectors(out)
     v0126_strict_pad(out)
     v0126_wire_wins(out)
+    v0127_errata(out)
+    v0127_smallest_step(out)
+    v0127_presentation(out)
     OUT.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
 
 
@@ -1096,6 +1099,54 @@ def v0126_wire_wins(out: dict) -> None:
                              "rcpt": "cellA", "sender": "f1"})
 
 
+def v0127_errata(out: dict) -> None:
+    """v0.12.7 (errata): PQ-N75's expected step is the frame layer's `bad_frame` ("the wire wins", §34.6.5); its
+    frame keeps its bytes. Only the step, the description and the check key change."""
+    n = next(x for x in out["negatives"] if x["id"] == "PQ-N75")
+    n["step"] = "bad_frame"
+    n["what"] = ("a msg body without pad (not one of the steps): it opens, then the frame layer drops it (v0.12.7: "
+                 "the expected step was bad_body before the wire wins)")
+    n.pop("body_check", None)
+    n["frame_check"] = True
+
+
+def v0127_smallest_step(out: dict) -> None:
+    """PQ-N78 (v0.12.7, SF3): PQ-17's msg body padded to 4 096 bytes instead of the 2 048 that holds it, sealed again
+    f2 -> A: one step too big, dropped at the frame layer (`bad_frame`). Built from the checked-in PQ-17; with
+    --extend an existing PQ-N78 keeps its bytes."""
+    if any(n["id"] == "PQ-N78" for n in out["negatives"]):
+        return
+    v = out["PQ-17"]
+    body = json.loads(v["body_jcs"])
+    raw = pq.padded({k: x for k, x in body.items() if k != "pad"}, 4096)
+    fr = v["frame"]
+    k = out["PQ-16"]["keys"]
+    bad = pq.seal2(pq.PQK1, fr["aead"], raw, hc.ed_sk(bytes.fromhex(k["f2"]["ed_seed"])),
+                   hc.unb64u(k["cellA"]["seal_pk"]), mesh_id=fr["mesh_id"], from_iid=fr["from_iid"],
+                   from_dev=fr["from_dev"], to_iid=fr["to_iid"], msg_id=hc.b64u(hc.sha(b"PQ-N78")[:16]),
+                   exp=fr["exp"], rcpt_dev="cell")
+    out["negatives"].append({"id": "PQ-N78", "what": "PQ-17's msg padded to 4 096 bytes instead of 2 048 (one step "
+                                                     "too big): dropped at the frame layer", "step": "bad_frame",
+                             "frame_body": bad, "rcpt": "cellA", "sender": "f2"})
+
+
+def v0127_presentation(out: dict) -> None:
+    """SF12 presentation fixtures; expected output is checked by the reference presentation function."""
+    cases = [
+      ("PQ-24", "positive gbeng flag", "\U0001f3f4\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f", "> \U0001f3f4\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f"),
+      ("PQ-25", "positive gbsct flag", "\U0001f3f4\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074\U000e007f", "> \U0001f3f4\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074\U000e007f"),
+      ("PQ-26", "positive gbwls flag", "\U0001f3f4\U000e0067\U000e0062\U000e0077\U000e006c\U000e0073\U000e007f", "> \U0001f3f4\U000e0067\U000e0062\U000e0077\U000e006c\U000e0073\U000e007f"),
+      ("PQ-N79", "black flag + gbeng + extra ustx + cancel", "\U0001f3f4\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f\U000e0075\U000e0073\U000e0074\U000e0078\U000e007f", "> \U0001f3f4\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f"),
+      ("PQ-N80", "unterminated gbsct", "\U0001f3f4\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074", "> \U0001f3f4"),
+      ("PQ-N81", "pseudo-flag ustx + cancel", "\U0001f3f4\U000e0075\U000e0073\U000e0074\U000e0078\U000e007f", "> \U0001f3f4"),
+      ("PQ-N82", "bare tag run", "\U000e0067\U000e0073\U000e0062", "> "),
+      ("PQ-N83", "line breaks", "a\r\nb\u2028c\u0085d", "> a\n> b\n> c\n> d"),
+      ("PQ-N84", "bidi control", "x\u202ey", "> xy"),
+    ]
+    out["PQ-24"]={"what":"SF12 presentation fixtures (three RGI flags)","cases":[{"id":i,"raw":r,"expected":e,"what":w} for i,w,r,e in cases[:3]]}
+    for i,w,r,e in cases[1:]: out["negatives"].append({"id":i,"what":"SF12 presentation fixture: "+w,"step":"presentation","raw":r,"expected":e})
+
+
 def extend() -> None:
     """Brings the checked-in file to this generator's version without regenerating it (`--extend`): the header and
     the objects the newest version added (`v0126_vectors`); every other object keeps its bytes. (Each version's
@@ -1112,10 +1163,16 @@ def extend() -> None:
         if k not in ("spec", "negatives"):
             out[k] = v
     old_neg = {n["id"]: n for n in before["negatives"]}
-    out["negatives"] = [old_neg.get(n["id"], n) for n in out["negatives"]] + \
-        [n for n in before["negatives"] if n["id"] in ("PQ-N76", "PQ-N77")]
+    out["negatives"] = [old_neg.get(n["id"], n) for n in out["negatives"]]
+    # Any later errata must preserve every existing negative byte-for-byte; the newest functions add only their id.
+    for n in before["negatives"]:
+        if n["id"] not in {x["id"] for x in out["negatives"]}:
+            out["negatives"].append(n)
     v0126_strict_pad(out)
     v0126_wire_wins(out)
+    v0127_errata(out)
+    v0127_smallest_step(out)
+    v0127_presentation(out)
     OUT.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
 
 

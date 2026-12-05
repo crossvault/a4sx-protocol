@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.6
+# Known issues — a4sx mesh registry DRAFT v0.12.7
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
 are known and open; each names the section it affects.
@@ -104,7 +104,7 @@ email goes out. The specification has no rule for that case.
 
 ### KI-3 — What the vectors don't cover
 
-The vector files and their reference layouts follow v0.12.6: the 60 s delivery skew (HC-N36, HC-N37, PQ-N62), the
+The vector files and their reference layouts follow v0.12.7: the 60 s delivery skew (HC-N36, HC-N37, PQ-N62), the
 suite labels of §34.15.1, `fido-u2f` attestation with ACKIs (PQ-15, PQ-N63…PQ-N69), attestation validity at the
 record's signed `at` (checked by a reference-layout test only), an `upgrade` that keeps its credential without a
 second creation check, and the person's chat with the shared padding steps (PQ-16…PQ-23, PQ-N70…PQ-N77, all pqk1).

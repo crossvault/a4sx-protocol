@@ -1181,7 +1181,9 @@ def pad_msg(body: dict[str, Any], suite: str, frame_max: int = 65536) -> bytes:
 
 def check_chat_body(raw: bytes, *, direction: str, suite: str, frame_max: int = 65536) -> dict[str, Any]:
     """§34.19.2 for an opened body whose `t` is `msg` or `ack`: the fields, their types and the padded size.
-    `direction` is `to_cell` (a device's body at a proxy) or `to_device` (a cell's body at a device)."""
+    `direction` is `to_cell` (a device's body at a proxy) or `to_device` (a cell's body at a device). v0.12.7: the
+    frame layer runs first (`check_frame_body`: the smallest step, the pads), so a size error is `bad_frame`."""
+    check_frame_body(raw, suite, frame_max)
     try:
         b = json.loads(raw)
     except ValueError:
@@ -1266,6 +1268,30 @@ def check_frame_body(raw: bytes, suite: str, frame_max: int = 65536) -> dict[str
         pads.append(b["presence"].get("pad") if isinstance(b.get("presence"), dict) else None)
     if any(not isinstance(p, str) for p in pads):
         raise Refused("bad_frame")
+    # v0.12.7: the SMALLEST step that holds it (a decision: its hashed pad in place, presence.pad empty)
+    empty = ({**b, "presence": {**b["presence"], "pad": ""}} if b.get("t") == "decision" else {**b, "pad": ""})
+    base = len(jcs(empty))
+    if len(raw) != next((z for z in msg_sizes(suite, frame_max) if z >= base), -1):
+        raise Refused("bad_frame")
     if b.get("t") != "decision" and pads[0].strip(" "):
         raise Refused("bad_frame")
     return b
+
+
+def present_text(raw: str) -> str:
+    """SF5: normalize and present plain text; preserve only the three whole RGI subdivision flags."""
+    import re
+    raw = raw.replace("\r\n", "\n").replace("\r", "\n").replace("\u000b", "\n").replace("\u000c", "\n").replace("\u0085", "\n").replace(" ", "\n").replace(" ", "\n")
+    out=[]; i=0
+    allowed={"gbeng","gbsct","gbwls"}
+    tags="0123456789abcdefghijklmnopqrstuvwx"
+    while i < len(raw):
+        if raw[i] == "\U0001f3f4":
+            j=i+1; chars=[]
+            while j<len(raw) and 0xE0000<=ord(raw[j])<0xE007F: chars.append(chr(ord(raw[j])-0xE0000)); j+=1
+            if j<len(raw) and raw[j]=="\U000e007f" and ''.join(chars) in allowed:
+                out.append(raw[i:j+1]); i=j+1; continue
+        cp=ord(raw[i])
+        if 0xE0000<=cp<=0xE007F or cp in {0x061c,0x200e,0x200f} or 0x202a<=cp<=0x202e or 0x2066<=cp<=0x2069 or 0xE0000<=cp<=0xE007f or (cp<32 and cp not in (9,10)) or 0x7f<=cp<=0x9f: i+=1; continue
+        out.append(raw[i]); i+=1
+    return '\n'.join('> '+line for line in ''.join(out).split('\n'))

@@ -6,6 +6,62 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.7 — errata to the chat section
+
+Final text fold-in
+- §34.13 / §34.19.1 now use the settled S6 wording: explicit per-cell chat requests refuse when not offered and say why; ambient experimental opt-in may start without chat and says so. Empty or malformed `human_chat_kinds` offers no chat and refuses an explicit request.
+- §34.19.10a now holds the raw→expected presentation fixtures and the allowlist.
+- §34.6.4 now has complete replay read-back and durable-store rules. §34.19.1 defines `human_chat_kinds` and refuses unsupported chat starts.
+
+
+SF12 / SF13 (fold-ins from the review)
+
+Changed
+- SF12 widens SF5 (§34.19.6) for presentation: exact line-break normalization and control removal, the three allowed RGI tag sequences, plain-text quoting with `> `, and raw HTML/Markdown shown as text.
+- SF13 widens SF6 (§34.6.4): replay record durability and readback are required before action.
+
+
+Corrections only; nothing new is added.
+
+Changed
+- §34.19.5: the own person's reserved replay share is at least 5 × 60 × (T + 120 s) / 60 s + 5 × 16 keys (T: the
+  mesh's delivery time limit), 5 180 at the 15-minute default. A replay key lives until `exp` plus the skew and `exp`
+  may be T plus the skew ahead, so up to T + 120 s, and each device may also have its intake burst of 16 waiting.
+  v0.12.6 said 5 × 60 × (T + 60 s), 4 800, which a person's own devices within the rate could exceed, so a flood
+  from a read device could make a decision `busy`.
+- §34.19.2, §34.19.10: an unpadded or off-step chat body is dropped at the frame layer (`bad_frame`), as §34.6.5
+  ("the wire wins") says; `bad_body` is left for a padded body whose fields are wrong. PQ-N75's expected step is
+  `bad_frame` (it was `bad_body`); its frame's bytes are unchanged.
+- §34.6.5, §34.19.2: "the smallest step that holds it" is normative at the frame layer for every body between a
+  device and a cell: the smallest step at least as long as the body with an empty `pad` (a decision: with its
+  512-byte hashed `pad` and an empty `presence.pad`); a body padded to a larger step is dropped (`bad_frame`,
+  PQ-N78).
+- §34.19.6: a chat line's authority comes from the device's level as **this proxy** verified it (its own attestation
+  verdict; a c1 device counts as level 3), not from the level the chain states; the hand-over of a `waiting` line
+  re-derives it from the fresh chain.
+- §34.19.6: the person's text after the harness's first line: line breaks normalised to `\n`, bidirectional controls,
+  tag characters and C0 / C1 controls (but `\t` and `\n`) removed, ZWJ / ZWNJ kept, and every line prefixed with
+  `> `, so no line can pass for the proxy's first line.
+- §34.6.4: the replay record MUST be durable (synced to disk, or the device's site-data transaction committed) before
+  the frame is acted on.
+
+- §34.19.1: a chat-capable proxy publishes its keys document as soon as it holds its first member token (the keys
+  route needs the member token and its PoP), not "at start".
+- §34.19.6: the refusal reasons for a chat line, in order (identity before policy): `out_of_reach` (the sender is
+  missing from the fresh view at intake), `person_unknown` (new: another person with no usable handle),
+  `not_an_agent`, then `rules_unavailable`, `local_deny`, `not_granted`, `unattended`, `reply_closed`.
+  `unattended` toward another person is local-only (§26.18).
+- §34.19.11: a table of the chat refusal reasons, `person_unknown` included; each is a local refusal (the device
+  sees only `ack refused`).
+- §26.8, §34.19.6: on a pair with `message` both ways a `reply: true` frame is an ordinary message, accepted and
+  uncounted with no reply checks; the reply checks apply only on one-way pairs. One rule for agents and chat.
+- §34.3, §34.19.1: `human_chat` is offered only where the pin socket's caller check can run and only for a harness
+  with a defined marker (§34.8); otherwise it isn't advertised.
+
+Vectors
+- PQ-N78: PQ-17's `msg` body padded to 4 096 bytes instead of 2 048, sealed again: dropped at the frame layer. No
+  other object changed.
+
 ## v0.12.6 — the person's chat
 
 A person chats from the You tab with their own cells and, where a grant names their You cell, with other people's
@@ -85,7 +141,7 @@ Changed
 - §34.11: the agent on the person's computer can write chat lines as the person.
 
 Vectors
-- §34.19.10: `vectors/human-cell-pq1.json` gains PQ-16 … PQ-23 and PQ-N70 … PQ-N77, all pqk1: `msg` person → own
+- §34.19.10: `vectors/human-cell-pq1.json` gains PQ-16 … PQ-23 and PQ-N70 … PQ-N83, all pqk1: `msg` person → own
   cell, person → another person's cell and cell → person, `ack` both ways, the sizes, and a replayed, an expired, an
   oversize, two wrongly signed and an unpadded `msg`. PQ-23 (pqk1) is the approval path at the shared steps: a padded
   `approval_request`, a decision with its hashed `pad`, its presence assertion and `presence.pad`, a
@@ -391,3 +447,5 @@ Changed
 ## v0.1
 - Meshes, members, invites, join requests, instances, peer records, member and link tokens, revocation lists,
   rendezvous, federation and merge (§1–§16).
+
+SF12/SF13 fold-in: RGI-safe presentation fixtures PQ-24…PQ-26/PQ-N79…PQ-N84 and reference presentation checks; SF6 durable replay/readback wording retained.
