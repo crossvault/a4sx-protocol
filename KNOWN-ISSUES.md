@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.8
+# Known issues — a4sx mesh registry DRAFT v0.12.9
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
 are known and open; each names the section it affects.
@@ -48,11 +48,15 @@ record. No implementation may fall back to the legacy suite `a4sx-hc-c1` on its 
 
 ### KI-1 — Cells run in reduced isolation today (§8.8)
 
-No released client offers tier (a) yet (its check that a sandboxed agent can't read the key has not passed), and a
-host set up for tier (b) refuses cells; so cells run in tier (c), reduced isolation. There the agent can read the
-proxy's key, its member tokens and the key that mints them, change its own proxy and skip its outbound gate, and, with
-a sign-in saved on the computer or a signed-in browser it can drive, act as the person (§8.8 (c)). Every "can't" of
-the specification about reading local keys, tokens and sign-ins holds only in tiers (a) and (b).
+No released client offers tier (a) yet (its check that a sandboxed agent can't read the key has not passed). Tier (b),
+a separate OS user for the proxy, is specified for cells since v0.12.9 (§8.8 (b)), but no released client offers it
+yet; so cells run in tier (c), reduced isolation. There the agent can read the proxy's key, its member tokens and the
+key that mints them, change its own proxy and skip its outbound gate, and, with a sign-in saved on the computer or a
+signed-in browser it can drive, act as the person (§8.8 (c)). Every "can't" of the specification about reading local
+keys, tokens and sign-ins holds only in tiers (a) and (b).
+
+**Separate-user isolation on macOS** is specified (§8.8 (b), launchd) but not yet verified on a live host. Its
+platform row stays closed until a run with two OS users passes there.
 
 In the reference deployment, in reduced isolation a cell's agent can read the cell's model-access credential (§21),
 and with it, in plain text, the provider credentials of the workspace the cell runs for: the provider credentials
@@ -104,9 +108,11 @@ these rules of the specification:
 Also, in the reference registry an add notice still pending when its You cell is removed is dropped; only the removal
 email goes out. The specification has no rule for that case.
 
+The reference implementation doesn't implement the §35.4a local pause hook or the §8.8 (b) split for cells yet.
+
 ### KI-3 — What the vectors don't cover
 
-The vector files and their reference layouts follow v0.12.8: the 60 s delivery skew (HC-N36, HC-N37, PQ-N62), the
+The vector files and their reference layouts follow v0.12.9: the 60 s delivery skew (HC-N36, HC-N37, PQ-N62), the
 suite labels of §34.15.1, `fido-u2f` attestation with ACKIs (PQ-15, PQ-N63…PQ-N69), attestation validity at the
 record's signed `at` (checked by a reference-layout test only), an `upgrade` that keeps its credential without a
 second creation check, the person's chat with the shared padding steps (PQ-16…PQ-23, PQ-N70…PQ-N78, all pqk1), and
@@ -130,6 +136,17 @@ has none by design. The cross-origin negative vectors the spec requires are not 
 a new run of the generators gives new ciphertexts and signatures that verify the same way, not the checked-in bytes,
 and the generators need the published upstream test vectors as inputs. The tests check the checked-in files; they
 don't show that an independent implementation derives them.
+
+**Only the human cell has wire vectors.** There are none yet for canonical JSON, the proof of possession, member
+tokens, peer records, the §8.2 hello, `via` sessions, the relay or the hybrid link key exchange of §36. An independent
+implementation of those parts has nothing to check its bytes against; planned for a later draft.
+
+**No vector runner.** There is no command an implementer runs to check their implementation against the vector files.
+The tests in `vectors/` check the reference layouts only. Planned for a later draft, with the vectors above.
+
+**One layout inconsistency.** In `human-cell-pq1.json`, PQ-25 and PQ-26 are nested as entries of PQ-24's `cases`,
+not top-level objects like every other vector. A reader that looks them up by id at the top level doesn't find them.
+To be fixed in a later draft.
 
 ### KI-4 — The human-cell flows of this version (§34.17.2)
 
@@ -173,6 +190,11 @@ differ, the specification wins. `MR-KEYS-2` accepts either the v0.12 keys in the
 and `MR-KEYS-3` checks the keys document route (`PUT …/cells/self/keys`) when the registry serves it; the device's
 read of the document (`GET …/cells/{instance_id}/keys`) needs a human-cell device and is not checked. There is no
 public registry to test against, and the online part of the suite needs credentials the authors don't publish.
+
+**No proxy under test.** The suite can drive a registry but not a proxy: the specification defines no start and
+control interface for a proxy binary, so a suite can't start one, give it a peer and observe what it does. Eight
+proxy requirements are therefore untested: MR-WIRE-9, MR-REV-7, MR-RCPT-3 to MR-RCPT-6, MR-HOLD-1 and MR-HOLD-6.
+Planned for a later draft: the interface first, then the harness.
 
 ### KI-9 — The CLI's WebAuthn relying-party id on each platform (§34.16.2)
 
@@ -222,11 +244,14 @@ a device's key from a same-user keystore or drive the signed-in tab, and so writ
 device (a level-3 passkey of the computer, which a local program could have made, or the CLI's read key) may send
 chat lines too; they carry no user authority and are labelled as from the person's read-only device.
 
-### KI-16 — A just-removed device can still chat for up to 60 s (§34.19.5)
+### KI-16 — A just-removed device can still chat for up to 60 s (§34.19.5, §34.19.6)
 
 A proxy opens chat lines on a chain fetched up to 60 s earlier, so a device removed in that window can still have a
 line taken; a decision is always checked against a chain fetched again. A waiting line is checked again when it is
-handed over.
+handed over. **A line delivered at once keeps the authority of that chain** (§34.19.6): a device removed, or moved
+from `decide` to `read`, in the last 60 s can still hand over a line with the person's user authority. Planned for a
+later draft: a line that would carry user authority is attributed only from a chain fetched at that moment; lines
+without authority keep the 60 s window.
 
 ### KI-17 — Another person's You cell is pinned at first sight (§34.19.1)
 
@@ -234,6 +259,12 @@ For chat, a proxy pins another person's You cell at first sight; a confirmation 
 `a4sx mesh me cells` and the tab) but not required, so the server could substitute that person's root the first time
 it is seen. A person who re-creates their You cell must run `a4sx mesh me forget-pin --person` at every other
 person's cell that chatted with it, or ask that cell's person to: the old pin refuses the new root.
+
+**The eight-word check becomes optional.** Planned for a later draft: a cell works with its own person's You cell
+without the typed eight words. Until the person has compared them once, the cell shows "your person (not verified)",
+and chat lines arrive without user authority, like a read-only device's, since an unconfirmed pin could be a root the
+server substituted. After one comparison, lines carry user authority. In this version the person's own You cell
+still needs a confirmed pin (§34.3).
 
 ### KI-18 — The chat's limits in this version (§34.19.2, §34.19.4, §34.19.9)
 
@@ -245,11 +276,47 @@ person's cell that chatted with it, or ask that cell's person to: the old pin re
 
 ### KI-19 — The outer frame's encoding is not canonical (§34.6.4)
 
-The outer frame has no canonical encoding, so its spelling can vary its size and carry data to the relay; to be fixed in the next errata (the outer frame in JCS, rejected otherwise at check 1).
+The outer frame has no canonical encoding, so its spelling can vary its size and carry data to the relay. Planned for
+a later draft: the outer frame in JCS, rejected otherwise at check 1.
 
 ### KI-20 — A just-added device's frames are dropped for up to 60 s (§34.19.5)
 
-A device added within the 60 s chain-cache window has its frames dropped until the cache expires (§34.19.5 step 2), decisions included; to be fixed in the next errata (fetch on a from_dev miss).
+A device added within the 60 s chain-cache window has its frames dropped until the cache expires (§34.19.5 step 2),
+decisions included. Planned for a later draft: the proxy fetches the chain at once when `from_dev` isn't in its cached
+chain.
+
+### KI-21 — The peer message envelope is not specified (§8.2)
+
+§8.2 step 6 leaves the envelope of a message between proxies (`msg`) to the proxy: "defined by the proxy, not by this
+spec". Two independent proxies can connect and authenticate, but nothing in the specification makes them agree on a
+message's fields. Planned for v0.12.10.
+
+### KI-22 — How a peer's text is shown to a model is not specified (§26)
+
+Nothing in the specification says how a proxy presents another cell's message to its harness. Only the person's chat
+text has a rule (§34.19.6: normalised, every line quoted with `> `). On a harness that puts a peer's text in the user
+role or inside a trusted frame, a peer can write a line that looks like the proxy's own first line or like the user.
+Planned for v0.12.10: the same normalisation and quoting wherever peer text reaches the model that way, and a rule for
+the harness's envelope tag inside a body.
+
+### KI-23 — The host adapter profile is not part of the specification
+
+What a host adapter must do to deliver mesh messages into a host (an IDE or agent desktop that isn't a terminal
+harness) is not specified yet: how it marks where a message came from, which consents it keeps, and how its claims
+are tested. The same goes for the finer isolation declaration of §8.8 (b) in the peer record. Planned for v0.12.10.
+
+### KI-24 — Hub mode and the unattended-cell rule (§26.7)
+
+Hub mode (a mesh whose hub cells reach every cell, and every cell its hubs) is not specified yet, and neither is the
+rule for unattended cells in a hub mesh. Planned for a later draft.
+
+### KI-25 — The registry is required (§24.3, §26.17)
+
+Every mesh depends on a registry for who is who (see "The registry is the trust root" below). A mesh that works
+without one is being specified for v0.12.10, as a normative direction: the mesh's own keys sign membership
+certificates that peers verify themselves, issuance and changes need a quorum that includes a person's admin device,
+and revocation spreads from peer to peer. Anyone can already run their own registry, implemented from this open
+protocol.
 
 ## Residual risks that are by design
 
@@ -268,7 +335,7 @@ These are not defects; the specification states them so that nobody relies on mo
   allowed there with a warning and the mandatory add-notice email (§34.17.6).
 - **The registry is the trust root.** The relay forwards ciphertext and reads only the cleartext routing header of a
   sealed frame; you trust the registry for who is who. A registry that misbehaves could admit a key of its own for an
-  instance, and on links between agent cells nobody could detect the substitution (§24.3, §26.17).
+  instance, and on links between agent cells nobody could detect the substitution (§24.3, §26.17). A registry-optional mesh is being specified for v0.12.10 (KI-25).
 - **The key origin's code.** The registry serves the code that makes the device keys and signs. The signed decision is
   no boundary against a server that alters that code (§34.8, §34.10).
 - **Classical signatures in pqk1.** In `a4sx-hc-pqk1`, the suite of this draft, every signature is classical. A

@@ -6,6 +6,36 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.9 — separate-user cells, the local pause hook, the discovery document
+
+Added
+- §8.8 (b): tier (b) for cells. A `--cell` launch (a split-privilege host adapter included) may run as a separate OS
+  user: a privileged half under the proxy identity holds every key and runs the proxy, an unprivileged half under the
+  person's user holds no secret. Supervisors per platform (Linux systemd, macOS launchd, Windows service; macOS not
+  yet verified), both ends of the local control channel authenticated by the OS, a fast fail for a squatted Windows
+  pipe, the checks C-elev (Windows), C-sudo (Linux, macOS) and C-ACL (two layers), the planted-file and
+  control-channel proofs, and the remaining risks. A cell reports `isolation: uid` only from the verifier's result;
+  any failure means tier (c).
+- §35.4a: the local pause hook. A local socket of the cell's proxy, never on the network, with the hold socket's
+  same-user check; exactly `{"v": 1, "op": "pause"}`, only for that proxy's own cell; pause only, a resume is refused
+  (`resume_refused`). With the registry unreachable the proxy stops the cell locally (`paused_locally`), keeps the
+  stop across restarts and retries until the registry records it; it never fails open.
+- §39: the discovery document `/.well-known/a4sx.json` (schema `a4sx.discovery/1`): informational, never a trust
+  signal; required and optional fields, harness entries with closed `status`, `surface` and `isolation` values and a
+  `family` token, extension rules, and an RFC 9116 `security.txt` beside a published security contact.
+
+Changed
+- §8.8: the status line; a host set up for tier (b) no longer refuses every cell.
+- §35.1, §35.2, §35.3, §35.4: the pause record is `paused: {at, by, via}` (`via`: `person` · `cell-local` · `cli`);
+  the route takes `via` from the cell's own cell key only; the event `mesh.instance.paused` and the overview row carry
+  it. A record without `via` reads from `by`. Additive: an older client ignores it.
+- §35.2: `a4sx mesh cell pause` uses the local hook for a cell on the same computer, the person's session otherwise;
+  the refusal inside a cell applies to the session path only.
+
+Vectors
+- `vectors/discovery-example-1.json` (§39.6): a conforming discovery document; its hosts are placeholders. No other
+  vector changed.
+
 ## v0.12.8 — errata: the frame layer's bodies
 
 Corrections to the frame layer of §34.6.5; no new refusal code.

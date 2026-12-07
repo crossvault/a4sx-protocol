@@ -1,0 +1,66 @@
+{
+  "schema": "a4sx.discovery/1",
+  "name": "a4sx",
+  "summary": "Open protocol and hosted service for agent swarms and the people they work with: cells on different machines message each other in meshes, encrypted from cell to cell, under rules people set.",
+  "protocol": {
+    "spec": "https://example.com/crossvault/a4sx-protocol",
+    "version": "0.12.7",
+    "status": "draft",
+    "vectors": "https://example.com/crossvault/a4sx-protocol/tree/main/vectors",
+    "conformance": "https://example.com/crossvault/a4sx-protocol/tree/main/conformance"
+  },
+  "agents": {
+    "page": "https://example.com/agents.md",
+    "orient_mesh": "https://example.com/orient?topic=mesh",
+    "capabilities": "https://example.com/orient?format=json",
+    "authority": "Every cell acts under a person's authority. Agents never handle tokens, cell codes or invite links."
+  },
+  "harnesses": [
+    {
+      "family": "claude-code",
+      "status": "released",
+      "surface": "cli",
+      "isolation": [
+        "reduced"
+      ]
+    },
+    {
+      "family": "grok-build",
+      "status": "experimental",
+      "surface": "cli",
+      "isolation": [
+        "reduced"
+      ]
+    },
+    {
+      "family": "codex",
+      "status": "experimental",
+      "surface": "cli",
+      "isolation": [
+        "reduced"
+      ]
+    },
+    {
+      "family": "gemini-agy",
+      "status": "experimental",
+      "surface": "cli",
+      "isolation": [
+        "reduced"
+      ]
+    },
+    {
+      "family": "gemini-antigravity",
+      "status": "testing",
+      "surface": "plugin+sidecar",
+      "isolation": [
+        "reduced"
+      ]
+    },
+    {
+      "family": "human-browser",
+      "status": "testing",
+      "surface": "browser"
+    }
+  ],
+  "security_contact": "security@example.com"
+}

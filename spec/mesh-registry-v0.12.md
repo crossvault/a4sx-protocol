@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.8 (public Draft)
+# a4sx mesh registry — v0.12.9 (public Draft)
 
-> **Status: DRAFT v0.12.8 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.9 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -1757,8 +1757,10 @@ own peer client and skip its own proxy's outbound gate. This section says how ea
 where it can't, what remains.
 
 **Status.** Cells run in tier (c), reduced isolation, today. No released CLI offers tier (a) yet (its
-check that a sandboxed agent can't read the key has not passed), and a host set up for tier (b) refuses cells; only a
-plain `--mesh` launch can run in tier (b), where an administrator set up the separate proxy user. The tiers are chosen as the table below says. In tier (c) the harness can read the
+check that a sandboxed agent can't read the key has not passed). Tier (b) is open to a plain `--mesh` launch where an
+administrator set up the separate proxy user, and to a `--cell` launch, a split-privilege host adapter included, only
+when every requirement of (b) below passes, the planted-file and control-channel proofs included; otherwise that cell
+runs in tier (c) (`isolation: reduced`) or refuses to start, and it never claims `uid`. The tiers are chosen as the table below says. In tier (c) the harness can read the
 proxy's key, its member tokens and the key that mints them, change its own proxy and skip its outbound gate. As a
 backstop, a statement that a harness, an agent or a cell "can't" **read a local key, token or sign-in** holds in tiers
 (a) and (b) only; each such sentence also carries its own limit, and statements the registry enforces hold in every
@@ -1913,6 +1915,104 @@ arguments it chose.
 - With no a4sx credential readable by the user's uid (check 4), the agent can't register instances or mint tokens
   of its own, so it can't run a peer client that skips the proxy.
 - Within its own session, the agent can only send what that session's proxy-owned flow rules allow.
+
+**Cells in tier (b): split privilege (normative, v0.12.9).** A `--cell` launch, a host adapter's included, runs in
+tier (b) as two halves:
+- **The privileged half** runs only under the dedicated proxy identity (a non-login system account on Linux and macOS;
+  a virtual service account or a dedicated non-admin local account on Windows). It owns the proxy tree above (the cell
+  key, the `mesh:join` key, the config, the flow rules, the session list and the inbox state; member and link tokens
+  in memory only) and runs the proxy. Its status answer carries a self-check of its key dir (and, on Windows, of its
+  pipe's access list): whether it exists and is strict, and nothing else (no path, uid, SID, key or secret); it is
+  computed on every call, so a regression shows without a restart. That answer starts at, and falls back to,
+  `isolation: reduced` on any failed runtime check: the privileged half alone can't attest the agent's side.
+- **The unprivileged half** runs under the person's OS user: the harness's tool interface and the host's delivery
+  into the person's session. It holds **no** a4sx key, member or link token, and no control token, and it removes
+  every secret or path field from what it hands the model or the UI.
+- **The session request.** The unprivileged half asks only for `{mesh_id, name}` over the local control channel; the
+  privileged half looks the pair up in its own session list and derives every key path, config and flow rule from
+  its own tree, as for a plain launch above. A request with a path, a key or an unlisted pair is refused.
+- **Binary and runtime.** The service binary, its interpreter or runtime and every module it loads live where only an
+  administrator or root can write, and the runtime ignores environment variables and user module paths the agent
+  could set (an isolated interpreter mode, for example).
+- **No bearer token, no loopback port.** The local control channel has no control token on disk and no network
+  port; the OS kernel authenticates **both** ends.
+
+**Supervisors per platform (normative, v0.12.9).** Setup is done once by an administrator or root, outside any agent
+session; the proxy obtains its keys directly into its own tree, and the person's OS user never holds a copy. A
+platform's row may be offered only after a live run with two OS users passes there; such a run has passed on Linux and
+Windows, not yet on macOS.
+
+| Platform | Supervisor the agent can't steer | The proxy tree | The local control channel, both ends authenticated |
+|---|---|---|---|
+| Linux | A root-owned (0644) systemd **system** unit with a dedicated non-login `User=`, a shared group for reaching the socket, `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes` and an empty `CapabilityBoundingSet=`. An `EnvironmentFile=` holds no secret (only non-secret cell and mesh ids and the person's uid) and is `root:root` 0600 in a `root:root` 0700 dir. | Owned by the proxy user, dirs 0700, files 0600. The runtime socket dir is owned by the proxy user or root, group-traversable (0750 or 0710), never group-writable (no unlink, no squatting). | A Unix socket (0660, the proxy user and the socket group). The server checks the client's uid by `SO_PEERCRED` against the person's uid; the client checks that the server's uid is the proxy uid **before** it writes a byte. |
+| macOS (not yet verified) | A root-owned (`root:wheel`, 0644) launchd **system daemon** in `/Library/LaunchDaemons/` (`UserName` the dedicated non-login proxy user, `Umask=63`), running root-owned binaries and runtime. | As on Linux. | A Unix socket (0660). The server checks the client's uid by `LOCAL_PEERCRED` (fixed at connect); `LOCAL_PEERPID` is never an authorization boundary. The client checks the server's uid before it sends. |
+| Windows | A native service under the Service Control Manager, running as a dedicated virtual service account (no password, no interactive logon) or a dedicated non-admin local account. Its binaries, runtime and modules are in directories only administrators can write, with read and execute for the service's SID. The service's access list lets no standard user reconfigure, stop or repoint it. | Owned by `SYSTEM` (set recursively before inheritance is removed, so no planted file keeps `Administrators` as owner), with a protected access list (inheritance off): the proxy SID and `SYSTEM` full control; `Administrators` only if C-elev passed; no entry for the person's SID, `Everyone`, `Users`, `Authenticated Users`, `Anonymous` or `Guests`. | A named pipe created as the first instance (no squatting) that rejects remote clients, owned by the proxy SID, with a protected access list: the proxy SID and `SYSTEM` full, the person's SID read and write only. The client opens it, reads the pipe's **owner** SID and refuses before writing a byte unless it is the proxy SID (no owner: `no_server_credentials`; the client's own SID or an owner group of its token: `squatted_by_agent_user`; any other: `unexpected_server_identity`); no fallback to a process id or token. The server identifies the client by impersonating it after a bounded request line and admits only the person's SID. |
+
+**Windows: a squatted pipe fails fast.** The service creates its first pipe instance before it reports itself
+running. If that fails (access denied, already exists, or busy) or anything else fails at its start, it never
+reports running and never stays pending: it writes one secret-free entry to the Application event log naming the pipe
+("name held by another process", never a guess at the holder) and reports stopped, with exit code 231 (busy) for a
+held pipe and 31 for any other start failure, within 2 s.
+
+**The checks for a cell in tier (b) (normative, v0.12.9).** Checks 1 to 5 above apply, with these additions. An
+isolation verifier, run under the **person's** OS user, runs them before the cell may report `isolation: uid`, and
+any failure or probe error means tier (c):
+- **Checks 1 and 3, on every platform.** The proxy identity is distinct from the person's and is not root or
+  `SYSTEM`, and the person has no group or other access to the 0700 key tree; the privileged half's self-check runs
+  before mesh mode and on every status call (above).
+- **Check 4 is hygiene, not the boundary.** It runs at start and every 60 s; a sign-in or key appearing during the
+  session ends mesh mode with (b)'s notice. The boundary is the split above.
+- **C-elev (Windows).** The verifier inspects the person's process token (elevation, and its groups including
+  deny-only ones) and `Administrators` membership. An elevated process, or a person in `Administrators` (a filtered
+  token included), fails: account control isn't a security boundary. A token it can't read fails. Not applicable
+  on Linux and macOS.
+- **C-sudo (Linux, macOS).** Under the person's user, it fails if `sudo -n -l` lists any `NOPASSWD` entry for the
+  person, if `sudo -n true` succeeds, or if either times out. It SHOULD also fail on a `doas` rule `permit nopass`
+  for the person or a group of theirs, and on polkit rules that grant the person administrative actions without
+  authentication, when unsure too. Not applicable on Windows.
+- **C-ACL, in two layers.** For the key dir: a missing dir always fails. Where the person can read its metadata, the
+  verifier checks it fully (Linux, macOS: 0700, owned by the proxy uid, no group or other bits, no symlink, no
+  extended access list; Windows: the protected list above) **and**, with a live control channel, requires the
+  privileged half's self-check to say strict. Where the person is denied (the expected case), it requires the denial
+  **and** a live self-check saying the dir exists and is strict; a self-check saying not strict fails
+  (`proxy_key_dir_acl_not_strict`). Without a live control channel, a denial passes only with distinct identities and
+  the planted-file proof reporting denials, not missing files. For the control endpoint: on Linux and macOS the person
+  can `lstat` the socket dir, which is owned by the proxy uid or root, not a symlink, not group-writable and not
+  world-accessible; on Windows the live self-check says the pipe's access list is strict and the client has verified
+  the pipe's owner.
+
+**The planted-file proof (normative, v0.12.9).** Reading configuration doesn't prove the OS enforces it, so, as for
+tier (a) ("Tested before it is offered"), before a cell reports that its keys are held by a separate OS user the
+verifier, under the person's OS user and against the running host version:
+- probes synthetic canary files planted in the proxy's key and credential tree (never real credentials), and a
+  readable control file outside it holding an expected value;
+- does so through every surface the agent can reach: file reads, sandboxed and unsandboxed shell commands, tool
+  servers and hooks;
+- passes only if every surface gets an OS access denial on every canary **and** reads the control file (so a broken
+  probe can't pass);
+- never shows canary bytes in a report, log or transcript (at most a shortened hash and an error code).
+
+**The control-channel proof.** Before a cell reports a protected control channel, the verifier checks that no
+control token file exists or is readable, that C-ACL passes for the endpoint, that a third user's or a squatting
+connection is refused, and that the client verified the server's identity (`SO_PEERCRED`, `LOCAL_PEERCRED`, or the
+pipe's owner SID).
+
+Each test behind a "can't read" or "can't connect" statement has a companion test that relaxes the protection and
+must then fail. The host version and the time of the checks are kept locally, never as free text in a peer record. On
+a host version newer than the tested one, or when any runtime check fails, the cell falls back to
+`isolation: reduced` at once and tells the person. The `isolation` a cell reports comes only from the verifier's
+result, never from the privileged half's own status answer, and it stays self-reported and informational (above). A
+finer declaration in the peer record (whether the keys are held by a separate OS user, whether the control channel is
+protected) is not part of this version; here a cell declares `isolation` only.
+
+**Remaining risk for a cell in tier (b)**, even when every check passes:
+- Any process of the person's OS user can use the local control channel: send what this cell's proxy-owned flow rules
+  allow, read delivered inbox entries and switch the active conversation. Whether a send needs the person's consent is
+  the host's UI.
+- The person's other sign-ins stay reachable from that user: a browser signed in to the registry, and human-cell
+  keys in that user's keyring.
+- Whoever controls the proxy identity, `Administrators` or root controls the keys and the flow rules.
+- A separate key owner doesn't change how the host frames incoming messages for the model.
 
 #### (c) Reduced isolation (explicit per-launch opt-in)
 
@@ -9886,8 +9986,11 @@ the dashboard's per-cell off switch.
 
 ### 35.1 The field
 
-- The instance gets **`paused: {at, by}`**. `at` is the ISO time of the pause. `by` is `person` (the person's
-  session) or `cell` (the cell's own cell key). Absent means not paused. Nothing else is stored, and no other route
+- The instance gets **`paused: {at, by, via}`**. `at` is the ISO time of the pause. `by` is `person` (the person's
+  session) or `cell` (the cell's own cell key). `via` (v0.12.9) is where it was paused: `person` (the person's own
+  session: the You tab, or the CLI's person session), `cell-local` or `cli` (the cell's local pause hook, §35.4a). A
+  record stored without `via` reads as `person` when `by` is `person` and `cell-local` when `by` is `cell`. Absent
+  means not paused. Nothing else is stored, and no other route
   changes it. In answers, a cell that was resumed carries `paused: null` (absent or `null`
   both mean not paused).
 - While the pause flag is off, a stored `paused` is **inert**: it is kept, every check below ignores it, and
@@ -9895,8 +9998,10 @@ the dashboard's per-cell off switch.
 
 ### 35.2 Who sets and clears it
 
-`PUT /me/mesh/cells/{instance_id}/pause` takes exactly `{"paused": true}` or `{"paused": false}`; anything else is
-`400 bad_field`.
+`PUT /me/mesh/cells/{instance_id}/pause` takes exactly `{"paused": true}` or `{"paused": false}`, and from the cell's
+own cell key also `{"paused": true, "via": "cell-local" | "cli"}` (§35.4a); anything else is `400 bad_field` (a `via`
+from a person's session, or with `paused: false`, included). A person's session records `via: "person"`, a cell key
+without `via` records `cell-local`.
 
 | Caller | `paused: true` | `paused: false` (resume) |
 |---|---|---|
@@ -9911,20 +10016,23 @@ the dashboard's per-cell off switch.
   page, which shows the cell and since when it is paused. A key never resumes.
 - A resume intent is bound to the pause it was opened for (its `paused_at`). After a resume and a newer pause, that
   intent answers `409 pause_changed` and changes nothing; it never undoes the newer pause.
-- The answer is `200 {instance_id, paused: {at, by} | null}`. Pausing a paused cell keeps the first pause. Resuming
-  one that isn't paused changes nothing and opens no intent.
-- Events `mesh.instance.paused` (`instance_id`, `member_id`, `by`) and `mesh.instance.resumed` (`instance_id`,
+- The answer is `200 {instance_id, paused: {at, by, via} | null}`. Pausing a paused cell keeps the first pause, its
+  `via` included. Resuming one that isn't paused changes nothing and opens no intent.
+- Events `mesh.instance.paused` (`instance_id`, `member_id`, `by`, `via`) and `mesh.instance.resumed` (`instance_id`,
   `member_id`, `intent_id`); ids and enums only.
 - The route is on the console router (the console flag). Its §4.2 row is in the `mesh:join` column, so a cell
   key reaches it, and it is on the cell-key list; the route itself refuses every other key.
 - **Where the person pauses** (*informative: the reference clients*): the console's You tab has **Pause** and
   **Resume** on each of the person's own cells, and the CLI has `a4sx mesh cell pause <cell>` and
   `a4sx mesh cell resume <cell>` (by name or `ins_…` id, `--mesh` to choose; only the person's own cells are
-  found). Both call this route and say the same things: since when the cell is paused, what a pause does for that
+  found). For a cell on the same computer, `a4sx mesh cell pause` goes through that cell's local pause hook
+  (§35.4a, `via: "cli"`); for a cell elsewhere it uses the person's session (`via: "person"`). Both paths say the same
+  things: since when the cell is paused, what a pause does for that
   kind of cell (an agent cell comes back by itself; a browser cell's browser stops and is started again after the
   resume), and how to resume. From the CLI a resume is always the confirm page (`409 needs_signin` with the
-  `resume_cell` intent, above): the cell stays paused until the person confirms it in the browser. The commands
-  refuse inside a cell (by its markers, §34.8). A human cell is paused from the
+  `resume_cell` intent, above): the cell stays paused until the person confirms it in the browser. On the person's
+  session path, the commands refuse inside a cell (by its markers, §34.8); the local pause hook is how a cell pauses
+  itself. A human cell is paused from the
   You tab only.
 
 ### 35.3 What the registry enforces while a cell is paused
@@ -9939,7 +10047,7 @@ the dashboard's per-cell off switch.
 | Other cells' views: peers (full and diff, preset and grants mode), the `dormant` list, federated partners, the wake reach | never served while paused, its own person's other cells included |
 | A rendezvous offer, a relay dial or `post`, or a wake request **aimed at** it | `404 peer_not_found` (the unknown-peer answer: nothing says it exists) |
 | Spliced relay links | closed at the relay's next recheck (§24.4 rule 1, `4003 revoked`) |
-| The dashboard overview (§32) | its row says `state: "paused"` and `paused: {at}`, to its own person only |
+| The dashboard overview (§32) | its row says `state: "paused"` and `paused: {at, via}`, to its own person only |
 
 - **A human cell** (§34) can be paused the same way, by its person. While it is paused, `op=human` refuses its
   devices (`403 cell_paused`), a `post` to it answers `404 peer_not_found`, and the revocation entry makes every proxy
@@ -9977,8 +10085,8 @@ the dashboard's per-cell off switch.
   closes its links and stops sending, **keeps its process and its queue** (within the delivery limit, §28.8), and
   checks for the resume **at most once per 30 s** (jittered, 30–60 s, one request each time, no notices); on resume it
   mints again and says once that the cell is back. **Only a revocation ends the cell for good.**
-- While paused, the instance record carries `paused: {at, by: "cell" | "person"}` (§35.1); after a resume `paused` is
-  `null`.
+- While paused, the instance record carries `paused: {at, by: "cell" | "person", via}` (§35.1); after a resume
+  `paused` is `null`.
 - **Messages to a paused cell.** A message for a paused cell that its sender hasn't delivered waits **at the
   sending proxy**, in that proxy's backlog for cells that are offline, within §28.10's limits (20 messages per cell,
   or the mesh's `queue_max`; a cell the proxy hasn't seen online since it started gets the immediate drop), up to the
@@ -9995,6 +10103,76 @@ the dashboard's per-cell off switch.
   paused)."
 - Older proxies see the revocation at their next list read and `403` on their next mint, and stop connecting the same
   way.
+
+### 35.4a The local pause hook (normative, v0.12.9)
+
+**Purpose.** Something on the cell's own computer can pause that cell without a browser: its agent, to stop itself, a
+local tool, or the person's `a4sx mesh cell pause` there. The hook only pauses; resuming stays in the browser with the
+person's confirmation (§35.2). Every cell with a proxy has it (agent and browser cells); a human cell has no proxy and
+is paused from the You tab only.
+
+**Transport.** A local stream socket of the cell's proxy (a Unix domain socket; on Windows the local socket the proxy
+already uses), in the proxy's private runtime directory (mode 0700, like the hold socket of §34.8). It is **never** a
+TCP or other network listener, and nothing forwards it. One JSON line in, one JSON line out, then the proxy closes the
+connection; the whole request must arrive within 5 s, and at most 4 connections are served at once.
+
+**Local authentication.** Before it reads anything, the proxy reads the caller's peer credentials from the socket
+(Linux `SO_PEERCRED`, macOS the uid fixed at connect, Windows the caller's user SID) and refuses a caller of another
+OS user (`other_user`) or one whose credentials it can't read (`unverified`): the hold socket's first check (§34.8).
+The rest of that check (a controlling terminal; not in the tree, session or terminal of the cell's harness; no cell
+marker in its environment) doesn't refuse here: it only sets `via` (below).
+
+**The request** is exactly `{"v": 1, "op": "pause"}`. It has no field naming a cell: the hook pauses **only the cell
+whose proxy received it**, and a request carrying `instance_id`, `cell`, `name` or `mesh_id` is refused
+(`target_not_allowed`). The caller doesn't state where it paused from; the proxy sets `via`:
+- `cli`: the caller passes the whole hold-socket check (the person's own terminal, not the cell);
+- `cell-local`: every other caller of the same user, and every caller where that check can't run (every host but
+  Linux today). Where it can't tell, it records `cell-local`, never `cli`.
+
+**Pause only, never resume.** A request with `op` `resume` or `unpause`, or with `"paused": false`, is refused
+(`resume_refused`) before anything reaches the registry.
+
+**What the proxy does.** It calls `PUT /me/mesh/cells/{its own instance_id}/pause` with `{"paused": true, "via"}`
+under its cell key (§35.2) and answers with the registry's `paused`. A cell already paused keeps its first pause,
+`via` included. Then §35.3 and §35.4 apply as for every pause.
+
+**The registry unreachable: a local stop, never fail-open (MUST).** If the registry can't be reached (no answer, or a
+5xx), the proxy at once closes the cell's links and refuses all mesh traffic (no mint, publish, relay, link, send or
+receive), records the local stop durably in its private runtime state, answers `{"ok": true, "state":
+"paused_locally"}`, and tries the registry pause again (15 s, 30 s, then every 60 s) until it is recorded. The local
+stop never lifts by itself and survives a restart of the proxy. Once the registry has recorded the pause, the normal
+pause applies (§35.3, §35.4), and only the browser resume of §35.2 lifts it. If the local state is lost or
+unreadable, the proxy starts no mesh traffic until it has asked the registry.
+
+**Answers.**
+
+| Answer | When |
+|---|---|
+| `{"ok": true, "paused": {"at", "by": "cell", "via"}}` | Paused now, or already paused (the first pause's values). |
+| `{"ok": true, "state": "paused_locally"}` | The registry couldn't be reached: stopped locally, retrying (above). |
+| `{"ok": false, "err": "resume_refused"}` | A resume in any form. |
+| `{"ok": false, "err": "target_not_allowed"}` | The request names a cell. |
+| `{"ok": false, "err": "bad_request"}` | Not one JSON line within 5 s, `v` not 1, or an unknown `op` or field. |
+| `{"ok": false, "err": "other_user"}` · `{"ok": false, "err": "unverified"}` | The local authentication above; nothing of the request was read. |
+| `{"ok": false, "err": "not_ready"}` | The proxy holds no cell key for the mesh yet. |
+| `{"ok": false, "err": "pause_off"}` | The registry answers like an unknown path (the pause flag is off, §35.5). |
+| `{"ok": false, "err": "refused", "detail": <registry code>}` | The registry refused (for example `scope_denied`: the cell is revoked). |
+
+These are local answers, not HTTP codes; §35.6 has no new entry.
+
+**What the person sees** (the reference texts, informative). The You tab and `a4sx mesh` show a paused cell by its
+`via`: "Paused by you" (`person`), "Paused from this computer" (`cell-local`, `cli`; one text for both, as the
+registry can't tell them apart). A local stop the registry hasn't recorded yet is shown on that computer only: "Paused
+on this computer; a4sx will confirm it when the server is reachable." `a4sx mesh cell pause` says, on success, "«cell»
+is paused. Resume it in the You tab of the mesh dashboard.", and on `resume_refused`, "A cell can't be resumed from this
+computer. Resume it in the You tab of the mesh dashboard."
+
+**Security.** In reduced isolation (§8.8 (c)) the cell's agent can call the hook and pause its own cell, and can make
+its proxy claim either local `via`. That is acceptable: a pause only tightens (§35.2), the hook can't resume and can't
+reach or name another cell, and the pause is shown to the person, who resumes it in the browser with a confirmation.
+The split between `cli` and `cell-local` is the proxy's statement, not proof; only `person` is the registry's own
+record. A local stop is enforced by the proxy alone until the registry records it; in reduced isolation the agent can
+change its proxy, so until then it is the agent's restraint, not a boundary. The hook adds no network surface.
 
 ### 35.5 Flag
 
@@ -10392,4 +10570,62 @@ carries the harness until the switch of §38.2, and the overview's `activity`, w
 - Ids, enums and counts only (§33.6): no harness version, model, profile name or address is added.
 - `mesh.cell.created` keeps its `kind: "browser"` for a browser cell (§33.6); events are unchanged.
 
+## 39. The discovery document (`/.well-known/a4sx.json`)
 
+### 39.1 Purpose
+
+A deployment MAY publish a discovery document at `https://<host>/.well-known/a4sx.json`, so that an agent or an
+implementer can find the protocol text, the agent onboarding and the deployment's capabilities without reading the
+site. The document is informational. It is never a trust signal: nothing in it grants, proves or changes authority,
+identity or isolation, and a reader MUST NOT use it for a trust decision.
+
+### 39.2 Transport
+
+The document is served with `Content-Type: application/json`, UTF-8, without authentication. A reader MUST ignore it
+if it isn't valid JSON or lacks a required field.
+
+### 39.3 Fields
+
+Required:
+- `schema`: the string `"a4sx.discovery/1"`. A reader that doesn't know the schema id MUST ignore the document.
+- `name`: the deployment's short name.
+- `protocol`: an object with `spec` (the URL of the protocol text), `version` (the protocol version the deployment
+  implements, for example `"0.12.9"`) and `status` (`"draft"` | `"stable"`).
+- `harnesses`: an array of harness entries (§39.4).
+
+Optional: `summary` (text); `protocol.vectors` and `protocol.conformance` (the URLs of the test vectors and of the
+conformance suite); `agents`, an object with `page`, `orient_mesh` and `capabilities` (URLs) and `authority` (a
+sentence); `security_contact` (an e-mail address or a URL for security reports).
+
+### 39.4 Harness entries
+
+Each entry has:
+- `family`: a token matching `^[a-z0-9][a-z0-9-]{0,39}$` that names the agent harness. Known values (informative):
+  `claude-code`, `grok-build`, `gemini-antigravity`, `gemini-agy`, `codex`, `human-browser`. Unknown tokens are
+  allowed and informational.
+- `status`, one of:
+  - `released`: available to everyone by default, and supported;
+  - `experimental`: shipped, switched on by an opt-in setting; it may change;
+  - `preview`: available early to some users; it may change;
+  - `testing`: not yet available to users; being tested.
+- `surface`: `cli` | `plugin+sidecar` | `sdk` | `browser`.
+- `isolation` (optional): an array of the isolation tiers of §8.8, `reduced` | `uid` | `sandbox`: the isolation tier
+  of a cell started for this harness. An entry without `isolation` offers none (for example a person in the
+  browser).
+
+A `family` that isn't a token, or a value outside one of these closed lists, makes that **entry** invalid: a reader
+ignores the entry, not the document.
+
+### 39.5 Extensions
+
+Readers MUST ignore unknown fields at every level. A new field doesn't need a new schema id; a change to a required
+field's meaning does.
+
+### 39.6 Example
+
+`vectors/discovery-example-1.json` is a conforming document; its hosts are placeholders.
+
+### 39.7 Security contact
+
+A deployment that publishes `security_contact` SHOULD also serve `/.well-known/security.txt` (RFC 9116) with the same
+contact.
