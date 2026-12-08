@@ -57,6 +57,14 @@ def test_the_example_is_a_conforming_document():
     assert doc["security_contact"] == "security@example.com"
 
 
+def test_the_examples_version_is_this_spec_version():
+    """v0.12.10 erratum (§39.6): the example's `protocol.version` is the version of the spec text it ships with."""
+    head = (Path(__file__).resolve().parents[1] / "spec" / "mesh-registry-v0.12.md").read_text().splitlines()[1]
+    m = re.match(r"^# a4sx mesh registry — v(\d+\.\d+\.\d+) \((?:public )?Draft\)$", head)
+    assert m, head
+    assert json.loads(VEC.read_text())["protocol"]["version"] == m.group(1)
+
+
 def test_what_a_reader_ignores():
     base = json.loads(VEC.read_text())
     assert read(json.dumps({**base, "schema": "a4sx.discovery/2"}).encode()) is None

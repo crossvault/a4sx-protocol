@@ -82,7 +82,7 @@ def test_the_tree_carries_no_internals():
 @pytest.mark.req("MR-SUITE-1")
 @pytest.mark.parametrize("sample, bad", [
     ("see https://registry.example.com/meshes", False),
-    ("ssh to box.internal-host.de", True),
+    ("ssh to build-box.internal", True),
     ("mail ops@company.example.org", True),
     ("listens on 10.1.2.3:443", True),
     ("doc range 192.0.2.10", False),

@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.9
+# Known issues — a4sx mesh registry DRAFT v0.12.10
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
 are known and open; each names the section it affects.
@@ -110,9 +110,11 @@ email goes out. The specification has no rule for that case.
 
 The reference implementation doesn't implement the §35.4a local pause hook or the §8.8 (b) split for cells yet.
 
+The reference implementation implements none of §40 (the registry-optional mesh) yet.
+
 ### KI-3 — What the vectors don't cover
 
-The vector files and their reference layouts follow v0.12.9: the 60 s delivery skew (HC-N36, HC-N37, PQ-N62), the
+The vector files and their reference layouts follow v0.12.10: the 60 s delivery skew (HC-N36, HC-N37, PQ-N62), the
 suite labels of §34.15.1, `fido-u2f` attestation with ACKIs (PQ-15, PQ-N63…PQ-N69), attestation validity at the
 record's signed `at` (checked by a reference-layout test only), an `upgrade` that keeps its credential without a
 second creation check, the person's chat with the shared padding steps (PQ-16…PQ-23, PQ-N70…PQ-N78, all pqk1), and
@@ -137,9 +139,12 @@ a new run of the generators gives new ciphertexts and signatures that verify the
 and the generators need the published upstream test vectors as inputs. The tests check the checked-in files; they
 don't show that an independent implementation derives them.
 
-**Only the human cell has wire vectors.** There are none yet for canonical JSON, the proof of possession, member
-tokens, peer records, the §8.2 hello, `via` sessions, the relay or the hybrid link key exchange of §36. An independent
-implementation of those parts has nothing to check its bytes against; planned for a later draft.
+**Wire vectors outside the human cell are few.** Besides §34's, there are vectors for the proxy message envelope
+(§8.2a, `vectors/peer-envelope.json`, with one `via` signature), for a peer's text as a harness shows it (§26.20,
+`vectors/peer-text.json`) and for the host adapter profile's typed peer part (§41.A.7). There are none yet for
+canonical JSON, the proof of possession, member tokens, peer records, the §8.2 hello, the relay or the hybrid link key
+exchange of §36; planned for a later draft. The envelope vectors are written from the specification, not captured
+from a running proxy.
 
 **No vector runner.** There is no command an implementer runs to check their implementation against the vector files.
 The tests in `vectors/` check the reference layouts only. Planned for a later draft, with the vectors above.
@@ -285,38 +290,40 @@ A device added within the 60 s chain-cache window has its frames dropped until t
 decisions included. Planned for a later draft: the proxy fetches the chain at once when `from_dev` isn't in its cached
 chain.
 
-### KI-21 — The peer message envelope is not specified (§8.2)
+### KI-21 — The peer message envelope's open points (§8.2a)
 
-§8.2 step 6 leaves the envelope of a message between proxies (`msg`) to the proxy: "defined by the proxy, not by this
-spec". Two independent proxies can connect and authenticate, but nothing in the specification makes them agree on a
-message's fields. Planned for v0.12.10.
+The envelope of a message between proxies is specified in §8.2a since v0.12.10. Its open points are listed there:
+among them, a message on a direct or relay link carries no signature of its own (the link authenticates it; only a
+`via` session signs each message), the shape of `msg_id` is not yet one fixed form, and whether the body's cap counts
+characters or bytes is undecided.
 
-### KI-22 — How a peer's text is shown to a model is not specified (§26)
+### KI-22 — Resolved: a peer's text as a harness shows it (§26.20, §26.20a)
 
-Nothing in the specification says how a proxy presents another cell's message to its harness. Only the person's chat
-text has a rule (§34.19.6: normalised, every line quoted with `> `). On a harness that puts a peer's text in the user
-role or inside a trusted frame, a peer can write a line that looks like the proxy's own first line or like the user.
-Planned for v0.12.10: the same normalisation and quoting wherever peer text reaches the model that way, and a rule for
-the harness's envelope tag inside a body.
+Specified since v0.12.10. The number is not reused.
 
-### KI-23 — The host adapter profile is not part of the specification
+### KI-23 — The host adapter profile's open points (§41)
 
-What a host adapter must do to deliver mesh messages into a host (an IDE or agent desktop that isn't a terminal
-harness) is not specified yet: how it marks where a message came from, which consents it keeps, and how its claims
-are tested. The same goes for the finer isolation declaration of §8.8 (b) in the peer record. Planned for v0.12.10.
+The host adapter profile is part of the specification since v0.12.10 (§41). Its conformance tests (§41.F) are not yet
+in `conformance/`, and several rows of its annex were read from the reference code, not measured on a running host.
 
 ### KI-24 — Hub mode and the unattended-cell rule (§26.7)
 
 Hub mode (a mesh whose hub cells reach every cell, and every cell its hubs) is not specified yet, and neither is the
 rule for unattended cells in a hub mesh. Planned for a later draft.
 
-### KI-25 — The registry is required (§24.3, §26.17)
+### KI-25 — The registry-optional mesh is not implemented (§40)
 
 Every mesh depends on a registry for who is who (see "The registry is the trust root" below). A mesh that works
-without one is being specified for v0.12.10, as a normative direction: the mesh's own keys sign membership
+without one is specified as a normative direction in §40 since v0.12.10: the mesh's own keys sign membership
 certificates that peers verify themselves, issuance and changes need a quorum that includes a person's admin device,
-and revocation spreads from peer to peer. Anyone can already run their own registry, implemented from this open
-protocol.
+and revocation spreads from peer to peer. Implementations MAY follow it; none does yet, and its open points are listed
+in §40.11. Anyone can already run their own registry, implemented from this open protocol.
+
+### KI-26 — The reference registry's long-poll cap can delay a fresh revocation list (§4.7)
+
+The reference registry caps concurrent long-polls per IP and per account (today about 32 cells per account). Beyond
+that, the §4.7 bound of 60 s for a fresh revocation list is not met: a cell may go several minutes without a fresh
+list (revoked tokens still expire within 10 minutes; the 15-minute fail-closed holds). A fix is in progress.
 
 ## Residual risks that are by design
 
@@ -335,7 +342,7 @@ These are not defects; the specification states them so that nobody relies on mo
   allowed there with a warning and the mandatory add-notice email (§34.17.6).
 - **The registry is the trust root.** The relay forwards ciphertext and reads only the cleartext routing header of a
   sealed frame; you trust the registry for who is who. A registry that misbehaves could admit a key of its own for an
-  instance, and on links between agent cells nobody could detect the substitution (§24.3, §26.17). A registry-optional mesh is being specified for v0.12.10 (KI-25).
+  instance, and on links between agent cells nobody could detect the substitution (§24.3, §26.17). A registry-optional mesh is specified as a normative direction (§40, KI-25).
 - **The key origin's code.** The registry serves the code that makes the device keys and signs. The signed decision is
   no boundary against a server that alters that code (§34.8, §34.10).
 - **Classical signatures in pqk1.** In `a4sx-hc-pqk1`, the suite of this draft, every signature is classical. A

@@ -6,6 +6,44 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.10 — a peer's text, the peer message envelope, the host adapter profile, the registry-optional mesh
+
+Added
+- §26.20, §26.20a: a peer's text as a harness shows it. Normalisation and `> ` on every line wherever peer text
+  reaches the model in the user role or an authoritative frame (P0/P1); on a host whose own channel marks it as not
+  from the user (P2), only the envelope-tag rule. The exact envelope tag in the raw body stays a refusal (`bad_body`);
+  case variants and look-alikes, and a tag that appears only after normalisation, are neutralised with `‹ ›` and
+  delivered. Hosts that parse markup also escape what their renderer would interpret. Linear time required.
+- §8.2a: the proxy message envelope, specified from the wire and the existing text, with its open points listed first:
+  the transport frame, `announce` / `withdraw` (the announcement's fields and the receiver's checks), `msg` (the
+  fields a receiver verifies, routes and presents, with types, limits and who checks them), the receiver's checks in
+  order with their `nack` reasons, and the `nack` frame. Unknown fields MUST be ignored; the rest of what the
+  reference sender writes is listed as observed. §8.2 step 6 no longer says the envelope is the proxy's alone.
+- §40: the registry-optional mesh, as a normative direction (not yet required; implementations MAY follow it):
+  membership certificates signed by the mesh's own keys, k-of-n issuance with a human admin device for changes,
+  1-of-n renewal, gossiped revocation, validation without a registry, coexistence with member tokens. Open points
+  listed in §40.11.
+- §41: the host adapter profile (HAP 0.3): provenance delivery (HAP-P0…P2), the typed peer part and its schema, the
+  isolation declaration, send consent, pause and wake, leak rules, conformance tests and an informative annex of
+  measured host behaviour. Its A.3 / A.3a point to §26.20 / §26.20a.
+- §4.4: retries of the registry client SHOULD use full-jitter backoff (1 s doubling to 60 s, reset on any success,
+  `Retry-After` honoured, also on repeated unreachable answers; one immediate probe on a network change).
+- §28.10 (and §28.8): a receiver may refuse a reconnect burst with `rate_limited`; a sender requeues within its
+  delivery limit and doesn't treat a pre-handover `rate_limited` as final.
+
+Changed
+- §39.6 (erratum): the example's `protocol.version` is the version of the spec text (it carried an earlier
+  published version).
+
+Vectors
+- `vectors/peer-text.json` (§26.20): PT-1…PT-9 and ET-1…ET-5, each for a plain-text and a markup host, computed by the
+  proxy's presentation function (`make_peer_text.py`).
+- `vectors/discovery-example-1.json`: `protocol.version` 0.12.10.
+- `vectors/peer-envelope.json` (§8.2a): ENV-1…ENV-4 (a direct-link message with its frame bytes, the same message
+  signed on a `via` session, unknown fields that must be accepted, an announcement) and ENV-N1…ENV-N7.
+- `vectors/hap-peer-part-v1.json` and its schema (§41.A.7): 10 valid, 27 negative. The typed peer part's `msg_id` follows
+  §8.2a (1–96 characters of `A–Z a–z 0–9 . _ : -`), so an agent cell's own message id is valid (HAP-V-10).
+
 ## v0.12.9 — separate-user cells, the local pause hook, the discovery document
 
 Added
