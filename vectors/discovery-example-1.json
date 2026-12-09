@@ -4,7 +4,7 @@
   "summary": "Open protocol and hosted service for agent swarms and the people they work with: cells on different machines message each other in meshes, encrypted from cell to cell, under rules people set.",
   "protocol": {
     "spec": "https://example.com/crossvault/a4sx-protocol",
-    "version": "0.12.10",
+    "version": "0.12.11",
     "status": "draft",
     "vectors": "https://example.com/crossvault/a4sx-protocol/tree/main/vectors",
     "conformance": "https://example.com/crossvault/a4sx-protocol/tree/main/conformance"

@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.10
+# Known issues — a4sx mesh registry DRAFT v0.12.11
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
 are known and open; each names the section it affects.
@@ -114,7 +114,7 @@ The reference implementation implements none of §40 (the registry-optional mesh
 
 ### KI-3 — What the vectors don't cover
 
-The vector files and their reference layouts follow v0.12.10: the 60 s delivery skew (HC-N36, HC-N37, PQ-N62), the
+The vector files and their reference layouts follow v0.12.11: the 60 s delivery skew (HC-N36, HC-N37, PQ-N62), the
 suite labels of §34.15.1, `fido-u2f` attestation with ACKIs (PQ-15, PQ-N63…PQ-N69), attestation validity at the
 record's signed `at` (checked by a reference-layout test only), an `upgrade` that keeps its credential without a
 second creation check, the person's chat with the shared padding steps (PQ-16…PQ-23, PQ-N70…PQ-N78, all pqk1), and
@@ -324,6 +324,23 @@ in §40.11. Anyone can already run their own registry, implemented from this ope
 The reference registry caps concurrent long-polls per IP and per account (today about 32 cells per account). Beyond
 that, the §4.7 bound of 60 s for a fresh revocation list is not met: a cell may go several minutes without a fresh
 list (revoked tokens still expire within 10 minutes; the 15-minute fail-closed holds). A fix is in progress.
+
+### KI-27 — An unattended cell's key and model access are readable by its agent (§29.2)
+
+A client of this version keeps the cell's key and its model access (a reasoning sign-in given on the machine, or its
+launch profile's token) under the same OS user as the agent. The agent, and anything else that runs as that user, can
+read them (§8.8).
+
+### KI-28 — A provisioning token travels in a pasted command (§29)
+
+The token travels in a pasted command, so it can end up in shell history and process logs. It is a password for one
+join until it is used or expires.
+
+### KI-29 — Who may instruct an unattended cell is not enforced by the registry (§29.2)
+
+Who may instruct an unattended cell is told to the agent in its instructions and by a mark on each message. It is not
+enforced by the registry: any cell the mesh's traffic policy lets through can send it text. Limit who reaches the cell
+with the mesh's policy.
 
 ## Residual risks that are by design
 

@@ -6,6 +6,38 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.11 — provisioning tokens for unattended cells
+
+Added
+- §29.1: four named, optional fields of the issue body: `profile` (one of the issuer's launch profiles; a registry
+  without launch profiles for cells answers `400 bad_field`; without it a preset cell gets its model access from a
+  sign-in given on the machine, never the issuer's default profile), `preset` (`computer`, the one value in this
+  version: the limit is the OS account the cell runs as), `consents` (`reduced-isolation` and `any-command`, both,
+  the issuer's) and `instructors` (0 … 8 of the issuer's active cells in that mesh, who may instruct the cell besides
+  its person; carried to the client, never enforced by the registry). With a preset, `ttl_s` is at most 3 600
+  (default 900), `max_cells` is 1 and `also_meshes` is empty. Unknown fields still answer `400 bad_field`; a token
+  without these fields is unchanged.
+- §29.2: such a cell is unattended (§26.7); the mesh's traffic policy decides who reaches it, as for any cell. By
+  default only its person instructs it, through their human cell; `PUT /me/mesh/cells/{instance_id}/instructors`
+  changes the list (the issuer only, through a confirm intent; `mesh.unattended_cell.instructors_changed`); the
+  cell's own `GET …/peers` answer carries the current `instructors`. The provision and redeem answers carry a
+  `preamble` (with `instructors` and `model_access`, said in words before setup) whose people-chosen names the client
+  presents as such; the non-spending preview `POST /meshes/cells/provision/preview` (uniform
+  `404 provisioning_token_not_found`, rate-limited); the registry's preset, consents and instructors win over the
+  client's command line, and a client whose command or preview disagrees MUST refuse; the client reads the cell's
+  pause and local stop before every start; a second provision or redeem emits
+  `mesh.provisioning_token.reuse_attempted`; the known limit of clients that keep the cell key and its model access
+  (a sign-in given on the machine, or its launch profile's token) under the agent's OS user.
+
+Changed
+- §19.4: the redeem answer may carry `preamble` (§29.2). Additive: an older client ignores it.
+- §26.6: the answer to an unattended cell about itself may carry `instructors` (§29.2). Additive.
+
+Vectors
+- `vectors/provisioning-unattended.json` (new): the four fields and their `400 bad_field` cases; the cases that need
+  registry state name it.
+- `vectors/discovery-example-1.json`: `protocol.version` 0.12.11. No other vector changed.
+
 ## v0.12.10 — a peer's text, the peer message envelope, the host adapter profile, the registry-optional mesh
 
 Added

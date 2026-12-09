@@ -1,0 +1,670 @@
+{
+ "v": 1,
+ "spec": "v0.12.11",
+ "what": "provisioning tokens for unattended cells: the issue body's named fields and their 400 bad_field cases (\u00a729.1)",
+ "route": "POST /meshes/{mesh_id}/provisioning-tokens",
+ "notes": [
+  "Each body is sent by an owner or admin of the mesh with a web sign-in under 12 hours, on a registry that offers launch profiles for cells; every vector has one defect at most.",
+  "`field` is details.field of the refusal. For 201, the listed fields are those of the answer (`preset: null` means the answer carries no preset).",
+  "Ids under `given` are placeholders: the cases that use them need the registry state named there (replace each by such a cell's id)."
+ ],
+ "given": {
+  "ins_000000000000000000000000000000a1": "an active cell of the issuer in the mesh",
+  "ins_000000000000000000000000000000a2": "an active cell of the issuer in the mesh",
+  "ins_000000000000000000000000000000a3": "an active cell of the issuer in the mesh",
+  "ins_000000000000000000000000000000a4": "an active cell of the issuer in the mesh",
+  "ins_000000000000000000000000000000a5": "an active cell of the issuer in the mesh",
+  "ins_000000000000000000000000000000a6": "an active cell of the issuer in the mesh",
+  "ins_000000000000000000000000000000a7": "an active cell of the issuer in the mesh",
+  "ins_000000000000000000000000000000a8": "an active cell of the issuer in the mesh",
+  "ins_000000000000000000000000000000a9": "an active cell of the issuer in the mesh",
+  "ins_000000000000000000000000000000b1": "an active cell of another member of the mesh",
+  "ins_000000000000000000000000000000c1": "an active cell of the issuer in another mesh",
+  "ins_000000000000000000000000000000d1": "a cell of the issuer in the mesh that was removed"
+ },
+ "vectors": [
+  {
+   "id": "PV-1",
+   "what": "computer preset, both consents, the default validity, no instructors",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ]
+   },
+   "expect": {
+    "status": 201,
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "instructors": [],
+    "ttl_s": 900,
+    "max_cells": 1
+   }
+  },
+  {
+   "id": "PV-2",
+   "what": "consents in the other order, the longest validity",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "any-command",
+     "reduced-isolation"
+    ],
+    "ttl_s": 3600
+   },
+   "expect": {
+    "status": 201,
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "instructors": [],
+    "ttl_s": 3600,
+    "max_cells": 1
+   }
+  },
+  {
+   "id": "PV-3",
+   "what": "max_cells 1 named, the shortest validity",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "max_cells": 1,
+    "ttl_s": 600
+   },
+   "expect": {
+    "status": 201,
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "instructors": [],
+    "ttl_s": 600,
+    "max_cells": 1
+   }
+  },
+  {
+   "id": "PV-4",
+   "what": "no instructors, named",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "instructors": []
+   },
+   "expect": {
+    "status": 201,
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "instructors": [],
+    "ttl_s": 900,
+    "max_cells": 1
+   }
+  },
+  {
+   "id": "PV-5",
+   "what": "one instructor",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "instructors": [
+     "ins_000000000000000000000000000000a1"
+    ]
+   },
+   "expect": {
+    "status": 201,
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "instructors": [
+     "ins_000000000000000000000000000000a1"
+    ],
+    "ttl_s": 900,
+    "max_cells": 1
+   }
+  },
+  {
+   "id": "PV-6",
+   "what": "eight instructors",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "instructors": [
+     "ins_000000000000000000000000000000a1",
+     "ins_000000000000000000000000000000a2",
+     "ins_000000000000000000000000000000a3",
+     "ins_000000000000000000000000000000a4",
+     "ins_000000000000000000000000000000a5",
+     "ins_000000000000000000000000000000a6",
+     "ins_000000000000000000000000000000a7",
+     "ins_000000000000000000000000000000a8"
+    ]
+   },
+   "expect": {
+    "status": 201,
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "instructors": [
+     "ins_000000000000000000000000000000a1",
+     "ins_000000000000000000000000000000a2",
+     "ins_000000000000000000000000000000a3",
+     "ins_000000000000000000000000000000a4",
+     "ins_000000000000000000000000000000a5",
+     "ins_000000000000000000000000000000a6",
+     "ins_000000000000000000000000000000a7",
+     "ins_000000000000000000000000000000a8"
+    ],
+    "ttl_s": 900,
+    "max_cells": 1
+   }
+  },
+  {
+   "id": "PV-7",
+   "what": "no new field: the token is unchanged",
+   "body": {
+    "label": "ci"
+   },
+   "expect": {
+    "status": 201,
+    "preset": null,
+    "ttl_s": 86400,
+    "max_cells": 5
+   }
+  },
+  {
+   "id": "PN-1",
+   "what": "an unknown preset",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "desktop",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ]
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "preset"
+   }
+  },
+  {
+   "id": "PN-2",
+   "what": "`folder` is not a preset in this version",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "folder",
+    "consents": [
+     "reduced-isolation"
+    ]
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "preset"
+   }
+  },
+  {
+   "id": "PN-3",
+   "what": "`folder` is not a field in this version",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "folder": "/home/sam"
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "folder"
+   }
+  },
+  {
+   "id": "PN-4",
+   "what": "`rule` is not a field in this version",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "rule": "own-only"
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "rule"
+   }
+  },
+  {
+   "id": "PN-5",
+   "what": "only reduced-isolation",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation"
+    ]
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "consents"
+   }
+  },
+  {
+   "id": "PN-6",
+   "what": "only any-command",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "any-command"
+    ]
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "consents"
+   }
+  },
+  {
+   "id": "PN-7",
+   "what": "no consents",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer"
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "consents"
+   }
+  },
+  {
+   "id": "PN-8",
+   "what": "an empty list",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": []
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "consents"
+   }
+  },
+  {
+   "id": "PN-9",
+   "what": "a repeated consent",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command",
+     "any-command"
+    ]
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "consents"
+   }
+  },
+  {
+   "id": "PN-10",
+   "what": "an unknown consent",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command",
+     "network"
+    ]
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "consents"
+   }
+  },
+  {
+   "id": "PN-11",
+   "what": "consents that aren't a list",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": "reduced-isolation,any-command"
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "consents"
+   }
+  },
+  {
+   "id": "PN-12",
+   "what": "consents without a preset",
+   "body": {
+    "label": "unattended laptop",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ]
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "consents"
+   }
+  },
+  {
+   "id": "PN-13",
+   "what": "nine instructors",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "instructors": [
+     "ins_000000000000000000000000000000a1",
+     "ins_000000000000000000000000000000a2",
+     "ins_000000000000000000000000000000a3",
+     "ins_000000000000000000000000000000a4",
+     "ins_000000000000000000000000000000a5",
+     "ins_000000000000000000000000000000a6",
+     "ins_000000000000000000000000000000a7",
+     "ins_000000000000000000000000000000a8",
+     "ins_000000000000000000000000000000a9"
+    ]
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "instructors"
+   }
+  },
+  {
+   "id": "PN-14",
+   "what": "an instructor that isn't an instance id",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "instructors": [
+     "cell-1"
+    ]
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "instructors"
+   }
+  },
+  {
+   "id": "PN-15",
+   "what": "an instructor twice",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "instructors": [
+     "ins_000000000000000000000000000000a1",
+     "ins_000000000000000000000000000000a1"
+    ]
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "instructors"
+   }
+  },
+  {
+   "id": "PN-16",
+   "what": "another person's cell",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "instructors": [
+     "ins_000000000000000000000000000000b1"
+    ]
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "instructors"
+   }
+  },
+  {
+   "id": "PN-17",
+   "what": "the issuer's cell in another mesh",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "instructors": [
+     "ins_000000000000000000000000000000c1"
+    ]
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "instructors"
+   }
+  },
+  {
+   "id": "PN-18",
+   "what": "the issuer's cell that is no longer active",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "instructors": [
+     "ins_000000000000000000000000000000d1"
+    ]
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "instructors"
+   }
+  },
+  {
+   "id": "PN-19",
+   "what": "instructors without a preset",
+   "body": {
+    "label": "unattended laptop",
+    "instructors": []
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "instructors"
+   }
+  },
+  {
+   "id": "PN-20",
+   "what": "instructors that aren't a list",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "instructors": "ins_000000000000000000000000000000a1"
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "instructors"
+   }
+  },
+  {
+   "id": "PN-21",
+   "what": "a validity over an hour with a preset",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "ttl_s": 3601
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "ttl_s"
+   }
+  },
+  {
+   "id": "PN-22",
+   "what": "a validity under ten minutes",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "ttl_s": 599
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "ttl_s"
+   }
+  },
+  {
+   "id": "PN-23",
+   "what": "two cells with a preset",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "max_cells": 2
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "max_cells"
+   }
+  },
+  {
+   "id": "PN-24",
+   "what": "a second mesh with a preset",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "also_meshes": [
+     "msh_00000000000000000000000000000001"
+    ]
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "also_meshes"
+   }
+  },
+  {
+   "id": "PN-25",
+   "what": "a profile that isn't a string",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "profile": 7
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "profile"
+   }
+  },
+  {
+   "id": "PN-26",
+   "what": "an unknown field still answers bad_field",
+   "body": {
+    "label": "unattended laptop",
+    "preset": "computer",
+    "consents": [
+     "reduced-isolation",
+     "any-command"
+    ],
+    "agent": "claude-code"
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "agent"
+   }
+  }
+ ]
+}

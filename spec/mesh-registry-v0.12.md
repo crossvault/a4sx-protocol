@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.10 (public Draft)
+# a4sx mesh registry — v0.12.11 (public Draft)
 
-> **Status: DRAFT v0.12.10 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.11 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -3587,7 +3587,8 @@ Body: `{"code": "a4sx_mcc_…", "label": "<host label>"}` (`label` optional, scr
   confirmed is refused up front, §19.12.)
 - Answer: `200 {"status": "ok", "token", "token_type": "library", "token_id", "scopes": ["mesh:join"],
   "meshes": [mesh_id], "cells": [instance_id], "mesh_id", "instance_id", "name", "expires_at"}` (the key's
-  default expiry). The token appears only here.
+  default expiry), plus `preamble` for a cell of a provisioning token with a preset (§29.2). The token appears only
+  here.
 - Limits: redemptions are rate-limited per IP (in total and for failures) and per code (§14.1).
 - Event `mesh.cell.redeemed {instance_id, member_id, key_id}` (never the code or the token).
 - Errors are uniform on purpose: a used code, a removed cell's code and a code that never existed look the same.
@@ -6411,6 +6412,30 @@ The flag needs the cell-first flag and is off by default.
   token's whole life), `name_prefix` `^[a-z0-9][a-z0-9-]{0,23}$`. 201 with `token` — shown once. A CLI session or an
   older sign-in: 409 `needs_signin` with `details.reason: "provisioning_token_browser_only"` and no confirm intent.
   Active tokens per mesh are capped (`429`, §14.1). Every key: 403 `scope_denied`.
+- **Unattended cells (v0.12.11).** Four more named, optional fields of the same body, for a token that sets up one
+  cell on a machine nobody watches: `{…, profile?, preset?, consents?, instructors?}`. Without them a token behaves
+  as above; every other unknown field still answers `400 bad_field`.
+  - `profile`: the id of one of the issuer's own launch profiles (§20.14); the cell is bound to it instead of the
+    issuer's default. Not one of theirs: `400 launch_profile_not_found`. A registry that does not offer launch
+    profiles for cells answers `400 bad_field`. For a token with a preset: with `profile`, the cell gets its model
+    access from that profile; without it, from a reasoning sign-in that a person gives on the machine when the cell
+    is set up, not from the issuer's default profile.
+  - `preset`: `computer`, the one value in this version: the agent may do everything the OS account it runs as may
+    do, and runs every command without asking. Other values: `400 bad_field`. The limit on such a cell is the OS
+    account it runs as. A person who wants a narrower limit gives it a narrower account. The client applies the
+    preset; the registry stores and shows it and grants nothing because of it.
+  - `consents`: a list, without repeats, from `reduced-isolation` · `any-command`: the consents the issuer gave
+    when issuing the token. The registry cannot know who is at the machine; the client shows them in words there
+    before it sets anything up. `computer` needs both. Consents without a preset, or a preset without both: `400
+    bad_field` (`details.field: "consents"`).
+  - `instructors`: with a preset only: who may instruct the cell besides its person, a list of 0 … 8 instance ids,
+    without repeats, each an active cell of the issuer in that mesh when the token is issued (default: empty).
+    Anything else, and the field without a preset: `400 bad_field` (`details.field: "instructors"`). The client
+    puts it into the cell's instructions and marks each message accordingly; the registry stores and shows it and
+    refuses nothing because of it.
+  - With `preset`: `ttl_s` 600 … 3 600 (default 900; longer: `400 bad_field`), `max_cells` is 1 and `also_meshes`
+    is empty (any other value: `400 bad_field`).
+  - The list and the issuance answer show `profile`, `preset`, `consents` and `instructors` of such a token.
 - `GET /meshes/{mesh_id}/provisioning-tokens`: an owner's or admin's session (web or CLI): the tokens that cover the
   mesh, their limits, the cells they created in it and their last use (time and IP).
 - `POST /meshes/{mesh_id}/provisioning-tokens/{token_id}/revoke`: an owner's or admin's session (web or CLI) of any
@@ -6418,15 +6443,67 @@ The flag needs the cell-first flag and is off by default.
 
 ### 29.2 Using one
 
-`POST /meshes/cells/provision` `{mesh, name, ttl_s?}` with `Authorization: Bearer a4sx_mpt_…` (the only place the
-token is accepted): reserves the cell `name` for the token's issuer in `mesh` (an id or a name, among the token's
-meshes only) exactly as `POST /meshes/{mesh_id}/cells` would, and answers 201 with its single-use `code`; the client
+`POST /meshes/cells/provision` `{mesh, name, ttl_s?}` with `Authorization: Bearer a4sx_mpt_…` (with the preview
+below, the only places the token is accepted): reserves the cell `name` for the token's issuer in `mesh` (an id or a
+name, among the token's meshes only) exactly as `POST /meshes/{mesh_id}/cells` would, and answers 201 with its
+single-use `code`; the client
 redeems it at `POST /meshes/cells/redeem` (§19.4). The cell is marked `provisioned_by: {token_id, label}` (shown to
 admins and the cell's own member), never counts as an admin's cell (with approval on it lands `pending`, §19.7), and
 with `preset_only` matches no grant indirectly (`*`, `user:`, `user:self`, `tag:`; §26) — a grant naming the cell
 and every deny still apply.
 
 Anywhere else the token is refused before any route runs: 403 `provisioning_token_not_allowed`.
+
+**A token with a preset (§29.1, v0.12.11).**
+- The cell is marked `provisioned_by: {token_id, label, preset, consents, instructors}` (ids) and bound to the token's
+  `profile` when it names one. The mesh's traffic policy decides which cells reach it, as for any cell; this section
+  adds no reach rule of its own.
+- **Who may instruct it.** By default (no instructors) only the cell's person may instruct it, through their
+  authenticated human cell (§34.1); `instructors` adds the cells listed. In this version a client without a
+  confirmed pin cannot read human-cell messages (§34.3); v0.12.13 brings the pin to cells set up this way.
+- **Changing the list.** `PUT /me/mesh/cells/{instance_id}/instructors` `{instructors}` (the rules of §29.1,
+  checked again): only the issuer, the cell's own person (`403 not_cell_owner` for anyone else), always through a
+  confirm intent that only their recent web sign-in confirms (H, §4.9). It emits
+  `mesh.unattended_cell.instructors_changed {instance_id, added, removed}` (ids only).
+- **The cell's own view.** The answer of `GET /meshes/{mesh_id}/peers` (§26.6) to such a cell, about itself, has a
+  top-level `instructors`: the ids of the listed cells that are active cells of its person in the mesh now (a
+  removed, revoked, transferred or merged cell drops out), so a running client learns of a change and rebuilds the
+  instructions. It is in no other cell's answer. Absent means empty. It is the cell's own view, for presentation
+  and as defence in depth; who reaches the cell stays the traffic policy's decision.
+- **Unattended.** Such a cell is unattended in the sense of §26.7, and its rules apply; an attended mark doesn't
+  change that.
+- **The preamble.** The provision answer (201) and the redeem answer (§19.4, 200) of such a cell add
+  `preamble: {mesh_name, definer, preset, consents, instructors, valid_until, model_access, profile}`: `definer` is
+  the issuer's display name, `instructors` a list of `{instance_id, name}` of the listed cells that count now
+  (always present, `[]` when there is none; a client MUST refuse to set the cell up when it is absent: an older
+  registry), `valid_until` the token's end, `model_access` `host-signin` · `profile`, `profile` the launch profile's
+  name (or `null`). The client says in words, before it sets anything up, which of the two model accesses applies;
+  with `host-signin` it says that the cell will run on the sign-in given at this machine. It holds no secret and no
+  account id. `definer`, `mesh_name`, the instructors' names and `profile` are free text chosen by people: the
+  client presents them as names given by their owners (quoted, control characters stripped, bounded in length),
+  next to the registry's host name, never as its own statement.
+- **The preview.** `POST /meshes/cells/provision/preview` (an empty body or `{}`) with the token in
+  `Authorization: Bearer` answers `200 {preamble}` for an active token with a preset, and creates, spends and counts
+  nothing. An unknown, revoked, expired or spent token, a token without a preset, and one whose issuer is no longer
+  an active owner or admin of its mesh all get the one `404 provisioning_token_not_found`. It is rate-limited per
+  token and per IP (`429 rate_limited`, §14.1). The client shows the preview's preamble, runs its own checks, and
+  only then provisions; the provision answer's preamble is authoritative, and a client MUST refuse when it differs
+  from the preview.
+- **The registry is authoritative.** `preset`, `consents` and `instructors` of the redeem answer win over the
+  client's command line; a client whose command names a different preset, consents or instructors MUST refuse to set
+  the cell up.
+- **Paused at start.** A client that starts such a cell without a person present MUST read the cell's pause
+  (§35.1) and its local stop (§35.4a) before it starts the harness, at every start, and MUST NOT start it while
+  either holds.
+- **Single use.** A second provision with the token answers `403 provisioning_token_used_up` like any spent token,
+  and a second redeem of its code the uniform `404 cell_code_not_found` (§19.4). Both emit
+  `mesh.provisioning_token.reuse_attempted {token_id, instance_id}` (the cell the token created; ids only), at most
+  once a minute per token.
+- **Known limit.** A client of this version keeps the cell's key and its model access (a reasoning sign-in given on the
+  machine, or its launch profile's token) under the same OS user as the agent. The agent, and anything else that
+  runs as that user, can read them (§8.8).
+- **Vectors.** `vectors/provisioning-unattended.json` (v0.12.11): issue bodies with these fields, valid ones and
+  every `400 bad_field` case above, each with the answer it gets.
 
 ### 29.3 Error codes (§6.2 rows)
 
