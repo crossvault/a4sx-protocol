@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.11
+# Known issues — a4sx mesh registry DRAFT v0.12.12
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
 are known and open; each names the section it affects.
@@ -59,8 +59,7 @@ keys, tokens and sign-ins holds only in tiers (a) and (b).
 platform row stays closed until a run with two OS users passes there.
 
 In the reference deployment, in reduced isolation a cell's agent can read the cell's model-access credential (§21),
-and with it, in plain text, the provider credentials of the workspace the cell runs for: the provider credentials
-shared by that workspace's members; a member's cell can read what members of that workspace may use.
+and with it its workspace's provider keys (KI-30).
 
 ### KI-2 — The reference implementation doesn't yet follow every rule of this version
 
@@ -112,9 +111,12 @@ The reference implementation doesn't implement the §35.4a local pause hook or t
 
 The reference implementation implements none of §40 (the registry-optional mesh) yet.
 
+The additions of v0.12.12 (the preamble's `mesh_id`, §29.2; the refused handshake, §8.6; the pause that survives a
+restart, §35.4b; a cell's condition, §42) are not confirmed as implemented in the reference registry and client yet.
+
 ### KI-3 — What the vectors don't cover
 
-The vector files and their reference layouts follow v0.12.11: the 60 s delivery skew (HC-N36, HC-N37, PQ-N62), the
+The vector files and their reference layouts follow v0.12.12: the 60 s delivery skew (HC-N36, HC-N37, PQ-N62), the
 suite labels of §34.15.1, `fido-u2f` attestation with ACKIs (PQ-15, PQ-N63…PQ-N69), attestation validity at the
 record's signed `at` (checked by a reference-layout test only), an `upgrade` that keeps its credential without a
 second creation check, the person's chat with the shared padding steps (PQ-16…PQ-23, PQ-N70…PQ-N78, all pqk1), and
@@ -141,7 +143,8 @@ don't show that an independent implementation derives them.
 
 **Wire vectors outside the human cell are few.** Besides §34's, there are vectors for the proxy message envelope
 (§8.2a, `vectors/peer-envelope.json`, with one `via` signature), for a peer's text as a harness shows it (§26.20,
-`vectors/peer-text.json`) and for the host adapter profile's typed peer part (§41.A.7). There are none yet for
+`vectors/peer-text.json`), for the host adapter profile's typed peer part (§41.A.7) and for a cell's condition
+(§42.1, `vectors/cell-condition.json`, v0.12.12). There are none yet for
 canonical JSON, the proof of possession, member tokens, peer records, the §8.2 hello, the relay or the hybrid link key
 exchange of §36; planned for a later draft. The envelope vectors are written from the specification, not captured
 from a running proxy.
@@ -322,8 +325,16 @@ in §40.11. Anyone can already run their own registry, implemented from this ope
 ### KI-26 — The reference registry's long-poll cap can delay a fresh revocation list (§4.7)
 
 The reference registry caps concurrent long-polls per IP and per account (today about 32 cells per account). Beyond
-that, the §4.7 bound of 60 s for a fresh revocation list is not met: a cell may go several minutes without a fresh
-list (revoked tokens still expire within 10 minutes; the 15-minute fail-closed holds). A fix is in progress.
+that cap, a proxy that only long-polls doesn't meet the §4.7 bound of 60 s for a fresh revocation list: a cell may go
+several minutes without a fresh list (revoked tokens still expire within 10 minutes; the 15-minute fail-closed holds).
+
+The reference client fixes this from a4sx CLI 0.59.113: while its long-poll is refused, it fetches the list with
+`wait=0` once its last list is 20 s old. Measured with that client, a fresh list arrived within 38 s with no refusal
+and within 58 s with four refusals in a row. On Windows, each silent stall of the long-poll adds up to about 8 s
+until a further client fix. A lab measurement (one host, loopback, cells that echo, 40 cells of one account over the
+cap, 941 refused long-polls) gave, with the fixed proxy, a freshness of 25.7 s at the median, 30.0 s at the 95th
+percentile and 30.0 s at most; with the proxy before the fix, 124.6 s at the 95th percentile and 140.4 s at most.
+With the fixed client the 60 s bound held under these refusals; older clients still see the delay.
 
 ### KI-27 — An unattended cell's key and model access are readable by its agent (§29.2)
 
@@ -341,6 +352,24 @@ join until it is used or expires.
 Who may instruct an unattended cell is told to the agent in its instructions and by a mark on each message. It is not
 enforced by the registry: any cell the mesh's traffic policy lets through can send it text. Limit who reaches the cell
 with the mesh's policy.
+
+### KI-30 — An agent in a cell can read its workspace's provider keys (reference deployment)
+
+A cell's model-access credential, and any model-access credential that a workspace owner or admin creates, can read
+that workspace's routing table and the provider credentials its route uses (API keys and sign-ins), in plain text.
+That includes keys another owner or admin of the same workspace configured. Each read is logged. A fix is in progress:
+the router will read provider credentials with its own credential, and model-access credentials will read no secrets.
+
+A shared identity widens the exposure: every key bound to one identity can read the same secrets, so where a
+workspace's automation (for example its continuous integration) shares one identity across many keys, each of those
+keys exposes them. In one workspace of the reference deployment, several active keys on one such identity could read
+its provider secret. Until the fix, bind as few keys as you can to one identity, and revoke the ones you no longer use.
+
+### KI-31 — For an unattended cell, "delivered" means the turn was taken (§28.1, §42)
+
+Delivered (`released`) means the receiving cell took the turn, not that the turn succeeded: a deployed cell whose
+turns fail still confirms delivery, and the sender is not told of the failure. The cell's condition (`failing`,
+`mesh_tools_down`, §42) shows such a cell to its person and its definer, but not to the sender.
 
 ## Residual risks that are by design
 

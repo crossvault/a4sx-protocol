@@ -1,0 +1,539 @@
+{
+ "v": 1,
+ "spec": "v0.12.12",
+ "what": "a cell's condition: the optional `condition` field of PUT /meshes/{mesh_id}/peers/self, its valid shapes and its 400 bad_field cases (\u00a742.1)",
+ "route": "PUT /meshes/{mesh_id}/peers/self",
+ "server_now": 1796904000,
+ "cell_created_at": 1796731237,
+ "notes": [
+  "Each case is the `condition` of an otherwise valid publish by an active, unpaused cell, on a registry that advertises `condition` in `accepts`; every vector has one defect at most.",
+  "`server_now` is the server clock and `cell_created_at` the publishing instance's creation time (epoch seconds); the times are relative to them.",
+  "`field` is details.field of the refusal; nothing of the publish is written, and the rejected value is never echoed."
+ ],
+ "vectors": [
+  {
+   "id": "CC-1",
+   "what": "running, no time",
+   "condition": {
+    "code": "running"
+   },
+   "expect": {
+    "status": 200
+   }
+  },
+  {
+   "id": "CC-2",
+   "what": "running with since",
+   "condition": {
+    "code": "running",
+    "since": 1796900400
+   },
+   "expect": {
+    "status": 200
+   }
+  },
+  {
+   "id": "CC-3",
+   "what": "waiting_signin",
+   "condition": {
+    "code": "waiting_signin",
+    "since": 1796900400
+   },
+   "expect": {
+    "status": 200
+   }
+  },
+  {
+   "id": "CC-4",
+   "what": "signin_expired",
+   "condition": {
+    "code": "signin_expired"
+   },
+   "expect": {
+    "status": 200
+   }
+  },
+  {
+   "id": "CC-5",
+   "what": "usage_limit with since and reset_at",
+   "condition": {
+    "code": "usage_limit",
+    "since": 1796900400,
+    "reset_at": 1796922000
+   },
+   "expect": {
+    "status": 200
+   }
+  },
+  {
+   "id": "CC-6",
+   "what": "usage_limit without reset_at (the harness didn't say)",
+   "condition": {
+    "code": "usage_limit"
+   },
+   "expect": {
+    "status": 200
+   }
+  },
+  {
+   "id": "CC-7",
+   "what": "harness_bad",
+   "condition": {
+    "code": "harness_bad",
+    "since": 1796900400
+   },
+   "expect": {
+    "status": 200
+   }
+  },
+  {
+   "id": "CC-8",
+   "what": "mesh_tools_down",
+   "condition": {
+    "code": "mesh_tools_down",
+    "since": 1796900400
+   },
+   "expect": {
+    "status": 200
+   }
+  },
+  {
+   "id": "CC-9",
+   "what": "failing, since the first failed turn",
+   "condition": {
+    "code": "failing",
+    "since": 1796900400
+   },
+   "expect": {
+    "status": 200
+   }
+  },
+  {
+   "id": "CC-10",
+   "what": "restarted after the computer started again",
+   "condition": {
+    "code": "restarted",
+    "reason": "computer_restarted",
+    "since": 1796900400
+   },
+   "expect": {
+    "status": 200
+   }
+  },
+  {
+   "id": "CC-11",
+   "what": "restarted, asked to, no time",
+   "condition": {
+    "code": "restarted",
+    "reason": "asked"
+   },
+   "expect": {
+    "status": 200
+   }
+  },
+  {
+   "id": "CC-12",
+   "what": "restarted, the process had ended",
+   "condition": {
+    "code": "restarted",
+    "reason": "process_ended",
+    "since": 1796900400
+   },
+   "expect": {
+    "status": 200
+   }
+  },
+  {
+   "id": "CC-13",
+   "what": "since at the upper bound: 120 s ahead of the server clock (the tolerance of \u00a74.3)",
+   "condition": {
+    "code": "running",
+    "since": 1796904120
+   },
+   "expect": {
+    "status": 200
+   }
+  },
+  {
+   "id": "CC-14",
+   "what": "since at the lower bound: the cell's creation time rounded down to its minute",
+   "condition": {
+    "code": "running",
+    "since": 1796731200
+   },
+   "expect": {
+    "status": 200
+   }
+  },
+  {
+   "id": "CC-15",
+   "what": "reset_at at the lower bound: the server clock minus 600 s",
+   "condition": {
+    "code": "usage_limit",
+    "reset_at": 1796903400
+   },
+   "expect": {
+    "status": 200
+   }
+  },
+  {
+   "id": "CC-16",
+   "what": "reset_at at the upper bound: the server clock plus 8 days",
+   "condition": {
+    "code": "usage_limit",
+    "reset_at": 1797595200
+   },
+   "expect": {
+    "status": 200
+   }
+  },
+  {
+   "id": "CC-N1",
+   "what": "an unknown code",
+   "condition": {
+    "code": "sleeping"
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.code"
+   }
+  },
+  {
+   "id": "CC-N2",
+   "what": "a state the registry shows from its own facts is no code (installed)",
+   "condition": {
+    "code": "installed"
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.code"
+   }
+  },
+  {
+   "id": "CC-N3",
+   "what": "paused is the registry's fact, not a code",
+   "condition": {
+    "code": "paused"
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.code"
+   }
+  },
+  {
+   "id": "CC-N4",
+   "what": "stopped_locally is not a code (a stopped cell publishes nothing)",
+   "condition": {
+    "code": "stopped_locally"
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.code"
+   }
+  },
+  {
+   "id": "CC-N5",
+   "what": "a code in another case",
+   "condition": {
+    "code": "Running"
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.code"
+   }
+  },
+  {
+   "id": "CC-N6",
+   "what": "no code",
+   "condition": {
+    "since": 1796900400
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.code"
+   }
+  },
+  {
+   "id": "CC-N7",
+   "what": "free text next to the code",
+   "condition": {
+    "code": "failing",
+    "text": "rate limit from upstream"
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition"
+   }
+  },
+  {
+   "id": "CC-N8",
+   "what": "a count (not in this version)",
+   "condition": {
+    "code": "failing",
+    "since": 1796900400,
+    "n": 4
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition"
+   }
+  },
+  {
+   "id": "CC-N9",
+   "what": "restarted without reason",
+   "condition": {
+    "code": "restarted",
+    "since": 1796900400
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.reason"
+   }
+  },
+  {
+   "id": "CC-N10",
+   "what": "an unknown reason",
+   "condition": {
+    "code": "restarted",
+    "reason": "update"
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.reason"
+   }
+  },
+  {
+   "id": "CC-N11",
+   "what": "reason on a code that doesn't take it",
+   "condition": {
+    "code": "running",
+    "reason": "asked"
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.reason"
+   }
+  },
+  {
+   "id": "CC-N12",
+   "what": "reset_at on a code that doesn't take it",
+   "condition": {
+    "code": "failing",
+    "reset_at": 1796907600
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.reset_at"
+   }
+  },
+  {
+   "id": "CC-N13",
+   "what": "since not a whole minute",
+   "condition": {
+    "code": "running",
+    "since": 1796900430
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.since"
+   }
+  },
+  {
+   "id": "CC-N14",
+   "what": "since one minute past the bound: 180 s ahead of the server clock",
+   "condition": {
+    "code": "running",
+    "since": 1796904180
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.since"
+   }
+  },
+  {
+   "id": "CC-N15",
+   "what": "since negative",
+   "condition": {
+    "code": "running",
+    "since": -60
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.since"
+   }
+  },
+  {
+   "id": "CC-N16",
+   "what": "since a float",
+   "condition": {
+    "code": "running",
+    "since": 1796900400.0
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.since"
+   }
+  },
+  {
+   "id": "CC-N17",
+   "what": "since a string",
+   "condition": {
+    "code": "running",
+    "since": "1796900400"
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.since"
+   }
+  },
+  {
+   "id": "CC-N18",
+   "what": "since a boolean",
+   "condition": {
+    "code": "running",
+    "since": true
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.since"
+   }
+  },
+  {
+   "id": "CC-N19",
+   "what": "reset_at more than 8 days ahead",
+   "condition": {
+    "code": "usage_limit",
+    "reset_at": 1797595260
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.reset_at"
+   }
+  },
+  {
+   "id": "CC-N20",
+   "what": "reset_at further than 600 s in the past",
+   "condition": {
+    "code": "usage_limit",
+    "reset_at": 1796903340
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.reset_at"
+   }
+  },
+  {
+   "id": "CC-N21",
+   "what": "reset_at not a whole minute",
+   "condition": {
+    "code": "usage_limit",
+    "reset_at": 1796907601
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.reset_at"
+   }
+  },
+  {
+   "id": "CC-N22",
+   "what": "the field is not an object",
+   "condition": "running",
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition"
+   }
+  },
+  {
+   "id": "CC-N23",
+   "what": "the code is not a string",
+   "condition": {
+    "code": 1
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.code"
+   }
+  },
+  {
+   "id": "CC-N24",
+   "what": "reason not a string",
+   "condition": {
+    "code": "restarted",
+    "reason": [
+     "asked"
+    ]
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.reason"
+   }
+  },
+  {
+   "id": "CC-N25",
+   "what": "null for the field",
+   "condition": null,
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition"
+   }
+  },
+  {
+   "id": "CC-N26",
+   "what": "since older than the cell",
+   "condition": {
+    "code": "failing",
+    "since": 1796731140
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.since"
+   }
+  },
+  {
+   "id": "CC-N27",
+   "what": "since 0 (older than the cell)",
+   "condition": {
+    "code": "running",
+    "since": 0
+   },
+   "expect": {
+    "status": 400,
+    "code": "bad_field",
+    "field": "condition.since"
+   }
+  }
+ ],
+ "conformance": [
+  {
+   "id": "CC-C1",
+   "rule": "\u00a742.3",
+   "what": "A client whose publish is refused with 400 bad_field and a details.field starting with `condition` repeats that publish at once without `condition` (which removes any kept condition) and sends no condition again until its proxy restarts. Check: publish CC-N1's condition; the next request is the same publish without `condition`, within a few seconds, and no later publish of that proxy run carries `condition`."
+  }
+ ]
+}

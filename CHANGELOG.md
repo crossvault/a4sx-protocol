@@ -6,6 +6,51 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.12 — a cell's condition, a pause that survives a restart, refused handshakes
+
+Added
+- §42: a cell's condition. The cell's proxy reports one code from a closed set (`running`, `waiting_signin`,
+  `signin_expired`, `usage_limit`, `harness_bad`, `mesh_tools_down`, `failing`, `restarted`) with whole-minute times
+  (`since`, at most 120 s ahead of the server's clock and not older than the cell; `reset_at` for `usage_limit`, at most 8 days ahead) and, for `restarted`, a reason from a closed set (`asked`,
+  `process_ended`, `computer_restarted`), as an optional `condition` field of `PUT /meshes/{mesh_id}/peers/self`,
+  advertised in `accepts` like `held` (§32); a later code or key gets its own `accepts` entry. No free text; an
+  unknown code or key answers `400 bad_field`, and the client then repeats the publish at once without `condition`
+  and sends none until its proxy restarts. The
+  states a pending or paused cell is in come from the registry's own facts, not from a code; an offline or stopped
+  cell shows its last condition with its time. The last report is kept at most 7 days, removed with the cell, and is
+  never logged, put in an event or counted. A client that holds the cell for `waiting_signin`, `signin_expired`,
+  `harness_bad` or `mesh_tools_down` reports it once, in a final publish, before it stops. Shown only to the cell's
+  person and the person who defined it (for a cell of a provisioning token, the token's issuer), not to the mesh's
+  owners or admins; never in a peer view. The registry enforces nothing with it. Flag `REGISTRY_MESH_CELL_CONDITION` (§15), off by default.
+- §35.4b: a pause that survives a restart. A client that starts a cell without a person present keeps the last pause
+  it read and the local stop on disk, and after a restart starts the harness only once a fresh read from the
+  registry says the cell isn't paused; while the registry can't be reached the cell stays stopped (fail closed).
+- §8.6: a refused handshake. A handshake refused for authentication (a `close` with `pin_mismatch`,
+  `token_malformed`, `token_signature`, `token_expired`, `revoked` or `federation_invalid`, the dialler's own check
+  failing with one of them, or a silent refusal after the hello) ends the dial sequence, a running punch included;
+  the next attempt by any path waits for the backoff, at most 6 per minute and 30 per ten minutes per peer; the
+  backoff resets when the peer's record changes or a link comes up. §8.1 states it as a conformance case.
+- §29.2: the preamble carries `mesh_id`. A client compares it with the mesh of the key it redeemed and refuses on a
+  difference or when it is absent; it never compares `mesh_name`, which it shows only as a name chosen by people.
+- §41.H: a row for Claude Code driven through its stream-json mode by the a4sx client, marked "measurement (§41.F)
+  pending".
+
+Changed
+- §35.4a: the local stop is kept in the proxy's persistent state directory, flushed to disk before it answers, never
+  in its runtime directory; state that can't be read means stopped, never "not paused".
+- §26.7, §6.2: marking a cell of a provisioning token with a preset attended answers `409 launch_unattended` with
+  `details.reason: "preset"` and its own text (checked first).
+- §5.7: `PUT …/peers/self` takes `condition` and lists it in `accepts` (§42). `GET /meshes/{mesh_id}/instances` and
+  the provisioning-token list carry it on the rows §42.4 allows. Additive.
+- KNOWN-ISSUES: KI-26 updated with the reference client's fix and a lab measurement; KI-30 (an agent in a cell can
+  read its workspace's provider keys, and a shared identity widens that) and KI-31 ("delivered" means the turn was
+  taken) added; KI-1 points to KI-30.
+
+Vectors
+- `vectors/cell-condition.json` (new, §42.1): CC-1…CC-16 valid, CC-N1…CC-N27 refused with their `details.field`,
+  and the client rule CC-C1 as a conformance statement, with `test_cell_condition_vectors.py`.
+- `vectors/discovery-example-1.json`: `protocol.version` 0.12.12. No other vector changed.
+
 ## v0.12.11 — provisioning tokens for unattended cells
 
 Added

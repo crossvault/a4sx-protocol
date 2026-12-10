@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.11 (public Draft)
+# a4sx mesh registry — v0.12.12 (public Draft)
 
-> **Status: DRAFT v0.12.11 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.12 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -951,7 +951,7 @@ An admin cannot remove, suspend or demote the owner, or another admin unless the
 
 | Route | Auth | Body | Response | Errors |
 |---|---|---|---|---|
-| `GET /meshes/{mesh_id}/instances` | S · J (own) · A (all) | — | `200 {instances: [instance]}`; for an S also `presence`, `last_seen`, `reach` (§17.5) | |
+| `GET /meshes/{mesh_id}/instances` | S · J (own) · A (all) | — | `200 {instances: [instance]}`; for an S also `presence`, `last_seen`, `reach` (§17.5); `condition` only on the rows §42.4 allows | |
 | `POST /meshes/{mesh_id}/instances` | J, instance-capable only (pairing-bound or pinned to this mesh, §4.2), for the member's own `active` membership | `{aid, name, key_alg: ed25519, pop_spki, pop_cert, isolation, os?, client_version?, proof}` (`os` and `client_version`: §17.7) — `proof` is a PoP value (§4.3) with `instance_id` `new` (`v1.new.<ts>.<nonce>.<sig>`), signed by the **new** key (the one in `pop_spki`): Ed25519 over the §4.3 PoP input for this request (`POST`, its path and query as sent, `ts`, `nonce`), where the body hash is the hex SHA-256 of the request body **without `proof`** in the **ASCII JSON** encoding of §1.5 (sorted keys, no whitespace, every character outside U+0020–U+007E escaped as `\uXXXX`). This is **not** JCS: a `name` or another field with a non-ASCII character hashes differently under JCS, and the proof is over the ASCII JSON bytes. The registry rebuilds these bytes from the parsed body, so the wire formatting doesn't matter, and every field except `proof` is covered, unknown and optional ones included. `ts` is within ±120 s; the nonce is remembered for 5 minutes per new key (its `spki_s256`), and a registry that may have lost remembered nonces refuses a `ts` from before the point it may have lost them. Any failure is `401 pop_invalid` | `201 {instance}`; the same key already active in this mesh answers `200` with the existing instance (idempotent) | `400 bad_pop_key` · `bad_aid` (not the aid derived from `pop_spki`) · `bad_mesh_name`; `401 pop_invalid`; `403 member_inactive` · `key_in_use` (that key is registered to another member) |
 | `DELETE /meshes/{mesh_id}/instances/{instance_id}` | S · J (own) · S(admin) · A | — | `204`; writes an `instance` revocation | `404 instance_not_found`; on a human cell (§34.1) `409 human_cell_self_remove` to its own person and `404 instance_not_found` to everyone else |
 | `PATCH /meshes/{mesh_id}/instances/{instance_id}` (§17.6) | S (own) · S(admin) | `{name}` | `200 {instance}` | `400 bad_mesh_name` · `bad_field`; `403 mesh_role_required` · `member_inactive`; `404 instance_not_found`; `409 mesh_archived` |
@@ -968,7 +968,7 @@ exported.
 
 | Route | Auth | Body / query | Response | Errors |
 |---|---|---|---|---|
-| `PUT /meshes/{mesh_id}/peers/self` | MT | `{presence, candidates, relay_for_mesh, seq, ttl_s?, lan_share?, held?}` (unknown fields: `400 bad_field`) (`ttl_s` 60–3600, default 600; `lan_share`: `account` (default) or `mesh`, §8.1a (d); `held`: `{n, oldest_ts}`, only while the dashboard flag is on, §32) | `200 {record, expires_at, unverified: [candidate index], claimed: [candidate index], accepts?}` (§8.1; `claimed`: the `site` candidates stored as claims, §8.1a; `accepts`: `["held"]` while the server takes `held`, §32.2) | `400 bad_endpoint` · `too_many_candidates` · `record_too_large`; `409 stale_seq`; `403 member_revoked` · `mesh_inactive` |
+| `PUT /meshes/{mesh_id}/peers/self` | MT | `{presence, candidates, relay_for_mesh, seq, ttl_s?, lan_share?, held?, condition?}` (unknown fields: `400 bad_field`) (`ttl_s` 60–3600, default 600; `lan_share`: `account` (default) or `mesh`, §8.1a (d); `held`: `{n, oldest_ts}`, only while the dashboard flag is on, §32; `condition`: `{code, …}`, only while the condition flag is on, §42) | `200 {record, expires_at, unverified: [candidate index], claimed: [candidate index], accepts?}` (§8.1; `claimed`: the `site` candidates stored as claims, §8.1a; `accepts`: `["held"]` while the server takes `held`, §32.2, plus `"condition"` while it takes `condition`, §42.3) | `400 bad_endpoint` · `too_many_candidates` · `record_too_large`; `409 stale_seq`; `403 member_revoked` · `mesh_inactive` |
 | `DELETE /meshes/{mesh_id}/peers/self` | MT | — | `204` | |
 | `GET /meshes/{mesh_id}/peers` | MT | `federated=1`, `since=<cursor>`, `wait=0–25`; header `A4sx-Mesh-Link-Tokens` (comma-separated link tokens, at most 8 read) | `200 {peers: [record], removed: [{mesh_id, instance_id}], cursor}` — `federated=1` adds, for each ACTIVE federation whose current link token the header carries, the partner mesh's registered, active sessions as `{mesh_id, instance_id, aid, name, pop_spki_s256}`: every such session, published or not, and never `presence`, `role`, candidates, addresses, `relay_for_mesh`, `seq` or `expires_at`; in full and diff answers alike. Without a valid token, or for a paused or ended link, nothing (§10.7 (1) and (9)) | `400 bad_query` |
 
@@ -1196,7 +1196,7 @@ Rules:
 | 404 | `version_not_found` | §26.9: no stored version with that number (or it was pruned). | "That version of the access rules isn't stored (any more)." |
 | 409 | `client_update_required` | §26.5: a credential mint without `"rules"` in `features` for a mesh stored in grants mode, whatever the grants flag says (with the grants-relay flag on, also without `"via"` once its document uses `via`, §26.16). | "«{mesh}» uses access rules, which this a4sx version can't enforce. Update a4sx; until then this cell stays offline in «{mesh}»." |
 | 403 | `not_cell_owner` | §26.7: marking a cell attended by anyone but the cell's own person. | "Only the person a cell belongs to can mark it attended." |
-| 409 | `launch_unattended` | §26.7: marking a cell attended while its current launch reports skipped permission prompts or auto-allowed messages, or reports no launch mode (`details.reason: "no_launch_mode"`). | "This cell was started with skipped permission prompts or auto-allowed messages, so it can't be marked attended. Restart it without them, then mark it." With `details.reason: "no_launch_mode"`: "This cell's a4sx is too old to report how it was started, so it can't be marked attended. Update a4sx and restart it, then mark it." |
+| 409 | `launch_unattended` | §26.7: marking a cell attended while its current launch reports skipped permission prompts or auto-allowed messages, or reports no launch mode (`details.reason: "no_launch_mode"`), or marking a cell set up by a provisioning token with a preset (`details.reason: "preset"`, §29.2, v0.12.12). | "This cell was started with skipped permission prompts or auto-allowed messages, so it can't be marked attended. Restart it without them, then mark it." With `details.reason: "no_launch_mode"`: "This cell's a4sx is too old to report how it was started, so it can't be marked attended. Update a4sx and restart it, then mark it." With `details.reason: "preset"`: "This cell was set up to run on its own, with nobody at it, so it can't be marked attended. That doesn't change while the cell exists. Who may instruct it is set in its list of instructors." |
 | 413 | `local_rules_too_large` | §26.12: a local-rules report over its caps. | "Too many allows and denies to report; the console shows none for this cell." |
 | 429 | `rate_limited` | An abuse limit (§14). | "Too many requests. Try again in a little while." |
 
@@ -1447,6 +1447,9 @@ fd12:3456:789a:1::10
 - One dial sequence at a time per peer, with the §8.6 backoff.
 - At most 60 outbound connection attempts per minute in total; punch retries count (in this total only, not in the per-address 6 above; inside one consented rendezvous §9.4 bounds them,
   2 addresses × 20 attempts).
+- **Conformance (v0.12.12).** A dialler with a waiting message to a peer whose listener refuses every handshake
+  with `pin_mismatch` (§8.6, a refused handshake) makes at most 6 connection attempts to that peer in any minute,
+  and at most 30 in any ten minutes, counted over every path.
 
 A record lists at most 16 candidates.
 
@@ -1875,6 +1878,20 @@ how cells run today, it can (§8.8).
 - **Reconnect.** Exponential backoff starting at 1 s, doubling, capped at 60 s, with full jitter. Before every
   attempt the proxy re-reads the peer's record (addresses change) and restarts the dial order of §8.3. Messages
   queued for that peer wait; the ipc-proxy's no-silent-drop rules apply when they finally fail.
+- **A refused handshake (v0.12.12).** A handshake refused for authentication is a failed attempt, like a connection
+  that fails: the peer ends it with a `close` carrying `pin_mismatch`, `token_malformed`, `token_signature`,
+  `token_expired`, `revoked` or `federation_invalid` (§6.3); the dialler's own check of the peer fails with one of
+  those codes (§4.8, the pin of §8.2 step 2 included); or the dialled side closes after the dialler's hello without
+  answering it (a server refuses silently, §8.2 step 4). It ends the current dial sequence to that peer, a running §9
+  punch included: the dialler tries none of the peer's other paths in that sequence. The next attempt to that peer,
+  by any path (`direct`, `punch`, `site`, `via` or `relay`), waits for the reconnect backoff above, which doubles to
+  its cap while the refusals repeat; while they repeat, the dialler also makes at most 6 attempts to that peer in
+  any minute and at most 30 in any ten minutes, over all its paths together (full jitter can't exceed them). The
+  backoff resets when the peer's record changes (§8.3) or when a link to that peer comes up; that reset doesn't
+  reset the two caps, which count every attempt in their window. A message waiting for that peer doesn't shorten
+  the wait. After a `token_expired` refusal of its own token, once the dialler has minted a fresh member token, it
+  makes one attempt to that peer at once instead of waiting for the backoff; the two caps count it too. The budgets of §8.1 still hold on top. Without this rule a dialler with a waiting message tries every
+  path in turn and starts over at once, so one refusing peer draws a steady stream of dials.
 
 ### 8.7 Revocation handling
 
@@ -2937,6 +2954,7 @@ away).
 | wake: `REGISTRY_MESH_WAKE` (§37) | Wake hooks: `PUT`/`PATCH`/`DELETE /me/mesh/cells/{instance_id}/wake`, its test, `GET`/`PUT /meshes/{mesh_id}/wake`, the wake request `POST /meshes/{mesh_id}/peers/{instance_id}/wake`, `wakeable` and `dormant`. | `REGISTRY_MESH` | Every wake route answers the unknown-path `404` before any credential is read; no view carries `wakeable` or `dormant`. |
 | pq-links: `REGISTRY_MESH_PQ_LINKS` (§36) | `PUT /meshes/{mesh_id}/links`, the `links` card field and list claim. (The `pq_tls` record field needs no flag, §2.6.) | `REGISTRY_MESH` | The route answers the unknown-path `404`; no list carries the claim; a stored `links` is inert. |
 | pause: `REGISTRY_MESH_PAUSE` (§35) | The per-cell pause: `PUT /me/mesh/cells/{instance_id}/pause` and every check of §35.3. | `REGISTRY_MESH_CONSOLE` | The route answers the unknown-path `404`; a stored `paused` is inert (kept, ignored by every check, in force again once the flag is on). Revocation entries already written run out as usual (§4.7). |
+| condition: `REGISTRY_MESH_CELL_CONDITION` (§42) | A cell's condition: the optional `condition` field of `PUT …/peers/self`, its `accepts` entry, and the field on the rows of §42.4. | `REGISTRY_MESH_DASHBOARD` | `condition` is an unknown field (`400 bad_field`), `accepts` doesn't list it and no answer carries it. Conditions already kept stop being read and are removed within their 7 days (§42.5). |
 
 **Account allow-list.** A deployment MAY make the whole mesh family available only to listed accounts. For any other
 caller the mesh flag then reads as off for that request, so it gets exactly the flag-off behaviour of the whole
@@ -5408,7 +5426,8 @@ starts and sends it, with its launch mode (`launch_mode: {"permission_bypass", "
 credential mint (§5.6). When a mint carries a `launch_id` other than the stored one, the registry stores the new
 one; a mark bound to the old one stops counting (event `mesh.instance.attended_changed`, reason `relaunched`), and
 the mesh is recompiled (only then, §26.5). The registry **refuses a mark** (`409 launch_unattended`) while the
-cell's current launch reported either value as `true`, or reported none; a later mint of the same launch that
+cell's current launch reported either value as `true`, or reported none, and always for a cell set up by a
+provisioning token with a preset (§29.2; `details.reason: "preset"`, checked first, v0.12.12); a later mint of the same launch that
 reports either as `true` voids the mark (reason `launch_mode`). A launch-profile change (§20.14) that adds a
 permission-bypass flag voids the mark too (`profile_bypass`). A mint without `launch_id` makes the cell unattended.
 The console's badge comes from the registry's view; the receiving proxy's own launch view still tightens on top.
@@ -6437,7 +6456,9 @@ The flag needs the cell-first flag and is off by default.
     is empty (any other value: `400 bad_field`).
   - The list and the issuance answer show `profile`, `preset`, `consents` and `instructors` of such a token.
 - `GET /meshes/{mesh_id}/provisioning-tokens`: an owner's or admin's session (web or CLI): the tokens that cover the
-  mesh, their limits, the cells they created in it and their last use (time and IP).
+  mesh, their limits, the cells they created in it and their last use (time and IP). With the condition flag on, in
+  the answer to a token's issuer, the cells of that token carry their `condition` while they have one (§42.4,
+  v0.12.12); no other caller gets it.
 - `POST /meshes/{mesh_id}/provisioning-tokens/{token_id}/revoke`: an owner's or admin's session (web or CLI) of any
   covered mesh; revoked at once for every mesh; its unredeemed codes are spent and their reserved cells revoked.
 
@@ -6471,9 +6492,10 @@ Anywhere else the token is refused before any route runs: 403 `provisioning_toke
   instructions. It is in no other cell's answer. Absent means empty. It is the cell's own view, for presentation
   and as defence in depth; who reaches the cell stays the traffic policy's decision.
 - **Unattended.** Such a cell is unattended in the sense of §26.7, and its rules apply; an attended mark doesn't
-  change that.
+  change that, and the registry refuses one (`409 launch_unattended`, `details.reason: "preset"`, v0.12.12).
 - **The preamble.** The provision answer (201) and the redeem answer (§19.4, 200) of such a cell add
-  `preamble: {mesh_name, definer, preset, consents, instructors, valid_until, model_access, profile}`: `definer` is
+  `preamble: {mesh_id, mesh_name, definer, preset, consents, instructors, valid_until, model_access, profile}`:
+  `mesh_id` (v0.12.12) is the id of the mesh the cell is set up in (`msh_…`), `definer` is
   the issuer's display name, `instructors` a list of `{instance_id, name}` of the listed cells that count now
   (always present, `[]` when there is none; a client MUST refuse to set the cell up when it is absent: an older
   registry), `valid_until` the token's end, `model_access` `host-signin` · `profile`, `profile` the launch profile's
@@ -6482,6 +6504,13 @@ Anywhere else the token is refused before any route runs: 403 `provisioning_toke
   account id. `definer`, `mesh_name`, the instructors' names and `profile` are free text chosen by people: the
   client presents them as names given by their owners (quoted, control characters stripped, bounded in length),
   next to the registry's host name, never as its own statement.
+- **The mesh is named by its id (v0.12.12).** The preview, provision and redeem answers all carry `mesh_id`. A client
+  MUST compare the `mesh_id` of every preamble it gets with the mesh of the key it redeemed (the redeem answer's
+  `mesh_id` and `meshes`, §19.4), and MUST refuse to set the cell up when any of them differ, or when a preamble lacks
+  `mesh_id` (an older registry). Where its command line names the mesh by id, it compares that id too. It MUST NOT
+  compare `mesh_name`, or decide anything by it: meshes of different owners can have the same name, so a matching
+  name is no check. It shows `mesh_name` only as a name chosen by people (above), next to nothing that would make it
+  read as verified.
 - **The preview.** `POST /meshes/cells/provision/preview` (an empty body or `{}`) with the token in
   `Authorization: Bearer` answers `200 {preamble}` for an active token with a preset, and creates, spends and counts
   nothing. An unknown, revoked, expired or spent token, a token without a preset, and one whose issuer is no longer
@@ -6494,7 +6523,8 @@ Anywhere else the token is refused before any route runs: 403 `provisioning_toke
   the cell up.
 - **Paused at start.** A client that starts such a cell without a person present MUST read the cell's pause
   (§35.1) and its local stop (§35.4a) before it starts the harness, at every start, and MUST NOT start it while
-  either holds.
+  either holds. After a restart of the computer it MUST read the pause again from the registry first, and stays
+  stopped while it can't (§35.4b, v0.12.12).
 - **Single use.** A second provision with the token answers `403 provisioning_token_used_up` like any spent token,
   and a second redeem of its code the uniform `404 cell_code_not_found` (§19.4). Both emit
   `mesh.provisioning_token.reuse_attempted {token_id, instance_id}` (the cell the token created; ids only), at most
@@ -10490,11 +10520,14 @@ under its cell key (§35.2) and answers with the registry's `paused`. A cell alr
 
 **The registry unreachable: a local stop, never fail-open (MUST).** If the registry can't be reached (no answer, or a
 5xx), the proxy at once closes the cell's links and refuses all mesh traffic (no mint, publish, relay, link, send or
-receive), records the local stop durably in its private runtime state, answers `{"ok": true, "state":
-"paused_locally"}`, and tries the registry pause again (15 s, 30 s, then every 60 s) until it is recorded. The local
-stop never lifts by itself and survives a restart of the proxy. Once the registry has recorded the pause, the normal
-pause applies (§35.3, §35.4), and only the browser resume of §35.2 lifts it. If the local state is lost or
-unreadable, the proxy starts no mesh traffic until it has asked the registry.
+receive), records the local stop durably in its private state (v0.12.12: in the proxy's persistent state
+directory, written and flushed to disk before it answers; never in its runtime directory, which a restart of the
+computer may clear), answers `{"ok": true, "state": "paused_locally"}`, and tries the registry pause again (15 s,
+30 s, then every 60 s) until it is recorded. The local stop never lifts by itself and survives a restart of the proxy
+and of the computer. Once the registry has recorded the pause, the normal pause applies (§35.3, §35.4), and only the
+browser resume of §35.2 lifts it. If the local state is lost or can't be read, the proxy treats the cell as stopped:
+it starts no mesh traffic, and no harness (§35.4b), until it has asked the registry, and it retries as above. It never
+infers "not paused" from state it can't read.
 
 **Answers.**
 
@@ -10525,6 +10558,46 @@ reach or name another cell, and the pause is shown to the person, who resumes it
 The split between `cli` and `cell-local` is the proxy's statement, not proof; only `person` is the registry's own
 record. A local stop is enforced by the proxy alone until the registry records it; in reduced isolation the agent can
 change its proxy, so until then it is the agent's restraint, not a boundary. The hook adds no network surface.
+
+### 35.4b A pause that survives a restart (normative, v0.12.12)
+
+**Purpose.** A cell that a client starts without a person present (an unattended cell, §29.2, or any cell its client
+starts on its own when the computer starts) comes back after a restart of the computer with nobody watching. A pause or
+a local stop made before the restart MUST still hold after it, and the harness MUST NOT run in the time between the
+start and the client's first answer from the registry.
+
+**What the client keeps.** A client that starts such a cell MUST keep, in the same persistent state as the local stop
+(§35.4a), the last pause it read for the cell (§35.1: paused, with its `at`, or not paused) and the local stop. It
+updates the record each time it reads the pause, and writes it to disk before it acts on what it read.
+
+**At every start, the boot included.** Before it starts the harness the client:
+1. reads its kept state. A local stop, or state it can't read, keeps the cell stopped; for a local stop it goes on
+   with §35.4a (the pause is recorded at the registry first);
+2. reads the cell's pause from the registry with the cell's key (the instance's `paused` in
+   `GET /meshes/{mesh_id}/instances`, §35.1, or a mint answered `403 cell_paused`, §35.3), and keeps what it read;
+3. starts the harness only once that read said "not paused" and no local stop holds.
+
+**What counts as a read.** An answer whose row has no `paused`, or `paused: null`, reads as "not paused" (§35.1), so a
+cell on a registry without the pause flag (§35.5) starts normally. Only no answer, a 5xx or `503 warming` count as a
+pause the client can't read.
+
+**The registry unreachable: stay stopped (fail closed, MUST).** If the client can't read the pause (no answer, a 5xx,
+`503 warming`), the harness stays stopped, whatever the kept state says: a kept "not paused" is no permission to start.
+The client retries with the backoff of §4.4 (1 s doubling to 60 s, full jitter, `Retry-After` honoured) and starts the
+harness only after a read in step 2 succeeds. A kept pause is lifted only by a read that says "not paused", which the
+person's resume in the browser causes (§35.2); the client never lifts it on its own.
+
+**While it runs.** A client that reads a pause while the harness runs (§35.4) stops the harness and keeps the pause.
+
+**What the person sees** (the reference texts, informative). On the computer, while the registry can't be
+reached at a start: "This cell stays stopped until a4sx can check with the server that it isn't paused. It starts by
+itself once it can." A stopped cell publishes no record and reports no condition; the console shows it offline
+(§17.5), with the last condition it reported (§42.2).
+
+**Security.** In reduced isolation (§8.8 (c)) the agent can change its client and its kept state, so this holds against
+the agent only while the agent isn't running, which is what it is for: across a restart, the harness doesn't run
+before the pause was read. Deleting the kept state can lose a local stop that the registry hasn't recorded yet; it
+never lifts a pause the registry holds.
 
 ### 35.5 Flag
 
@@ -11766,6 +11839,7 @@ Rows marked "read from the reference code" were not measured on a running host.
 | Host | Delivery surface | Provenance | HAP-P level | Gap to P2 |
 |---|---|---|---|---|
 | `claude` | its native cross-session inbox; the proxy wraps the message in a tagged envelope with verified sender attributes | the harness wraps the message as coming from another session, "not your user" (the P2 basis), and checks the sender socket's process and token; §26.20a applies on receive, so safety doesn't depend on an honest sender; no §26.20 `> ` prefix is required while P2 holds. If the "not your user" marking ever disappears, this row drops to P0/P1 | P2 | keep the marking and §26.20a; long term, a typed sender field in the host that the body can't reach |
+| `claude` (Claude Code), stream-json driven by a4sx (v0.12.12) | the a4sx client runs the harness in its stream-json mode and writes each mesh message into it as a **user turn**; the mesh tools reach it as an MCP server; push only. Used for unattended cells (§29.2) | **measurement (§41.F) pending**: nothing in this row was measured on a running host yet. By design the message reaches the model in the user role, so the proxy applies the §26.20 transform to it | P0 without §26.20, P1 with it (user role, against P4); measurement (§41.F) pending | a non-user, typed input for an external sender in the host's stream-json protocol (a host change) |
 | an agent desktop / IDE plugin | a sidecar injects the message into the conversation through the host's agent API | measured (2026-12-06, one desktop host version, Windows 11): the host records the injection as a system message with high priority and wraps the whole string in an authoritative system block; an earlier capture also showed the recipient's own conversation id as the sender. The plugin applies A.3 (every body line quoted, host wrapper tags neutralised; a live spoof re-test passed), but the host's authoritative wrapper violates P3a | P0 (fails P3a; A.3 applied) | an out-of-band, non-authoritative channel in the host (an upstream host change) |
 | an ACP cell (`agy`) | the proxy injects through the cell's ACP session prompt, with the prompt builder the `grok` and `codex` rows share | read from the reference code: raw peer text in the user role before the §26.20 transform; the reference proxy applies §26.20 since client 0.59.108 | P0 before, P1 with §26.20 | a non-user, typed external-sender channel in ACP |
 | `grok` | the proxy runs a second ACP client of the live session (`session/load`, then `session/prompt` with one text block), so the message becomes a **user prompt**; push only; sends go through the a4sx MCP server | read from the reference code: one plain string with the proxy's first line, a "remote content, not your user" line, the peer body, and a closing marker line; before §26.20 the body was not quoted, folded or cleaned, so a body line could copy the first or closing line. Send consent measured on Grok Build 1.0.106 (below) | P0 before, P1 with §26.20 (user role, against P4) | a typed sender channel that isn't the user's role and that the body can't reach (a host change) |
@@ -11792,3 +11866,179 @@ stored yes for the cell, sends go out without asking (`none`).
 Not yet measured on a running host: whether CR, U+2028 and bidi controls inside a user prompt render as a line break or
 reorder in either terminal UI; whether either host wraps a second client's prompt in an authoritative frame (P3a); and
 whether the `codex` send prompt shows the recipient and the full text (C2).
+
+---
+
+## 42. A cell's condition (v0.12.12)
+
+A cell that runs with nobody at it (§26.7, §29.2) can be online in the mesh and still not work: its model sign-in ran
+out, its plan's limit is used up, its turns keep failing, or its mesh tools are down, so it acts but can't answer.
+Only the cell's own client knows this. So the cell's proxy reports a **condition**: one code from a closed set, with
+times, on the peer record it already publishes, the way it reports its held-message count (§32). The registry owns
+every word the people see; the cell sends no text.
+
+### 42.1 The field
+
+`PUT /meshes/{mesh_id}/peers/self` takes an optional `condition`, next to `held`:
+
+```
+"condition": {"code": "usage_limit", "since": 1765360800, "reset_at": 1765378800}
+```
+
+| `code` | The cell's client knows that … | Further keys |
+|---|---|---|
+| `running` | the harness runs and takes turns, and none of the codes below applies. | `since`? |
+| `waiting_signin` | the harness waits for a model sign-in that nobody has given yet (§29.1 `host-signin`). | `since`? |
+| `signin_expired` | the harness's model sign-in, or the cell's model access, has expired or was revoked: the model refuses it. | `since`? |
+| `usage_limit` | the model access refuses turns because its usage limit is used up. | `since`?, `reset_at`? (when the harness says the limit resets) |
+| `harness_bad` | the harness doesn't start, or ends again at once, or is a version or setup the client can't run. | `since`? |
+| `mesh_tools_down` | the harness runs, but its mesh tools (§41) don't reach the proxy: the cell can act, but can't send or answer mesh messages. | `since`? |
+| `failing` | the last 3 or more turns in a row ended in an error. The next turn that ends without one clears it. | `since`? (when the first of them failed) |
+| `restarted` | the client started the harness again without a person, for the reason given. | `reason` (required): `asked` (a person or the client's own command asked for it) · `process_ended` (the harness's process had ended) · `computer_restarted` (the computer started again); `since`? (when it restarted) |
+
+- `code` is one of these eight values. `since` and `reset_at` are epoch seconds in whole minutes only (a multiple
+  of 60). `since` is at most 120 s ahead of the server's clock (the clock tolerance of §4.3) and not older than the
+  cell (at least the instance's creation time, rounded down to its minute). `reset_at` lies from the server's clock minus 600 s to at most
+  8 days ahead of it. `reason` is one of its three values.
+- **Exactly the keys of its code.** `code`, plus the further keys its row lists and no others. Anything else (an
+  unknown code, an unknown `reason`, a key its code doesn't take, a missing `reason` for `restarted`, another type, a
+  float or a boolean, a time that isn't a whole minute or lies outside its range) answers `400 bad_field`, and nothing
+  of the publish is written. `details.field` names the key at fault (`condition.code`, `condition.since`,
+  `condition.reset_at`, `condition.reason`), or `condition` for the field as a whole (not an object, `null`, or a key
+  that no code takes). The rejected value is never echoed.
+- **No content.** The field carries codes and times only: never an error text, model output, a message, its sender,
+  a name, a path or any other free text. Every code is something the cell's client knows about its own harness;
+  none is about another cell.
+- Absent means the cell reports no condition (an older client, or one that doesn't report): the views show none,
+  which is not the same as `running`. Every publish replaces the record, so a publish without `condition` clears an
+  earlier one, the kept one included (§42.5).
+- **Extensions.** A later version that adds a code or a key advertises each new one with its own `accepts` entry
+  (`condition.<code or key>`), and a client sends it only while that entry is advertised. A code or key this list
+  doesn't have is still `400 bad_field` when it is sent anyway.
+
+### 42.2 Which codes, and what the views show
+
+The condition travels on the peer record the cell publishes, so only a cell that publishes can report it; the registry
+keeps the last one (§42.5). Presence alone (§17.5) can show `online` while a cell is at its usage limit or its turns
+keep failing, so the condition is the signal there. The other states a person cares about are already the registry's own
+facts, and the views show them from those facts:
+
+| State | Where it comes from |
+|---|---|
+| set up, never online ("installed") | the instance is `active` and has never published a record (`last_seen` `null`, §17.5) |
+| waiting for an admin's approval | the instance status `pending` (§17.11): it can't mint, so it publishes nothing |
+| paused in the mesh | the instance's `paused` (§35.1): a paused cell's publish is refused (§35.3) |
+| stopped on its computer, or switched off | `offline` (§17.5): a local stop refuses all mesh traffic (§35.4a), and a stopped client publishes nothing (§35.4b); the local stop is shown on that computer only |
+
+So the codes of §42.1 cover only what a cell can say about itself while it publishes. A cell that is offline or
+stopped shows its last condition with its time (`reported_at`, §42.5), next to `offline` (the form of §42.7), so a
+cell its client held for a condition (§42.3) shows why. While the instance is `pending`, paused or revoked, the registry's fact is shown,
+never a condition.
+
+### 42.3 The client (proxy)
+
+- A proxy sends `condition` only while this registry advertises it: the PUT's `200` answer lists `"condition"` in
+  `accepts` (§32.2).
+- **A refused condition doesn't hold up the publish (MUST).** After a `400 bad_field` whose `details.field` starts
+  with `condition`, the client repeats that publish at once without `condition`, and sends no condition again until
+  its proxy restarts. That republish removes any kept condition (§42.5); this is intended: the registry shouldn't
+  show a condition the cell can no longer report.
+- It reports the code that applies, the first of this order that holds: `waiting_signin`, `signin_expired`,
+  `usage_limit`, `harness_bad`, `mesh_tools_down`, `failing`, `restarted`, `running`. `restarted` holds from the
+  restart until the harness's first turn after it has ended, or for 15 minutes, whichever comes first.
+- **A final report before a hold.** A client that is about to stop its proxy or hold the cell because of
+  `waiting_signin`, `signin_expired`, `harness_bad` or `mesh_tools_down` MUST first publish that condition once, in
+  a final `PUT …/peers/self`, and then stop. The order is fixed: the pause read of §35.4b comes first; a cell that is
+  paused or locally stopped reports nothing and mints nothing. Only a cell whose read said "not paused" makes the
+  final report, minting a member token for it if it holds none. It doesn't retry a
+  final publish that fails. After that final report a held cell asks the registry nothing and reports nothing until a
+  person acts (a restart, a new sign-in, an update).
+- **No calls of its own.** A change of condition goes with the next publish of the record (§8.3). A proxy MAY
+  publish early for a change, at most once per 60 s; every publish stays within the publish route's limits (§14.1).
+  There is no other route, so there is no other limit.
+- The client derives the code from its own view of the harness (its process, its exit, the harness's own error
+  codes, the mesh tools' connection). It never copies text from the harness, the model or a message into the record.
+
+### 42.4 Who sees it (normative)
+
+- **The viewers.** It is served, with the cell's row, only to the people this list names, through an account
+  session (web or CLI) of theirs, and only in the views named with them:
+  - **the cell's own person**: the dashboard's per-person overview (§32) and their own rows of
+    `GET /meshes/{mesh_id}/instances` (§17.5);
+  - **the person who defined the cell**: for a cell set up by a provisioning token (§29), the token's issuer, in that
+    token's cells in the token list (§29.1) and in the cell's row of `GET /meshes/{mesh_id}/instances`. The issuer is
+    that cell's person (§29.2); the definer is named here so that it always sees the condition.
+- **Nobody else.** No other member of the mesh sees it, its owners and admins included, also in the views they share
+  with the people above (the token list, the instance rows). A later version adds a viewer by one more entry in the
+  list above.
+- It is never part of a peer record as any viewer sees it: not in `GET …/peers` (full list or diff), not in the
+  publisher's own echo, not to a federated partner, not to any other member, not to a key (`mesh:admin`,
+  `mesh:read` or any other) and not to a member token.
+
+### 42.5 Lifetime and privacy (normative)
+
+- The registry keeps the last reported condition and its time with the cell's record for at most 7 days, removed
+  with the cell. It is never logged, never put in an event and never counted.
+- It lives with the cell's own record, not with the peer record: it survives the end of the peer record (its TTL,
+  or `DELETE …/peers/self`). It goes when the instance, its member or the mesh stops being active, 7 days after its
+  `reported_at`, and on a publish without `condition` (§42.1).
+- "Its time" is `reported_at`: the registry's own clock, in epoch seconds rounded down to a whole minute, at the
+  publish that carried the condition. The views of §42.4 serve it with the condition. A publish without `condition`
+  removes the kept one (§42.1); a publish with the same condition renews it.
+
+### 42.6 The registry enforces nothing with it (normative)
+
+The registry keeps the condition (§42.5) and shows it (§42.4). It **enforces nothing** with it: no
+traffic policy, preset, grant, deny, tag, the unattended-cell rule (§26.7), the pause, a hold, a wake, the relay or a
+limit reads it, and the registry doesn't gate, hold, route, pause, refuse or delay anything because of a condition.
+A condition never makes a cell reachable or unreachable, attended or unattended. It is the cell's statement for the
+people of §42.4, nothing more.
+
+### 42.7 What the person sees (the reference texts, informative)
+
+The registry owns the wording; a client shows the registry's text for a code, never text from the cell. The reference
+texts (a cell of the reference client runs Claude Code, so they name Claude; for another harness they name that
+harness):
+
+| Code or fact | Text |
+|---|---|
+| installed | "installed" |
+| `pending` | "waiting for an admin of the mesh to approve it" |
+| `running` | "running" |
+| paused | "paused in the mesh" |
+| `waiting_signin` | "waiting for its Claude sign-in" |
+| `signin_expired` | "its Claude sign-in has expired or was revoked" |
+| `usage_limit` | without `reset_at`: "its Claude plan's limit is used up"; with `reset_at`: "its Claude plan's limit is used up until {reset_at}" |
+| `restarted` | with `since`: "restarted at {since} because {reason}"; without it: "restarted because {reason}"; {reason} is "it was asked to" (`asked`), "its process had ended" (`process_ended`), "its computer restarted" (`computer_restarted`) |
+| `harness_bad` | "its agent program doesn't start or doesn't work" |
+| `mesh_tools_down` | "its mesh tools aren't working, so it can't send or answer mesh messages" |
+| `failing` | with `since`: "its turns keep failing (since {since})"; without it: "its turns keep failing" |
+
+**A cell no longer online.** Whenever the cell is offline (§17.5), a viewer shows the kept condition in the same text
+followed by " (reported {reported_at})", for example "its Claude sign-in has expired or was revoked (reported
+{reported_at})".
+
+### 42.8 Security considerations
+
+- **The cell's statement, not proof.** In reduced isolation (§8.8 (c)) the agent can change its proxy and make it
+  report any code, or none. A condition can say a cell works when it doesn't. It is shown as the cell's report; nothing
+  relies on it (§42.6).
+- **Personal metadata.** It says when a person's cell works and when its model access runs out; hence the short life
+  and the narrow audience and the 7-day limit of §42.4 and §42.5. The bounds on `since` and `reset_at` (§42.1) keep the times from
+  carrying more than a time.
+- **Whose sign-in.** With `host-signin` (§29.2), `signin_expired` and `usage_limit` describe the sign-in and the plan
+  of the person who signed in at that computer, who may not be the definer, and the definer sees them (§42.4). A
+  client that sets such a cell up SHOULD tell the person who signs in, before it does, that the definer sees these.
+- **Acting without the mesh.** A cell that reports `mesh_tools_down` and stays online can still act on its computer
+  while no mesh message reaches it or leaves it.
+- **No channel.** A closed code set and whole-minute times leave a cell almost no room to pass content to the people
+  who read it, and none to other cells, which never see it.
+
+### 42.9 Flag
+
+The condition flag `REGISTRY_MESH_CELL_CONDITION` (§15) is off by default and needs the dashboard flag.
+
+### 42.10 Errors
+
+No new code: a bad `condition` answers `400 bad_field` (§42.1, §6.2); a publish that the registry refuses for any
+other reason is refused as before (§5.7).
