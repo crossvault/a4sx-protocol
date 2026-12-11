@@ -6,7 +6,38 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
-## v0.12.13 — (in preparation)
+## v0.12.14 — (in preparation)
+
+Changed
+- §29.2: the preview answers `200 {mesh_id, preamble}`, as the rule that the preview, provision and redeem answers all
+  carry `mesh_id` already said; the top-level `mesh_id` is the preamble's. Its one `404 provisioning_token_not_found`
+  also covers a missing token, a body with any field, and a token the provision would refuse for its mesh or its
+  issuer (an archived mesh, a pending merge, an erasure hold on the issuer).
+- §29.2: the provision's `201` answer in full: `instance_id`, `name`, `mesh_id`, `mesh_name`, `code`, `expires_at`,
+  `provisioned_by` (`token_id`, `label`), `cells_left` and `pending` (`true` when the cell will land `pending` at
+  registration, §19.7), plus `preamble` for a token with a preset. The token is counted only in the step that answers
+  `201`: every `4xx` of the provision route leaves it as it was and creates nothing; after no answer or a `5xx` a
+  client treats the token as possibly spent.
+- §29.2: a client MUST take a provisioning token only from its standard input or a file only its OS user can read,
+  never from its command line or an environment variable's value, and MUST NOT show the cell code a provision answers
+  with, put it on a command line or in the environment, or store it (`KNOWN-ISSUES.md`, KI-28 updated). A client MUST
+  store with the key it redeems the registry origin it redeemed it at and send that key only there; a later flag or
+  environment variable doesn't move the cell, and the client then doesn't start it.
+- §29.2: a client that refuses to set the cell up after the provision SHOULD revoke the key it redeemed, which revokes
+  the cell; with no key it SHOULD tell the person that the token is spent and the cell stays reserved until it expires
+  or a person removes it.
+- §29.2 (editorial): the preamble names the launch profile by its display name only; it carries no profile id.
+- §29.2 (erratum): "v0.12.13 brings the pin to cells set up this way" is withdrawn; v0.12.13 brought no pin. The
+  text now says that only a person at the cell's terminal confirms a pin (§34.3) and names no version.
+- §28 (the "dropped" wording), no change to the text: the v0.9–v0.11 drafts described a `dropped` receipt in words
+  that named one harness; since v0.12.4 §28.1 says "the receiving harness". A receipt carries no field that names the
+  receiver's harness.
+- Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.14 (v0.12.13 had left them at v0.12.12).
+
+Vectors
+- `vectors/discovery-example-1.json`: `protocol.version` 0.12.14. No other vector changed.
+
+## v0.12.13 — a client's self-guard
 
 Changed
 - §8.8 (a): a client's self-guard. A client MAY offer a self-guard, off by default. With it off, a cell in the sandbox

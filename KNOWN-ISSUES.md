@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.12
+# Known issues — a4sx mesh registry DRAFT v0.12.14
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
 are known and open; each names the section it affects.
@@ -345,7 +345,9 @@ read them (§8.8).
 ### KI-28 — A provisioning token travels in a pasted command (§29)
 
 The token travels in a pasted command, so it can end up in shell history and process logs. It is a password for one
-join until it is used or expires.
+join until it is used or expires. Since v0.12.14 a client takes it only from its standard input or a file only its OS
+user can read, never from its command line (§29.2), so the client's own process doesn't show it; the pasted command
+that hands it over can still keep it in the shell history.
 
 ### KI-29 — Who may instruct an unattended cell is not enforced by the registry (§29.2)
 

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.12 (public Draft)
+# a4sx mesh registry — v0.12.14 (public Draft)
 
-> **Status: DRAFT v0.12.12 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.14 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -6483,14 +6483,33 @@ The flag needs the cell-first flag and is off by default.
 
 `POST /meshes/cells/provision` `{mesh, name, ttl_s?}` with `Authorization: Bearer a4sx_mpt_…` (with the preview
 below, the only places the token is accepted): reserves the cell `name` for the token's issuer in `mesh` (an id or a
-name, among the token's meshes only) exactly as `POST /meshes/{mesh_id}/cells` would, and answers 201 with its
-single-use `code`; the client
-redeems it at `POST /meshes/cells/redeem` (§19.4). The cell is marked `provisioned_by: {token_id, label}` (shown to
-admins and the cell's own member), never counts as an admin's cell (with approval on it lands `pending`, §19.7), and
-with `preset_only` matches no grant indirectly (`*`, `user:`, `user:self`, `tag:`; §26) — a grant naming the cell
-and every deny still apply.
+name, among the token's meshes only) exactly as `POST /meshes/{mesh_id}/cells` would, and answers `201
+{instance_id, name, mesh_id, mesh_name, code, expires_at, provisioned_by: {token_id, label}, cells_left, pending}`
+(v0.12.14; plus `preamble` for a token with a preset, below): `code` is the cell's single-use code and `expires_at`
+its end (§19.3), `mesh_id` the id of the mesh the cell is reserved in, `mesh_name` that mesh's name (a name chosen by
+people, below), `cells_left` the number of cells the token may still create, and `pending` is `true` when the mesh's
+`instance_approval` is `admins` at the provision (the cell then lands `pending` at registration, §19.7). The client
+redeems the code at `POST /meshes/cells/redeem` (§19.4). The cell is marked `provisioned_by: {token_id, label}`
+(shown to admins and the cell's own member), never counts as an admin's cell (with approval on it lands `pending`,
+§19.7), and with `preset_only` matches no grant indirectly (`*`, `user:`, `user:self`, `tag:`; §26) — a grant naming
+the cell and every deny still apply.
 
 Anywhere else the token is refused before any route runs: 403 `provisioning_token_not_allowed`.
+
+**A refusal spends nothing (v0.12.14).** The token is counted, and the cell and its code are created, only in the
+step that answers `201`. Every `4xx` answer of the provision route comes before that step: the token stays as it was,
+and no cell or code is created. A client that gets no answer or a `5xx` can't tell, and treats the token as possibly
+spent and the cell as possibly reserved.
+
+**The client (v0.12.14).**
+- **The token's way in.** A client MUST take a provisioning token only from its standard input or from a file that
+  only its OS user can read, never from its command line (argv) or the value of an environment variable, where
+  other processes, logs and the shell history can see it. It MUST NOT show the cell code a provision answers with,
+  put it on a command line or in the environment, or store it: the code goes straight to the redeem.
+- **One registry.** A client MUST store, with the key it redeems for a provisioned cell, the registry origin it
+  redeemed it at (scheme, host and port), and MUST send that key, and every request made with it, only to that
+  origin, at every later start too. A later setting (a command-line flag, an environment variable) doesn't move the
+  cell to another registry: a client whose setting names another origin MUST NOT start the cell.
 
 **A token with a preset (§29.1, v0.12.11).**
 - The cell is marked `provisioned_by: {token_id, label, preset, consents, instructors}` (ids) and bound to the token's
@@ -6498,7 +6517,8 @@ Anywhere else the token is refused before any route runs: 403 `provisioning_toke
   adds no reach rule of its own.
 - **Who may instruct it.** By default (no instructors) only the cell's person may instruct it, through their
   authenticated human cell (§34.1); `instructors` adds the cells listed. In this version a client without a
-  confirmed pin cannot read human-cell messages (§34.3); v0.12.13 brings the pin to cells set up this way.
+  confirmed pin cannot read human-cell messages (§34.3), and only a person at the cell's terminal confirms a pin
+  (§34.3, "The first confirmation"); this document gives a cell set up this way no other path to one.
 - **Changing the list.** `PUT /me/mesh/cells/{instance_id}/instructors` `{instructors}` (the rules of §29.1,
   checked again): only the issuer, the cell's own person (`403 not_cell_owner` for anyone else), always through a
   confirm intent that only their recent web sign-in confirms (H, §4.9). It emits
@@ -6516,11 +6536,11 @@ Anywhere else the token is refused before any route runs: 403 `provisioning_toke
   the issuer's display name, `instructors` a list of `{instance_id, name}` of the listed cells that count now
   (always present, `[]` when there is none; a client MUST refuse to set the cell up when it is absent: an older
   registry), `valid_until` the token's end, `model_access` `host-signin` · `profile`, `profile` the launch profile's
-  name (or `null`). The client says in words, before it sets anything up, which of the two model accesses applies;
-  with `host-signin` it says that the cell will run on the sign-in given at this machine. It holds no secret and no
-  account id. `definer`, `mesh_name`, the instructors' names and `profile` are free text chosen by people: the
-  client presents them as names given by their owners (quoted, control characters stripped, bounded in length),
-  next to the registry's host name, never as its own statement.
+  display name (or `null`; the preamble carries no profile id). The client says in words, before it sets anything
+  up, which of the two model accesses applies; with `host-signin` it says that the cell will run on the sign-in
+  given at this machine. It holds no secret and no account id. `definer`, `mesh_name`, the instructors' names and
+  `profile` are free text chosen by people: the client presents them as names given by their owners (quoted,
+  control characters stripped, bounded in length), next to the registry's host name, never as its own statement.
 - **The mesh is named by its id (v0.12.12).** The preview, provision and redeem answers all carry `mesh_id`. A client
   MUST compare the `mesh_id` of every preamble it gets with the mesh of the key it redeemed (the redeem answer's
   `mesh_id` and `meshes`, §19.4), and MUST refuse to set the cell up when any of them differ, or when a preamble lacks
@@ -6529,15 +6549,22 @@ Anywhere else the token is refused before any route runs: 403 `provisioning_toke
   name is no check. It shows `mesh_name` only as a name chosen by people (above), next to nothing that would make it
   read as verified.
 - **The preview.** `POST /meshes/cells/provision/preview` (an empty body or `{}`) with the token in
-  `Authorization: Bearer` answers `200 {preamble}` for an active token with a preset, and creates, spends and counts
-  nothing. An unknown, revoked, expired or spent token, a token without a preset, and one whose issuer is no longer
-  an active owner or admin of its mesh all get the one `404 provisioning_token_not_found`. It is rate-limited per
-  token and per IP (`429 rate_limited`, §14.1). The client shows the preview's preamble, runs its own checks, and
-  only then provisions; the provision answer's preamble is authoritative, and a client MUST refuse when it differs
-  from the preview.
+  `Authorization: Bearer` answers `200 {mesh_id, preamble}` for an active token with a preset, and creates, spends
+  and counts nothing; the top-level `mesh_id` is the preamble's `mesh_id` (v0.12.14). A missing, unknown, revoked,
+  expired or spent token, a token without a preset, one whose issuer is no longer an active owner or admin of its
+  mesh, one the provision would refuse for its mesh or its issuer (an archived mesh, a pending merge §19.12, an
+  erasure hold on the issuer), and a body with any field all get the one `404 provisioning_token_not_found` (a body
+  that isn't a JSON object: `400 bad_field`). It is rate-limited per token and per IP (`429 rate_limited`, §14.1).
+  The client shows the preview's preamble, runs its own checks, and only then provisions; the provision answer's
+  preamble is authoritative, and a client MUST refuse when it differs from the preview.
 - **The registry is authoritative.** `preset`, `consents` and `instructors` of the redeem answer win over the
   client's command line; a client whose command names a different preset, consents or instructors MUST refuse to set
   the cell up.
+- **Refusing after the provision (v0.12.14).** A client that refuses to set the cell up after the provision answered
+  `201` (a check above fails, or the person stops it) SHOULD leave no cell behind: when it has redeemed the code, it
+  revokes that key, which revokes the cell (§20.6a, §4.7). When it has no key (the redeem failed or gave no answer),
+  it SHOULD tell the person that the token is spent and the cell stays reserved until it expires (§19.2) or a person
+  removes it (§19.8).
 - **Paused at start.** A client that starts such a cell without a person present MUST read the cell's pause
   (§35.1) and its local stop (§35.4a) before it starts the harness, at every start, and MUST NOT start it while
   either holds. After a restart of the computer it MUST read the pause again from the registry first, and stays
