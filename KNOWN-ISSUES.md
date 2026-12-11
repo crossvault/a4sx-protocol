@@ -371,6 +371,17 @@ Delivered (`released`) means the receiving cell took the turn, not that the turn
 turns fail still confirms delivery, and the sender is not told of the failure. The cell's condition (`failing`,
 `mesh_tools_down`, §42) shows such a cell to its person and its definer, but not to the sender.
 
+### KI-32 — With the self-guard off, a sandboxed cell can leave its sandbox (§8.8 (a))
+
+A client's self-guard (§8.8 (a)) is off by default. While it is off, a cell, even one in the sandbox tier, can
+change the client's own settings and launch profiles: what the client runs at the cell's next start, which files it
+reads as credentials and which servers or proxies it uses. Through these a cell can leave its sandbox at its next
+start, make its next start send a file the sandbox keeps from it to a server of its choosing, or route its
+sign-in to a server of its choosing. The credentials, the saved key and the mesh state stay unreadable in tier (a)
+whatever the self-guard says. To keep a cell in its sandbox, turn the self-guard on. Even with
+the self-guard on, its refusals are advisory outside tiers (a) and (b), where a cell running as the person can edit
+the files directly. Cells already running keep their old setting until they restart.
+
 ## Residual risks that are by design
 
 These are not defects; the specification states them so that nobody relies on more than the design gives. See

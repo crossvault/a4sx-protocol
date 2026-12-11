@@ -1959,7 +1959,8 @@ works, set up a separate proxy user, or start with --mesh-reduced-isolation if y
   - the CLI's stored credentials: the API key file, the account session, saved and router tokens, and the
     `mesh:join` key file.
 
-  Writes to these paths are denied as well.
+  Writes to these paths are denied as well, except the client's own settings files while the client's self-guard
+  is off (below; the default): its configuration file, its list of the person's cells and its launch profiles.
 - **The proxy checks before it enters mesh mode.** It re-reads the harness's effective settings and refuses unless
   the sandbox is enabled and fails closed when it is unavailable, commands can't run outside it, the read denials
   cover the key root and the credential files, and project tool servers are not approved wholesale.
@@ -1969,7 +1970,9 @@ works, set up a separate proxy user, or start with --mesh-reduced-isolation if y
   while a file outside the denied paths stays readable. On a harness version newer than the tested one, the client
   warns.
 - **In-session `a4sx` commands that stop working.** Inside a tier-(a) mesh session the harness can neither read
-  nor write the credentials or the a4sx state, so every command that needs them fails with one message ("Run
+  nor write the credentials or the a4sx state, except that with the client's self-guard off (below; the default)
+  it can write the client's settings files, and so can leave the sandbox at its next start (`KNOWN-ISSUES.md`,
+  KI-32). Every command that needs the credentials or the state it can't read fails with one message ("Run
   this outside the mesh session: inside one, a4sx refuses commands that use your a4sx sign-in or change your
   meshes, keys or settings, so that the agent in it doesn't run them for you"):
   - `login`, `logout`, `push`, `fetch`, `acquire`, `search`, `list`, `delete`, `squash` and `craft`;
@@ -1977,7 +1980,21 @@ works, set up a separate proxy user, or start with --mesh-reduced-isolation if y
   - `profile` and `profiles` where they read saved credentials;
   - `launch` (nested), `mesh`, `peers`, `island`, `allow` and `deny`.
 
-  `version` and `completion` keep working, and `config` keeps working for reading non-secret keys.
+  `version` and `completion` keep working, and `config` keeps working for reading non-secret keys and, while the
+  self-guard is off, for changing the client's settings.
+- **Self-guard (client-local).** A client MAY offer a self-guard: a setting for the whole host or per cell,
+  which anyone may turn on at any time but which only the person may turn off, outside any session. It is off by
+  default. While it is on, the client:
+  - MUST refuse, inside a session it started, commands that change its own settings or launch profiles (including
+    what it runs at a cell's next start, which files it reads as credentials, which servers or proxies it uses and
+    which sign-in a cell uses; it MAY let through a launch profile's model and effort), and mesh-admin acts made
+    with an admin token;
+  - MUST keep the write denials on its settings files above in tier (a);
+  - MUST NOT let a session turn the self-guard off, and MUST treat any source that says on as on;
+  - SHOULD tell the person, at each launch and deploy while it is off, what a cell can change and how to turn it on.
+
+  Outside tiers (a) and (b) these refusals are advisory: a cell running as the person can edit the files directly.
+  Commands that use the person's own sign-in stay refused in a mesh session whatever the self-guard says.
 - Remaining risk: hooks, and MCP servers the user has approved, run outside the sandbox under the user's uid.
   Their files are write-protected, and a project `.mcp.json` loads only after the user approves it. The
   auto-approve setting is refused.

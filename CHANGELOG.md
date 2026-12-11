@@ -6,6 +6,15 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.13 — (in preparation)
+
+Changed
+- §8.8 (a): a client's self-guard. A client MAY offer a self-guard, off by default. With it off, a cell in the sandbox
+  tier can write the client's own settings files and so can leave the sandbox at its next start (`KNOWN-ISSUES.md`,
+  KI-32); the credentials, the saved key and the mesh state stay unreadable in tier (a). With it on, the client MUST refuse
+  in-session changes to its settings and launch profiles and mesh-admin acts made with an admin token, MUST keep the
+  write denials on its settings files, and MUST NOT let a session turn it off. Client-local; no wire change.
+
 ## v0.12.12 — a cell's condition, a pause that survives a restart, refused handshakes
 
 Added
