@@ -46,7 +46,8 @@ Added
   one accepted peer request per requester per 6 hours and four peer requests per 24 hours, and, counted apart, four
   local requests per 24 hours from any source but `cli` (the person's terminal, where the client can tell, in tiers
   (a) and (b) only). A request counts when it reaches the swap; requests that end before it count toward a separate
-  limit of 12 per 24 hours per budget.
+  limit of 12 per 24 hours per budget, at most 4 of them per requester. Waits for another cell's write to the install
+  count within the existing bounds.
 - §43.10: the answer codes (`updated`, `rolled_back`, `failed`, `up_to_date`, `downgrade_refused`,
   `version_unknown`, `manifest_unavailable`, `signature_invalid`, `file_mismatch`, `stage_failed`, `cannot_restart`,
   `not_idle`, `cancelled`, `busy`, `not_granted`, `rate_limited`, `bad_request`, and the local `not_cancellable`). Local answers and proxy-message

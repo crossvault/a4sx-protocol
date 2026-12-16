@@ -12190,7 +12190,9 @@ proxy, after the envelope checks of §8.2a (steps 1 to 7):
 5. **Nothing in progress.** One request at a time per cell: while one runs (§43.7 steps 2 to 9), another for this
    cell is refused `busy` (but see `update_cancel`, §43.5). Writing to the install (step 3's staging, step 5's swap,
    step 8's commit, a rollback) is serialised per install: a cell whose step finds another cell's write in progress
-   waits for it (at most the same 30 minutes) rather than refusing.
+   waits for it rather than refusing: step 3's wait counts within its 10 minutes; the swap's wait comes before the
+   idle boundary is taken and counts within the idle wait's 30 minutes; the commit and a rollback wait at most
+   10 minutes.
 
 **The update grant.** A client-local setting of the receiving cell, kept with the cell's other client settings:
 - **Off by default**: it is empty, and every peer's request is refused `not_granted`.
@@ -12240,7 +12242,8 @@ harness's own permission prompt for the action that calls the hook; a cell that 
 from `cli` any such request, from `cell-local` a `cell-local` or peer request (cancelling only tightens, as a pause
 does, §35.4a). An `update` from `cli` finds a waiting `cell-local` or peer request of this cell cancelled in its
 favour, rather than `busy`. With nothing to cancel, or after the swap, `update_cancel` answers
-`{"ok": false, "err": "not_cancellable"}`.
+`{"ok": false, "err": "not_cancellable"}`; so does one from `cell-local` when the only pending request is a `cli`
+one.
 
 **Answers.** The hook answers once the request was accepted or refused, not when the update ends:
 `{"ok": true, "state": "accepted", "req_id"}`, `{"ok": true, "state": "cancelled", "req_id"}` for `update_cancel`, or
@@ -12392,7 +12395,8 @@ The peer budget and the local budget are counted apart, so peers can't use up th
 reverse. Requests over either are refused `rate_limited`, and the answer carries no retry time. A request counts
 toward its budget when it reaches the swap (§43.7 step 5); a request that ends before it (`up_to_date`,
 `downgrade_refused`, `version_unknown`, `cancelled`, `not_idle`, a fetch or staging refusal) counts instead toward a
-separate limit of 12 accepted requests per 24 hours per budget, so it can't make the cell fetch without bound. The
+separate limit of 12 accepted requests per 24 hours per budget, and of these, at most 4 per requester per 24 hours,
+so it can't make the cell fetch without bound. The
 counts MUST be kept in the persistent state (for example recomputed from the
 audit log at start), so that neither a restart of the proxy nor one of the computer resets them. Refusals don't count
 toward the limits, but a receiver MAY rate-limit refusals too (answering at most one per requester per minute and
@@ -12431,8 +12435,9 @@ A requester reads an unknown code with `refused` as a refusal, and with `done` a
 ### 43.11 What the person sees (the reference texts, informative)
 
 In these texts «target» is `latest` or a version that passed §43.1; in the receiving cell's texts «version» and
-«from_version» are versions the client verified (§43.3), in the requester's texts they are what the other cell
-reported, shown only if they have the form of a version (§43.1). Besides these, only the other cell's name is shown. In the notice to the harness, «target» is `latest` or
+«from_version» are versions of the client's own copies (a copy it staged under this section was verified, §43.3),
+in the requester's texts they are what the other cell reported, shown only if they have the form of a version
+(§43.1). Besides these, only the other cell's name is shown. In the notice to the harness, «target» is `latest` or
 the target's `MAJOR.MINOR.PATCH` alone; a pre-release or build part is shown to the person only.
 
 The receiving cell, to its person (and, for a peer's request, to its harness as a notice, never as a message): on
@@ -12481,7 +12486,9 @@ it."
   names. With the self-guard on, a session can't add an entry in tiers (a) and (b); in tier (c) that refusal is
   advisory.
 - **Reduced isolation.** In reduced isolation (§8.8 (c)) the agent can claim `cli` (§35.4a), edit the persistent state
-  and the audit log; there the limits and the log are the client's restraint, not a boundary.
+  and the audit log; there the limits and the log are the client's restraint, not a boundary. There, and on every
+  host but Linux, the agent can also fill the local budget (§43.9) with requests that change nothing or with swaps;
+  the person can always update outside this section, with `a4sx update` in a terminal outside the cell.
 - **Link authentication.** An `update_req` is authenticated by its link, like every proxy message (§8.2a open point
   1), not by a signature of its own. The requester's identity is the link's verified aid and instance (§4.8).
 - **The release keys are the root.** Whoever holds a trusted release key can make every cell that updates from an
@@ -12495,5 +12502,5 @@ it."
   verified by §43.3; a rollback starts it again but installs nothing. A release that passes the start checks but
   misbehaves later is not rolled back by this section.
 - **Not a remote shell.** No field of a request reaches a command line or a file path; the harness's notice shows only
-  the requester's verified name and `latest` or a `MAJOR.MINOR.PATCH` that passed §43.1, then versions the client
-  verified (§43.3).
+  the requester's verified name and `latest` or a `MAJOR.MINOR.PATCH` that passed §43.1, then versions of the
+  client's own copies (§43.11).
