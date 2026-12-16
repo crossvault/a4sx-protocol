@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.14
+# Known issues — a4sx mesh registry DRAFT v0.12.16
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
 are known and open; each names the section it affects.
@@ -114,6 +114,11 @@ The reference implementation implements none of §40 (the registry-optional mesh
 The additions of v0.12.12 (the preamble's `mesh_id`, §29.2; the refused handshake, §8.6; the pause that survives a
 restart, §35.4b; a cell's condition, §42) are not confirmed as implemented in the reference registry and client yet.
 
+The reference client doesn't implement §43 (updating and restarting a cell on request, v0.12.16) yet: it neither
+announces `update` nor answers `update_req`, and it has no local update hook. Its releases are not yet served with
+the signed manifest that §43.3 requires, so until they are, a client following §43 refuses every request
+`manifest_unavailable`.
+
 ### KI-3 — What the vectors don't cover
 
 The vector files and their reference layouts follow v0.12.12: the 60 s delivery skew (HC-N36, HC-N37, PQ-N62), the
@@ -198,6 +203,8 @@ differ, the specification wins. `MR-KEYS-2` accepts either the v0.12 keys in the
 and `MR-KEYS-3` checks the keys document route (`PUT …/cells/self/keys`) when the registry serves it; the device's
 read of the document (`GET …/cells/{instance_id}/keys`) needs a human-cell device and is not checked. There is no
 public registry to test against, and the online part of the suite needs credentials the authors don't publish.
+`conformance/` doesn't check §43 (updating and restarting a cell on request, v0.12.16) yet; most of it is proxy
+behaviour, which the suite can't drive (below).
 
 **No proxy under test.** The suite can drive a registry but not a proxy: the specification defines no start and
 control interface for a proxy binary, so a suite can't start one, give it a peer and observe what it does. Eight
@@ -383,6 +390,15 @@ sign-in to a server of its choosing. The credentials, the saved key and the mesh
 whatever the self-guard says. To keep a cell in its sandbox, turn the self-guard on. Even with
 the self-guard on, its refusals are advisory outside tiers (a) and (b), where a cell running as the person can edit
 the files directly. Cells already running keep their old setting until they restart.
+
+### KI-33 — Updating a cell from another cell: who may ask is not settled (§43)
+
+§43 lets another cell ask a cell to update its client and restart only when the access rules already let it message
+that cell **and** the receiving cell's own person named it in the cell's update grant, which is empty by default. Whether
+one of the two conditions should be enough, whether the grant should live at the registry, and whether it may name
+another person's cell at all, is open (§43, open point 1). The grant is a client setting: while the self-guard is off
+(the default, KI-32), a cell in reduced isolation can add an entry to its own grant. The release manifest's format is
+not specified (§43, open point 2).
 
 ## Residual risks that are by design
 

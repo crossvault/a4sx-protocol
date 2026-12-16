@@ -6,6 +6,44 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.16 — (in preparation) updating and restarting a cell on request
+
+Added
+- §43: updating and restarting a cell on request. A cell's client updates itself to a signed release and restarts
+  when its person asks through a new local update hook (§43.5, on the local socket model of §35.4a), or when another
+  cell asks over a link with the new ops `update_req` and `update_res` (§43.6). One pipeline for both: check,
+  acknowledge, wait for an idle boundary (at most 30 minutes), fetch and verify, stage beside the current copy, swap
+  atomically, restart through the cell's supervisor or by relaunching the session with its harness session resumed,
+  check the new copy's start within 120 s, then commit or roll back to the previous copy (§43.7, §43.8).
+- §43.3: signed releases only. The client verifies the release manifest's signature against the release keys it
+  was shipped with before it reads the manifest, and every file's SHA-256 before it stages it; there is no unsigned
+  fallback. The manifest's format stays the implementation's (open point 2).
+- §43.4: a peer's request needs both: the access rules already let the requester message the cell, and the cell's
+  own person named the requester in the cell's update grant, a client-local setting that is empty by default and
+  names single cells only. A request carries only its target (`latest` or one version): no origin, URL, key, file or
+  command. No downgrade, from a peer or locally; no restart without an update; one request at a time. An ordinary
+  message never starts an update. Who may trigger is open (open point 1, `KNOWN-ISSUES.md` KI-33).
+- §43.9: an audit log of every request and outcome on the cell's computer, and limits: at most one accepted peer
+  request per requester per 6 hours, and four requests from any source but the person's terminal per 24 hours.
+- §43.10: the answer codes (`updated`, `rolled_back`, `failed`, `up_to_date`, `downgrade_refused`,
+  `version_unknown`, `manifest_unavailable`, `signature_invalid`, `file_mismatch`, `stage_failed`, `cannot_restart`,
+  `not_idle`, `cancelled`, `busy`, `not_granted`, `rate_limited`, `bad_request`). Local answers and proxy-message
+  codes only; §6.2 has no new entry.
+- §43.11 (informative): the reference texts for the receiving cell's person and the requester's person.
+- §8.2a: the ops `update_req` and `update_res`, and the announcement capability `update`. An older receiver ignores
+  the unknown op, so the requester's deadline ends the request.
+
+Changed
+- Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.16. `KNOWN-ISSUES.md`: the reference client doesn't
+  implement §43 yet and its releases aren't served with the signed manifest §43.3 needs (KI-2); the conformance suite
+  doesn't check §43 yet (KI-8); who may trigger from another cell is open (KI-33, new).
+
+Vectors
+- `vectors/discovery-example-1.json`: `protocol.version` 0.12.16. No other vector changed; §43 has no vectors yet.
+
+Unchanged: the registry. §43 adds no route, field, flag, event or registry code, and a proxy that doesn't implement it
+ignores `update_req` (§8.2a).
+
 ## v0.12.14 — (in preparation)
 
 Changed
