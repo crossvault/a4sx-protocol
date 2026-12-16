@@ -202,6 +202,7 @@ differ, the specification wins. `MR-KEYS-2` accepts either the v0.12 keys in the
 and `MR-KEYS-3` checks the keys document route (`PUT …/cells/self/keys`) when the registry serves it; the device's
 read of the document (`GET …/cells/{instance_id}/keys`) needs a human-cell device and is not checked. There is no
 public registry to test against, and the online part of the suite needs credentials the authors don't publish.
+`conformance/` doesn't check §4.3a (the registration challenge, v0.12.15) yet.
 
 **No proxy under test.** The suite can drive a registry but not a proxy: the specification defines no start and
 control interface for a proxy binary, so a suite can't start one, give it a peer and observe what it does. Eight

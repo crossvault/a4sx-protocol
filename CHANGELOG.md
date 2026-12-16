@@ -9,31 +9,37 @@ unless it is listed under "Changed".
 ## v0.12.15 — (in preparation)
 
 Added
-- §4.3a: the registration challenge. `POST /meshes/{mesh_id}/registration-challenge` (the registration's credential
-  and checks) answers `200 {challenge, expires_in}`, and the registration `proof` (§5.6) MAY take the challenge form
-  `c1.new.<challenge>.<sig>`: Ed25519 by the new key over `"a4sx-mesh-reg/1\n" + METHOD + "\n" + PATH_AND_QUERY +
-  "\n" + challenge + "\n" + hex(SHA-256(body))`, with no `ts` and no client nonce, so registration no longer depends
-  on the proxy's clock. A challenge is opaque (43–128 base64url characters), unpredictable, bound to registration, the
-  mesh and the fetching key, expires 120 s after issue on the registry's clock, is single-use across every registry
-  instance, and may be issued statelessly (an informative HMAC construction is given).
+- §4.3a: the registration challenge. `POST /meshes/{mesh_id}/registration-challenge` (the registration's credential and
+  checks) answers `200 {challenge, expires_in}`, and the registration `proof` (§5.6) MAY take the challenge form
+  `c1.new.<challenge>.<sig>`: Ed25519 by the new key over `"a4sx-mesh-reg/1\n" + METHOD + "\n" + PATH_AND_QUERY + "\n" +
+  challenge + "\n" + hex(SHA-256(body))`, with no `ts` and no client nonce, so registration no longer depends on the
+  proxy's clock within an hour. A challenge is opaque (43–128 base64url characters), unpredictable, bound to
+  registration, the mesh and the fetching key, expires 120 s after issue on the registry's clock, is single-use across
+  every registry instance, and may be issued statelessly (an informative HMAC construction is given).
 - §6.2: `401 challenge_invalid` (`details.reason`: `malformed` · `scope` · `expired` · `used`) for a challenge-form
   proof whose signature verifies but whose challenge doesn't pass; the client fetches a new challenge and tries once
   more. A signature that doesn't verify stays `401 pop_invalid`.
 
 Changed
 - §2.5, §4.3a: with a challenge-form proof, the `pop_cert` rule allows `notBefore` ≤ registration time + 3600 s, so a
-  proxy whose clock runs ahead isn't refused `400 bad_pop_key` instead. The timestamp form keeps the rule as it is.
+  proxy whose clock runs ahead isn't refused `400 bad_pop_key` instead; the registry picks the rule from the proof's
+  form. The timestamp form keeps + 120 s (next entry).
+- §2.5: `notBefore` up to 120 s ahead in the timestamp form, as the PoP window; the reference registry already
+  accepts this.
 - §4.2, §5.6, §19.5, §12.1, §16: the challenge route on the `mesh:join` and cell-pinned key allow-lists; both proof
   forms in the registration row; `challenge_invalid` in `mesh.refused`; the older-client rule.
-- Unchanged: the timestamp form stays valid throughout v0.x, and a client that doesn't know the challenge form
-  registers as before; a client that does falls back to it when the challenge route answers the platform's
-  unknown-path `404`. The credential mint and every member-token route keep the `A4sx-Mesh-PoP` header of §4.3 with
-  `ts`, the ±120 s window and the nonce.
-- Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.15. `KNOWN-ISSUES.md` (KI-2): the reference
-  implementation doesn't serve or use the challenge yet.
+- §4.3, §4.3a: the body hash is lowercase hex, as the reference already computes it. §6.2: `pop_invalid` also covers
+  a registration `proof` that is malformed or whose signature doesn't verify.
+- Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.15. `KNOWN-ISSUES.md`: the reference implementation
+  doesn't serve or use the challenge yet (KI-2); the conformance suite doesn't check §4.3a yet (KI-8).
 
 Vectors
 - `vectors/discovery-example-1.json`: `protocol.version` 0.12.15. No other vector changed.
+
+Unchanged: the timestamp form stays valid throughout v0.x, and a client that doesn't know the challenge form registers
+as before; a client that does falls back to it when the challenge route answers the platform's unknown-path `404`, a
+`405` or `403 scope_denied`. The credential mint and every member-token route keep the `A4sx-Mesh-PoP` header of §4.3
+with `ts`, the ±120 s window and the nonce.
 
 ## v0.12.14 — §29.2 answers as served, client rules for provisioning
 

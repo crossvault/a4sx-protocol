@@ -241,7 +241,7 @@ by a self-asserted value.
 | `key_alg` | enum | `ed25519` (the only value). |
 | `pop_spki` | string | base64url of the DER SubjectPublicKeyInfo of the proxy's instance key; ≤512 bytes decoded. |
 | `pop_spki_s256` | string | base64url (no padding) SHA-256 of the DER SPKI. Derived by the registry; copied into tokens as `cnf.spki_s256` and pinned by TLS (§8.2). |
-| `pop_cert` | string | base64url of the proxy's self-signed X.509 v3 certificate (DER, ≤1 KiB), which it presents as a TLS server (§8.2). Rules, all checked at registration (`400 bad_pop_key`): signed by the instance key itself; its SPKI equals `pop_spki`; subject and issuer exactly `CN=a4sx-mesh`, with no hostname, user, aid or mesh id; a random 128-bit serial; `notBefore` ≤ registration time (with a challenge-form proof, ≤ registration time + 3600 s, §4.3a) and `notAfter` = `notBefore` + 20 years (stdlib `ssl` only needs it not to be expired, and peers check only the SPKI pin); extensions limited to `basicConstraints CA:FALSE` and `keyUsage digitalSignature`, with no SAN. Not served in peer records. |
+| `pop_cert` | string | base64url of the proxy's self-signed X.509 v3 certificate (DER, ≤1 KiB), which it presents as a TLS server (§8.2). Rules, all checked at registration (`400 bad_pop_key`): signed by the instance key itself; its SPKI equals `pop_spki`; subject and issuer exactly `CN=a4sx-mesh`, with no hostname, user, aid or mesh id; a random 128-bit serial; `notBefore` ≤ registration time + 120 s (with a challenge-form proof, + 3600 s, §4.3a) and `notAfter` = `notBefore` + 20 years (stdlib `ssl` only needs it not to be expired, and peers check only the SPKI pin); extensions limited to `basicConstraints CA:FALSE` and `keyUsage digitalSignature`, with no SAN. Not served in peer records. |
 | `registered_by` | object | `{"kind": "key", "key_id": "<id>"}`: for a cell a proxy registers, always an instance-capable key (§4.2), since sessions can't register instances (a reserved cell, §19.3, and a human cell, §34.1, are created otherwise). Revoking the key cascades to every instance it registered (§4.7). |
 | `isolation` | enum | `sandbox` · `uid` · `reduced`: the proxy's isolation tier (§8.8). Self-reported, **not a trust signal**: nothing may be granted because of it. Shown to the mesh's admins. `reduced` needs a mesh-pinned key (`403 reduced_needs_pinned_key`). |
 | `status` | enum | `active` · `revoked` · `pending` (§17.11: registered, waiting for an admin; it can't mint or publish) · `reserved` (§19.2: a cell created before any session ran; no key yet, so `aid`, `key_alg`, `pop_spki`, `pop_spki_s256`, `pop_cert` and `isolation` are `null`). |
@@ -610,7 +610,8 @@ A4sx-Mesh-PoP: v1.<instance_id>.<ts>.<nonce>.<sig>
   nonce it has seen in the last 5 minutes for that instance. The nonce check **MUST hold across every
   instance of the registry**, so a replay to another instance fails too.
 - `sig` is the base64url Ed25519 signature, by the instance key, over the UTF-8 bytes of
-  `"a4sx-mesh-pop/1\n" + METHOD + "\n" + PATH_AND_QUERY + "\n" + ts + "\n" + nonce + "\n" + hex(SHA-256(body))`.
+  `"a4sx-mesh-pop/1\n" + METHOD + "\n" + PATH_AND_QUERY + "\n" + ts + "\n" + nonce + "\n" + hex(SHA-256(body))`,
+  where `hex` is lowercase hex.
 - The registry verifies `sig` against the instance's registered `pop_spki`, and on member-token routes checks that
   the header's `instance_id` equals the token's `sub`. Any mismatch answers `401 pop_invalid`.
 
@@ -622,31 +623,32 @@ the timestamp form of this section (`instance_id` `new`) or in the challenge for
 ### 4.3a The registration challenge (normative, v0.12.15)
 
 A registration `proof` in the timestamp form (§5.6) is accepted only while the proxy's clock is within ±120 s of the
-registry's, and registration has nothing a proxy could correct its clock from: a proxy whose clock is further off can
-never register. The **challenge form** replaces the proxy's `ts` with a value the registry issues just before, so
-registration doesn't depend on the proxy's clock at all. It applies to registration only (below, "Every other PoP").
+registry's, and the protocol gives a proxy no time value at registration to correct from: a proxy whose clock is
+further off can't register. The **challenge form** replaces the proxy's `ts` with a value the registry issues just
+before, so registration doesn't depend on the proxy's clock, except that a certificate it made may start at most
+3600 s ahead (below). It applies to registration only (below, "Every other PoP").
 
 **Fetching a challenge.** `POST /meshes/{mesh_id}/registration-challenge`, with an empty body or `{}` (any field:
 `400 bad_field`), takes the registration's credential and runs the registration's checks up to its fields (§5.6: an
 instance-capable key, §4.2 and §19.5; the mesh pin; an `active` membership; a mesh that isn't archived), with the
 same refusals. It answers `200 {challenge, expires_in}`: `challenge` is an opaque string and `expires_in` its
 remaining life in whole seconds (120 when issued; a client uses it only to decide whether to fetch a fresh one, never
-as a clock). The route changes nothing, writes no event and is counted, like registrations, by the rate limits of
-§14.
+as a clock). The route changes nothing, writes no event and is rate-limited (§14) so that each registration
+attempt's challenge fits the registration's own allowance.
 
 **The challenge (MUST).** Every challenge the registry issues:
 
-1. is 43–128 characters of base64url without padding. A client treats it as opaque: it doesn't parse it and sends it
-   back byte for byte;
+1. is 43–128 characters of base64url without padding. A client treats it as opaque: it doesn't parse it, never reads a
+   time from it and sends it back byte for byte;
 2. is **unpredictable**: it carries at least 128 bits from a cryptographically secure random source, and nobody
    without a secret only the registry holds can make a string the registry accepts as a challenge;
-3. is **bound to its scope**: the purpose (registration), the `mesh_id` of the route and the credential that fetched
-   it (the key's id). The registry accepts it only in a registration `proof` sent to `POST /meshes/{that
-   mesh_id}/instances` with that same key;
+3. is **bound to its scope**: the purpose (registration), the `mesh_id` of the route and the credential that fetched it
+   (the key's registry id, `registered_by.key_id`, §2.5, `mky_…`). The registry accepts it only in a registration
+   `proof` sent to `POST /meshes/{that mesh_id}/instances` with that same key;
 4. **expires 120 s after it was issued**, issue and check both measured on the registry's clock. 120 s covers the
    challenge request, the signature (an `openssl` call, §4.3) and the registration request on a slow host and
-   network, and is no longer than the timestamp form's window, so a captured proof stays usable for no longer than
-   before;
+   network, and at about 120 s (rule 6 adds at most 5 s) is no longer than the timestamp form's window, so a captured
+   proof stays usable for no longer than before;
 5. is **single-use**: the registry accepts at most one registration over a given challenge. It remembers every
    challenge it has accepted for as long as it would still accept that challenge otherwise, in the store that holds
    the §4.3 nonces, and this **MUST hold across every instance of the registry**. A registry that may have lost
@@ -655,15 +657,19 @@ as a clock). The route changes nothing, writes no event and is counted, like reg
    ahead of the checking instance's clock is refused, so the registry's instances must keep their clocks within a
    few seconds of each other.
 
-*Informative: a stateless construction.* `challenge` = base64url(`iat` ‖ `r` ‖ `tag`), with `iat` the registry's
-time in Unix seconds as an 8-byte big-endian integer, `r` 16 random bytes and `tag` =
-HMAC-SHA-256(`K`, `"a4sx-mesh-reg-challenge/1"` ‖ 0x00 ‖ lp(`mesh_id`) ‖ lp(key id) ‖ `iat` ‖ `r`) (lp as in
-§34.6.1), where `K` is a 256-bit key that the registry's instances share and nothing else holds: 56 bytes, 75
-characters. Issuing stores nothing. To check one, the registry recomputes `tag` for the route's `mesh_id` and the
-calling key and compares it in constant time (rules 2, 3), then checks `iat` (rules 4, 6) and the used-challenge store
-(rule 5), which holds only the challenges of accepted registrations, each for at most 120 s. Replacing `K` voids
-every outstanding challenge; the proxies then fetch new ones (below). A registry MAY instead store the challenges it
-issues; it then keeps at most a few outstanding per key, a newer one replacing the oldest.
+*Informative: a stateless construction.* `challenge` = base64url(`iat` ‖ `r` ‖ `tag`), with `iat` the registry's time in
+Unix seconds as an 8-byte big-endian integer, `r` 16 random bytes and `tag` = HMAC-SHA-256(`K`,
+`"a4sx-mesh-reg-challenge/1"` ‖ 0x00 ‖ lp(`mesh_id`) ‖ lp(`key_id`) ‖ `iat` ‖ `r`) (lp as in §34.6.1), where `K` is a
+256-bit key that the registry's instances share and nothing else holds: 56 bytes, 75 characters, with `key_id` the key's
+registry id (`registered_by.key_id`, §2.5, `mky_…`). Issuing stores nothing. To check one, the registry recomputes `tag`
+for the route's `mesh_id` and the calling key and compares it in constant time (rules 2, 3), then checks `iat` (rules 4,
+6) and the used-challenge store (rule 5), which holds only the challenges of accepted registrations, each until its
+`iat` + 120 s + the 5 s of rule 6 has passed on the registry's clock (a registry that expires entries by a timer instead
+keeps them at least that long after a clock step, or treats a backward step like a loss of remembered challenges, rule
+5). Replacing `K` voids every outstanding challenge; the proxies then fetch new ones (below). A registry that rotates
+`K` keeps accepting the previous key for 125 s (for example with a 1-byte key version ahead of `iat`), or accepts that
+outstanding challenges fail once. A registry MAY instead store the challenges it issues; it then keeps at most a few
+outstanding per key, a newer one replacing the oldest.
 
 **The challenge form of the proof.** `proof` is
 
@@ -671,21 +677,24 @@ issues; it then keeps at most a few outstanding per key, a newer one replacing t
 c1.new.<challenge>.<sig>
 ```
 
-`sig` is the base64url Ed25519 signature, by the **new** key (the one in `pop_spki`), over the UTF-8 bytes of
-`"a4sx-mesh-reg/1\n" + METHOD + "\n" + PATH_AND_QUERY + "\n" + challenge + "\n" + hex(SHA-256(body))`, where
-`METHOD` is `POST`, `PATH_AND_QUERY` the registration's path and query as sent, and `body` the same bytes as in the
-timestamp form: the request body without `proof`, in the ASCII JSON of §1.5 (§5.6). There is no `ts` and no client
-nonce; the challenge is what makes the proof fresh. The label `a4sx-mesh-reg/1` differs from §4.3's
-`a4sx-mesh-pop/1`, so a signature in one form never verifies in the other. The `c1` form exists only in a
-registration `proof`; an `A4sx-Mesh-PoP` header in it answers `401 pop_invalid`.
+`challenge` is 43–128 base64url characters, `sig` exactly 86 (64 bytes), both canonical base64url without padding; a
+`proof` that doesn't match this is malformed (`401 pop_invalid`). `sig` is the base64url Ed25519 signature, by the
+**new** key (the one in `pop_spki`), over the UTF-8 bytes of `"a4sx-mesh-reg/1\n" + METHOD + "\n" + PATH_AND_QUERY +
+"\n" + challenge + "\n" + hex(SHA-256(body))`, where `hex` is lowercase hex, `METHOD` is `POST`, `PATH_AND_QUERY` the
+registration's path and query as sent, and `body` the same bytes as in the timestamp form: the request body without
+`proof`, in the ASCII JSON of §1.5 (§5.6). There is no `ts` and no client nonce; the challenge is what makes the proof
+fresh. The label `a4sx-mesh-reg/1` differs from §4.3's `a4sx-mesh-pop/1`, so a signature in one form never verifies in
+the other. The `c1` form exists only in a registration `proof`; an `A4sx-Mesh-PoP` header in it answers
+`401 pop_invalid`.
 
 **Verification.** For a `c1` proof the registry, at the point of §5.6 where it checks the proof:
 
 1. verifies `sig` against `pop_spki`. A malformed proof or a signature that doesn't verify answers `401 pop_invalid`;
-2. checks the challenge against rules 2–6. A failure answers `401 challenge_invalid` with `details.reason`:
-   `malformed` (not a challenge of this registry, a wrong MAC included), `scope` (issued for another mesh or another
-   key), `expired` (rule 4, or an issue time too far ahead, rule 6) or `used` (rule 5, or issued before a point the
-   registry may have lost remembered challenges);
+2. checks the challenge against rules 2–6. A failure answers `401 challenge_invalid` with `details.reason`: `malformed`
+   (a well-formed challenge this registry didn't issue, a wrong MAC included), `scope` (issued for another mesh or
+   another key, where the registry can tell; a registry that can't tell a challenge for another scope from a forged one,
+   as in the stateless construction, answers `malformed`), `expired` (rule 4, or an issue time too far ahead, rule 6) or
+   `used` (rule 5, or issued before a point the registry may have lost remembered challenges);
 3. records the challenge as used in the same step that checks rule 5, so two registrations over one challenge,
    sent to two instances at once, can't both pass.
 
@@ -693,23 +702,26 @@ A registration refused at step 1 or 2 spends nothing. A registration refused aft
 `403 key_in_use`) has spent its challenge; the proxy fetches a new one before it tries again. The idempotent `200` of
 §5.6 spends its challenge too.
 
-**The certificate's `notBefore`.** With a `c1` proof, the `pop_cert` rule `notBefore` ≤ registration time (§2.5)
-allows up to 3600 s: `notBefore` ≤ registration time + 3600 s, on the registry's clock. A proxy makes its certificate
-at its own clock, so one whose clock runs ahead would otherwise fail registration with `400 bad_pop_key` instead.
-3600 s is the furthest a proxy's clock can be off and its later PoPs still be corrected (see "Every other PoP"). The
-timestamp form keeps the rule as it is.
+**The certificate's `notBefore`.** With a `c1` proof, the `pop_cert` rule `notBefore` ≤ registration time + 120 s
+(§2.5) allows up to 3600 s: `notBefore` ≤ registration time + 3600 s, on the registry's clock. A proxy makes its
+certificate at its own clock, so one whose clock runs ahead would otherwise fail registration with `400 bad_pop_key`
+instead. 3600 s matches the largest clock offset a client is expected to correct for its later PoPs (see "Every other
+PoP"). The timestamp form keeps + 120 s. The registry picks the rule from the proof's form (its `c1.` prefix): the
+certificate is checked before the proof (§5.6), and a proof that then fails still refuses the registration.
 
 **What a client does.** A client that knows the challenge form fetches a challenge right before each registration and
-uses it once. On `401 challenge_invalid` it fetches a new challenge and sends the registration once more; a second
-`challenge_invalid` in a row it reports, and then retries only under the backoff of §4.4. Its own clock plays no part.
+uses it once. On `401 challenge_invalid`, whatever its `details.reason`, it fetches a new challenge and sends the
+registration once more; a second `challenge_invalid` in a row it reports, and then retries only under the backoff of
+§4.4. Its own clock plays no part.
 
 **Support and transition.**
 - A registry of this version MUST serve the challenge route and MUST accept both forms of the registration `proof`.
   The timestamp form stays valid throughout v0.x (§16); removing it is a v1.0 change.
-- A client that knows the challenge form SHOULD use it. When the challenge request answers the platform's
-  unknown-path `404` (a `404` whose code isn't `mesh_not_found`) or `405`, the registry doesn't serve challenges:
-  the client registers in the timestamp form and MAY remember that for the rest of its process. Every other refusal
-  of the challenge request is the registration's own refusal, and the client handles it as one.
+- A client that knows the challenge form SHOULD use it. When the challenge request answers the platform's unknown-path
+  `404` (a `404` whose code isn't `mesh_not_found`), `405`, or `403 scope_denied`, the registry doesn't serve
+  challenges, or doesn't let this key fetch them: the client registers in the timestamp form and MAY remember that for
+  the rest of its process. Every other refusal of the challenge request is the registration's own refusal, and the
+  client handles it as one.
 - A client that knows only the timestamp form registers exactly as before, with the ±120 s limit it always had.
 - A registry that doesn't know the `c1` form answers it with `401 pop_invalid`, so a client sends `c1` only with a
   challenge it fetched from that registry.
@@ -717,7 +729,8 @@ uses it once. On `401 challenge_invalid` it fetches a new challenge and sends th
 **Every other PoP.** The credential mint (`POST /meshes/{mesh_id}/credential`) and every member-token route keep
 the `A4sx-Mesh-PoP` header of §4.3 unchanged: `ts`, the ±120 s window and the nonce. A proxy whose clock is off still
 has to bring its `ts` into that window there, for example with an offset it takes from the registry's `Date` header
-and bounds; that remains a client matter and is not changed by this section.
+and bounds (a client SHOULD NOT apply more than 3600 s, and SHOULD tell the person to set the system clock beyond
+that); that remains a client matter and is not changed by this section.
 
 **Security considerations.**
 - **Replay.** A captured registration can't be sent again: its challenge is used (rule 5) and, after 120 s,
@@ -727,20 +740,23 @@ and bounds; that remains a client matter and is not changed by this section.
 - **Precomputation.** In the timestamp form, anyone who can use the new key for a moment (a signing oracle, a briefly
   readable key file) can sign registrations for any future `ts` and use them later. In the challenge form nobody can
   sign before the registry has issued the challenge (rule 2), and the signature has to be made within its 120 s.
+  This holds only once the registry no longer accepts the timestamp form (v1.0, §16); while both forms are accepted, a
+  presigned timestamp-form proof still works within its ±120 s.
 - **The registry's clock.** Registration freshness depends only on the registry's clock, read at issue and at the
   check, so a proxy's clock no longer matters to registration. A registry clock that steps forward expires the
   outstanding challenges early (the proxies fetch new ones); one that steps back lengthens a challenge's life by at
-  most the step, and rule 5 still allows only one use. The instances' clocks must agree to within the 5 s of rule 6.
-- **Denial of service.** The challenge route takes the same instance-capable key and rate limits as registration,
-  so nobody without such a key reaches it, and a key holder spends only its own allowance. In the stateless
+  most the step; rule 5 still allows only one use because the registry keeps a used challenge until it would expire on
+  the registry's clock (rule 5). The instances' clocks must agree to within the 5 s of rule 6.
+- **Denial of service.** The challenge route takes the same instance-capable key as registration and is rate-limited
+  (§14), so nobody without such a key reaches it, and a key holder spends only its own allowance. In the stateless
   construction issuing costs one MAC and stores nothing; the used-challenge store grows only with accepted
-  registrations, each of which needed a valid challenge and a valid signature, and forgets each after at most 120 s.
-  A registry that stores issued challenges caps them per key (above).
+  registrations, each of which needed a valid challenge and a valid signature, and forgets each once it would have
+  expired (rule 5). A registry that stores issued challenges caps them per key (above).
 - **What a challenge gives.** Nothing on its own: it is bound to the key that fetched it (rule 3), and a proof over
   it needs the new instance key. It isn't a secret, but it is not written into events.
-- **Downgrade.** Someone who could make the challenge route look absent would only move the client back to the
-  timestamp form, which is as strong as before this version; the registry is reached over TLS, so only the registry
-  itself can do that.
+- **Downgrade.** While both forms are valid, whoever can sign with the new key may choose the timestamp form; that
+  is exactly as strong as before this version and no weaker. Making the challenge route look absent to a client needs
+  the registry itself (TLS).
 - **The 3600 s `notBefore` allowance** loosens nothing a peer relies on: peers check the certificate's SPKI pin, not
   its validity dates (§8.2), and the registry still checks every other `pop_cert` rule of §2.5.
 
@@ -1232,8 +1248,8 @@ Rules:
 | 401 | `auth_invalid` | On a route that isn't a member-token route: an `Authorization` header that isn't `Bearer <token>` (another scheme, an empty token); an unknown, expired or revoked session or key; or a member token. Never on a member-token route (§4: see `member_token_required`). | "Sign in again, or check the agent's key." |
 | 401 | `member_token_required` | On a member-token route (§5.7–§5.9, the relay, the wake request): an `Authorization` header that isn't `Bearer <token>` (another scheme, `Bearer` with an empty token), or a Bearer that is a session or has a key's prefix, valid or not. Deliberate: the caller learns that this route wants the cell's mesh credential. | "This needs the session's mesh credential, not an account key." |
 | 401 | `member_token_invalid` | A member token that fails §4.8 steps 2–4. | "The session's mesh credential has expired. The proxy will fetch a new one." |
-| 401 | `pop_invalid` | The `A4sx-Mesh-PoP` header is missing, stale, replayed or doesn't verify. | "The session couldn't prove it holds its key." |
-| 401 | `challenge_invalid` | §4.3a: a challenge-form registration `proof` whose signature verifies but whose challenge doesn't pass: `details.reason` `malformed` · `scope` · `expired` · `used`. The client fetches a new challenge and tries once more. | "The session's registration check expired or was already used. The proxy will fetch a new one." |
+| 401 | `pop_invalid` | The `A4sx-Mesh-PoP` header is missing, stale, replayed or doesn't verify, or a registration `proof` (§5.6, §4.3a) is malformed or its signature doesn't verify. | "The session couldn't prove it holds its key." |
+| 401 | `challenge_invalid` | §4.3a: a challenge-form registration `proof` whose signature verifies but whose challenge doesn't pass: `details.reason` `malformed` · `scope` · `expired` · `used`. The client fetches a new challenge and tries once more. | "The session's registration challenge wasn't valid (malformed, expired, already used, or not for this mesh and key). The proxy will fetch a new one." |
 | 403 | `scope_denied` | The key's scope doesn't allow this route. | "This agent key isn't allowed to do that." |
 | 403 | `scope_mesh_pinned` | A key pinned to meshes tried to create one. | "This agent key is limited to certain meshes and can't create new ones." |
 | 403 | `mesh_role_required` | The caller can see the mesh but lacks the role. | "Only an admin of this mesh can do that." |
@@ -3142,8 +3158,9 @@ stays controlled by the mesh and rendezvous flags alone. Where a deployment appl
   - a client that sends `os` or `client_version` (§17.7) to a registry that doesn't serve them (or with the console
     flag off) gets `400 bad_field` and SHOULD retry once without them;
   - a proxy that knows only the timestamp form of the registration `proof` keeps registering with it (§4.3a); a
-    client that knows the challenge form learns from the platform's unknown-path `404` on the challenge route that a
-    registry doesn't serve it, and uses the timestamp form there;
+    client that knows the challenge form learns from the platform's unknown-path `404`, a `405` or a
+    `403 scope_denied` on the challenge route that a registry doesn't serve it to this key, and uses the timestamp
+    form there;
   - a proxy that ignores the `traffic` claim (§23) keeps treating every mesh as `closed`; a client that ignores
     `traffic_policy` on cards is unaffected;
   - a proxy that ignores the `relay` claim never uses the relay (§24); a registry that doesn't know the `relay`
