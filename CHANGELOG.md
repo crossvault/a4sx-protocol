@@ -38,7 +38,8 @@ Added
   the cell or a peer; `not_cancellable` when there is nothing to cancel), and the person's own request takes
   precedence over a waiting one.
 - §43.6: duplicates by `req_id`, `nack` correlation, `update_res` taken as an answer (not gated as a message), and a
-  70-minute window for the final answer after a restart on both sides.
+  70-minute window for the final answer after a restart on both sides. A requester ignores an answer whose reported
+  versions don't have the form of a version.
 - §43.8: the SHA-256 of every staged file is recorded (for a copy from a manual install, before the first swap) and
   checked before a rollback starts the previous copy.
 - §43.9: an audit log of every request and outcome on the cell's computer, and limits kept across restarts: at most

@@ -12288,7 +12288,9 @@ receiver ignores the op (§8.2a: unknown ops are ignored), so the requester's de
   minutes of `accepted`; after that it drops it, and the audit log keeps the outcome.
 - `update_res` is an answer, like `rcpt` and `nack`: it is not gated as a message. A requester takes it only when its
   `to.aid` is the requester's own aid, the link's verified aid (§4.8) is the `to.aid` of its request, and its `req_id`
-  is one it is still tracking; anything else is ignored. It tracks a request until a final answer or 70 minutes after
+  is one it is still tracking; anything else is ignored. A `version` or `from_version` that doesn't have the form of
+  a version (§43.1) makes the answer malformed: the requester ignores the whole answer and shows nothing of it (it
+  then reports `no_answer` when its tracking ends). It tracks a request until a final answer or 70 minutes after
   `accepted` (2 minutes without one), then reports it as unconfirmed (`no_answer`, §43.11), never as done.
 - An `update_res` carries no message text, no path, no error text and nothing about the receiver's person, harness or
   computer beyond the two versions.
@@ -12430,7 +12432,7 @@ A requester reads an unknown code with `refused` as a refusal, and with `done` a
 
 In these texts «target» is `latest` or a version that passed §43.1; in the receiving cell's texts «version» and
 «from_version» are versions the client verified (§43.3), in the requester's texts they are what the other cell
-reported. Besides these, only the other cell's name is shown. In the notice to the harness, «target» is `latest` or
+reported, shown only if they have the form of a version (§43.1). Besides these, only the other cell's name is shown. In the notice to the harness, «target» is `latest` or
 the target's `MAJOR.MINOR.PATCH` alone; a pre-release or build part is shown to the person only.
 
 The receiving cell, to its person (and, for a peer's request, to its harness as a notice, never as a message): on
@@ -12449,8 +12451,8 @@ cell of another person, update a4sx on this computer and restart «this cell». 
 installed."
 
 The requester, to its person: on `accepted`, "«cell» accepted the update and will restart when it's idle."; on `done`
-`updated`, "«cell» now runs a4sx «version» (was «from_version»)."; on `rolled_back`, "«cell» couldn't start
-«target» and went back to «version»."; on `not_granted`, "«cell» doesn't allow this cell to update it. Its person
+`updated`, "«cell» reports that it now runs a4sx «version» (was «from_version»)."; on `rolled_back`, "«cell»
+reports that it couldn't start «target» and went back to «version»."; on `not_granted`, "«cell» doesn't allow this cell to update it. Its person
 can allow it on that cell."; on `no_answer`, "No answer from «cell» about the update; it may not have happened."; to a
 peer without the capability, "«cell» runs an a4sx that can't be updated from another cell. Ask its person to update
 it."
