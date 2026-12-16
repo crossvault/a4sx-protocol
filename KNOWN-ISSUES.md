@@ -114,6 +114,10 @@ The reference implementation implements none of §40 (the registry-optional mesh
 The additions of v0.12.12 (the preamble's `mesh_id`, §29.2; the refused handshake, §8.6; the pause that survives a
 restart, §35.4b; a cell's condition, §42) are not confirmed as implemented in the reference registry and client yet.
 
+The registration challenge of v0.12.15 (§4.3a) is not implemented in the reference registry, proxies and client
+yet: they register in the timestamp form only, so a proxy whose clock is more than 120 s off the registry's can't
+register with them.
+
 The reference client doesn't implement §43 (updating and restarting a cell on request, v0.12.16) yet: it neither
 announces `update` nor answers `update_req`, and it has no local update hook. It already checks a signed release
 manifest, but only as a warning, and its releases are not yet served with a signed manifest that a client can
@@ -203,6 +207,8 @@ differ, the specification wins. `MR-KEYS-2` accepts either the v0.12 keys in the
 and `MR-KEYS-3` checks the keys document route (`PUT …/cells/self/keys`) when the registry serves it; the device's
 read of the document (`GET …/cells/{instance_id}/keys`) needs a human-cell device and is not checked. There is no
 public registry to test against, and the online part of the suite needs credentials the authors don't publish.
+`conformance/` doesn't check §4.3a (the registration challenge, v0.12.15) yet.
+
 `conformance/` doesn't check §43 (updating and restarting a cell on request, v0.12.16) yet; most of it is proxy
 behaviour, which the suite can't drive (below).
 
