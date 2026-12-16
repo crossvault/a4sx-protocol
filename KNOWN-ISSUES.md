@@ -115,9 +115,9 @@ The additions of v0.12.12 (the preamble's `mesh_id`, §29.2; the refused handsha
 restart, §35.4b; a cell's condition, §42) are not confirmed as implemented in the reference registry and client yet.
 
 The reference client doesn't implement §43 (updating and restarting a cell on request, v0.12.16) yet: it neither
-announces `update` nor answers `update_req`, and it has no local update hook. Its releases are not yet served with
-the signed manifest that §43.3 requires, so until they are, a client following §43 refuses every request
-`manifest_unavailable`.
+announces `update` nor answers `update_req`, and it has no local update hook. It already checks a signed release
+manifest, but only as a warning, and its releases are not yet served with a signed manifest that a client can
+require, so until they are, a client following §43 refuses every request `manifest_unavailable`.
 
 ### KI-3 — What the vectors don't cover
 
@@ -397,8 +397,8 @@ the files directly. Cells already running keep their old setting until they rest
 that cell **and** the receiving cell's own person named it in the cell's update grant, which is empty by default. Whether
 one of the two conditions should be enough, whether the grant should live at the registry, and whether it may name
 another person's cell at all, is open (§43, open point 1). The grant is a client setting: while the self-guard is off
-(the default, KI-32), a cell in reduced isolation can add an entry to its own grant. The release manifest's format is
-not specified (§43, open point 2).
+(the default, KI-32), a cell's agent can add an entry to its own grant (in tier (a) through the writable settings
+files, in tier (c) directly). The release manifest's format is not specified (§43, open point 2).
 
 ## Residual risks that are by design
 

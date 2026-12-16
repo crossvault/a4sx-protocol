@@ -1654,8 +1654,9 @@ same object is the `msg` of a `vmsg` frame, and its bytes for the signature are 
 - `v` is `1`. A receiver ignores a proxy message with any other `v`.
 - **Unknown fields MUST be ignored**, at every level. A sender MUST NOT rely on a receiver reading a field this
   section doesn't name.
-- `op` names the kind: `announce`, `withdraw`, `msg`, `rcpt` (§28.1) or `nack`, and, from a proxy that announces
-  `update`, `update_req` and `update_res` (§43.6, v0.12.16). A receiver answers the reserved ops
+- `op` names the kind: `announce`, `withdraw`, `msg`, `rcpt` (§28.1) or `nack`; a proxy that announces `update` also
+  takes `update_req`, and a proxy that sent one takes `update_res` (§43.6, v0.12.16). Any other proxy ignores both.
+  A receiver answers the reserved ops
   `ack`, `adj`, `revoke`, `grant_req`, `grant`, `grant_deny` and `grant_revoke` with `nack` `unsupported` (naming
   the op in `ref_op`), and ignores any other unknown `op`.
 
@@ -11939,7 +11940,7 @@ every word the people see; the cell sends no text.
 | `harness_bad` | the harness doesn't start, or ends again at once, or is a version or setup the client can't run. | `since`? |
 | `mesh_tools_down` | the harness runs, but its mesh tools (§41) don't reach the proxy: the cell can act, but can't send or answer mesh messages. | `since`? |
 | `failing` | the last 3 or more turns in a row ended in an error. The next turn that ends without one clears it. | `since`? (when the first of them failed) |
-| `restarted` | the client started the harness again without a person, for the reason given. | `reason` (required): `asked` (a person or the client's own command asked for it) · `process_ended` (the harness's process had ended) · `computer_restarted` (the computer started again); `since`? (when it restarted) |
+| `restarted` | the client started the harness again without a person, for the reason given. | `reason` (required): `asked` (a person, the client's own command, or a request of §43 asked for it) · `process_ended` (the harness's process had ended) · `computer_restarted` (the computer started again); `since`? (when it restarted) |
 
 - `code` is one of these eight values. `since` and `reset_at` are epoch seconds in whole minutes only (a multiple
   of 60). `since` is at most 120 s ahead of the server's clock (the clock tolerance of §4.3) and not older than the
@@ -12105,22 +12106,33 @@ receiving cell's computer and on the link between two proxies.
    instructors are (§29.2), instead of the client; and whether a grant may name another person's cell at all.
 2. **The release manifest.** This section states what a client MUST check (§43.3) but not the manifest's format,
    which is the implementation's. Whether a common format is specified is open.
-3. **The person's confirmation for a request from the cell's own agent** (§43.5, `via: cell-local`). Whether a client
-   MUST ask its person before it acts on one is open; this version makes it a SHOULD.
+3. **The person's confirmation for a request from the cell's own agent** (§43.5, `via: cell-local`), and for a
+   request a granted cell's agent makes it send (§43.12). Whether a client MUST ask its person first is open; this
+   version makes it a SHOULD.
 
 ### 43.1 Terms
 
 - The **client** is the cell's a4sx software on its computer: the launcher, the proxy and the files they run from.
-- The **current copy** is the set of client files the cell runs from now; the **previous copy** is the set it ran
-  from before its last update, kept until the new copy is committed (§43.8).
+  The **install** is the set of client files on the computer; several cells of one OS user may run from one install.
+- A **copy** is one version of the client's files in the install. A cell's **current copy** is the copy it runs from
+  and starts from now; its **previous copy** is the copy it ran from before its last update, kept until the new copy
+  is committed (§43.7 step 8).
+- **Per cell.** Where several cells run from one install, the current and previous copies are **per cell**: an update
+  or a rollback of one cell MUST NOT change the files another cell runs from or will start from, and MUST NOT undo
+  another cell's commit. Staging and the swap are serialised per install (one at a time across all its cells); a
+  staged copy is written to a location created new for it, never reused from an earlier staging or a manual install.
+  Other cells take a committed version at their own next start, as the client's own policy decides.
 - A **release** is one published version of the client. Its **manifest** names its version and, for every file it
   contains, the file's SHA-256. The manifest is signed with a **release key**.
 - The **trusted release keys** are the public keys the client was shipped with. A client never takes a release key
-  from the network, from a peer or from a request.
+  from the network, from a peer or from a request, and a key marked for testing is never a trusted release key.
 - The **release origin** is where the client fetches manifests and files from. It is the client's own setting, made
   by its person; nothing in this section sets or changes it.
-- The **target** is what a request asks for: `latest`, or one exact version.
-- An **idle boundary** is a moment at which the cell's harness is between turns (§43.7).
+- A **version** is `MAJOR.MINOR.PATCH` with an optional `-` pre-release part and optional `+` build metadata, at most
+  32 characters of `0–9 a–z . + -`. Versions are ordered by Semantic Versioning 2.0.0 precedence; build metadata is
+  ignored in the order.
+- The **target** is what a request asks for: `latest`, or one version.
+- An **idle boundary** is a moment at which the cell's harness is between turns (§43.7 step 4).
 
 ### 43.2 One pipeline, two triggers
 
@@ -12129,20 +12141,24 @@ receiving cell's computer and on the link between two proxies.
 | Local | The local update hook (§43.5), on the cell's own computer. | The cell's person at the computer (`via: cli`), or the cell itself, for example its agent acting on what its person told it in the session (`via: cell-local`). |
 | Peer | An `update_req` from another cell over a link (§43.6). | Another cell, only under §43.4. |
 
-Both run the same steps (§43.7): check, acknowledge, wait for an idle boundary, fetch and verify, stage, swap,
+Both run the same steps (§43.7): check, acknowledge, fetch, verify and stage, wait for an idle boundary, swap,
 restart, check the new copy's start, then commit or roll back; and both are written to the audit log (§43.9). A
 request never carries anything but its target: no origin, URL, key, file, command, argument or text, and a client
 reads nothing else from it.
 
 ### 43.3 Signed releases only (normative)
 
-Before it stages anything (§43.7 step 5) the client MUST:
+Before it stages anything (§43.7 step 3) the client MUST:
 1. fetch the manifest and its detached signature from its own release origin, never from an address a request
    names;
 2. verify the signature over the exact manifest bytes it fetched, against its trusted release keys, **before it reads
-   any field of the manifest**; a manifest that no trusted key verifies is refused (`signature_invalid`);
-3. take from the verified manifest the release's version and compare it with the target (§43.4 rule 4); a manifest
-   for another version than the target is refused (`version_unknown`);
+   any field of the manifest**; a manifest that no trusted key verifies is refused (`signature_invalid`). The
+   signature input SHOULD be domain-separated from every other a4sx signature (a fixed prefix naming its purpose);
+3. take from the verified manifest the release's version. For an exact target it must equal the target, else
+   `version_unknown`. For `latest` it must be higher than the cell's current version: equal is `up_to_date`, lower is
+   `downgrade_refused`, and in both cases nothing is staged and nothing restarts. The client SHOULD also refuse a
+   manifest older than a bound it sets (a manifest date it checks), so that an old signed manifest can't hold a cell
+   back for ever;
 4. fetch every file the manifest lists and compare each one's SHA-256 with the manifest's value before writing it
    where it can run; one mismatch refuses the whole release (`file_mismatch`), and nothing of it is staged.
 
@@ -12153,39 +12169,42 @@ origin serves no signed manifest) answers every request of this section `manifes
 
 ### 43.4 Who may trigger, and what (normative)
 
-**Local requests** (§43.5) are allowed from the cell's own OS user only, by the hook's local authentication. A client
-MAY ask its person before it acts on one (§43.5).
+**Local requests** (§43.5) are allowed from the cell's own OS user only, by the hook's local authentication. For a
+`cell-local` request a client SHOULD ask its person first (§43.5); for `cli` it need not.
 
 **A peer's request** (§43.6) is accepted only when **all** of these hold, checked in this order at the receiving
 proxy, after the envelope checks of §8.2a (steps 1 to 7):
-1. **Trust already established.** The access rules already let the requester send a message to this cell: in grants
-   mode the `in` bit for the requester (`in_named` where §26.6 says so), in preset mode the traffic policy and local
-   flows (§23.2). A request that the gate would refuse as a message is refused the same way (`gate_refused`, §6.3),
+1. **Trust already established.** The access rules already let the requester send a **new** message to this cell: in
+   grants mode the `in` bit for the requester (`in_named` where §26.6 says so), in preset mode the traffic policy and
+   local flows (§23.2). An `update_req` is always gated as a new message, never as a reply; `conv` and `reply` on it
+   are ignored. A request that the gate would refuse as a message is refused the same way (`gate_refused`, §6.3),
    with no `update_res`.
 2. **An explicit grant on this cell.** The receiving client's **update grant** (below) names the requester. A
    requester it doesn't name is refused `not_granted`.
 3. **The rate** of §43.9. Over it: `rate_limited`.
-4. **The target.** `latest`, or a version string of 1 to 32 characters of `0–9 a–z . + -`. Anything else:
-   `bad_request`. A version lower than the current one is refused `downgrade_refused`; a peer can never ask for a
-   downgrade, and the client has no option that lets it. The current version (for `latest`: no newer release) is
-   answered `up_to_date`, and nothing restarts: a peer can't make a cell restart without an update.
-5. **Nothing in progress.** One request at a time per cell: while one runs (§43.7 steps 2 to 9), another is refused
-   `busy`.
+4. **The target.** `latest`, or a version (§43.1). Anything else, and a current version the client can't order, is
+   refused `bad_request`. An exact target lower than the current version is refused `downgrade_refused`, and equal to
+   it `up_to_date`; a peer can never ask for a downgrade, and the client has no option that lets it. For `latest` the
+   decision is made on the verified manifest (§43.3 step 3). A version that was rolled back on this cell is refused
+   (§43.8). A peer can't make a cell restart without an update.
+5. **Nothing in progress.** One request at a time per cell, and one staging or swap at a time per install: while one
+   runs (§43.7 steps 2 to 9), another is refused `busy` (but see `update_cancel`, §43.5).
 
 **The update grant.** A client-local setting of the receiving cell, kept with the cell's other client settings:
 - **Off by default**: it is empty, and every peer's request is refused `not_granted`.
 - An entry names **one cell** by its `instance_id`, with its mesh (`mesh_id`). There is no wildcard and no group, tag,
   member, `*` or "my cells" entry: each requester is named, as the unattended-cell rule names cells (§26.7). A cell of
   another member may be named only on its own entry, and the client SHOULD say, when it is added, that it lets another
-  person's cell restart this one.
+  person's cell update the client and restart this one (§43.11).
 - The cell's **own person** sets and removes entries, on the cell's computer or wherever the client keeps the cell's
   settings. It is not a registry object: no admin, mesh owner or other member can add one, and no request of this
   section can.
-- Removing an entry, or the whole grant, applies at once and also refuses a request that was accepted and still waits
-  for its idle boundary (`cancelled`).
+- Removing an entry, or the whole grant, applies at once and also refuses a request that was accepted and hasn't
+  swapped yet (`cancelled`).
 - The grant is one of the client's own settings, so the client's self-guard (§8.8 (a)) covers it: while the self-guard
-  is on, a session the client started MUST NOT add an entry. While the self-guard is off (the default), a cell in
-  reduced isolation can change its own settings, this grant included (§43.12).
+  is on, a session the client started MUST NOT add an entry. While the self-guard is off (the default), a session can
+  add an entry in every tier: in tier (a) the settings files stay writable (§8.8 (a)), in tier (c) everything does
+  (§43.12).
 - An entry whose cell was revoked, or is no longer in that mesh, matches nothing.
 
 **What the receiving cell never does for a peer:** take an origin, URL, key, file or command from the request; install
@@ -12195,15 +12214,19 @@ it says, is delivered to the harness as a message (§8.2a) and starts nothing of
 
 ### 43.5 The local update hook (normative)
 
-**Transport and local authentication.** As the local pause hook (§35.4a): a local stream socket in the proxy's private
-runtime directory, never a network listener; one JSON line in, one JSON line out; the same 5 s and 4-connection limits;
-the same peer-credential check (`other_user`, `unverified`) and the same `via` rule: `cli` when the caller passes the
-whole hold-socket check (the person's own terminal, not the cell), `cell-local` otherwise and wherever the check can't
-run.
+**Transport and local authentication.** A second local socket of the proxy, built as the local pause hook (§35.4a)
+but separate from it: in the proxy's private runtime directory, never a network listener; one JSON line in, one JSON
+line out; the same 5 s and 4-connection limits; the same peer-credential check (`other_user`, `unverified`) and the
+same `via` rule: `cli` when the caller passes the whole hold-socket check (the person's own terminal, not the cell),
+`cell-local` otherwise and wherever the check can't run (every host but Linux today). The pause hook (§35.4a) is
+unchanged.
 
-**The request** is exactly `{"v": 1, "op": "update", "target": "latest" | "<version>"}`. A request with any other
-field (an origin, a URL, a key, a cell, a mesh, a file, an option) is refused `bad_request`; it names no cell, and only
-the cell whose proxy received it is updated.
+**The requests** are exactly `{"v": 1, "op": "update", "target": "latest" | "<version>"}` and
+`{"v": 1, "op": "update_cancel"}`. A request with any other field (an origin, a URL, a key, a cell, a mesh, a file, an
+option) or op is refused `bad_request`; it names no cell, and only the cell whose proxy received it is updated.
+
+**This is the only way a session reaches an update.** The refusal of `update` in a mesh session (§8.8 (a)) is
+unchanged; the hook takes a target only, never an origin, a version below the current one or a file.
 
 **The checks** are rules 4 and 5 of §43.4, and the rate of §43.9 for `cell-local` requests. A local request can't ask
 for a downgrade either (`downgrade_refused`); going back to an older release is the person's own reinstall, outside
@@ -12211,10 +12234,15 @@ this section. For a `cell-local` request a client SHOULD ask its person first wh
 harness's own permission prompt for the action that calls the hook; a cell that runs with nobody at it can't be asked
 (§43.12).
 
+**The person comes first.** `update_cancel` from `cli` cancels a request of this cell that hasn't swapped yet
+(`cancelled`). An `update` from `cli` finds a waiting `cell-local` or peer request of this cell cancelled in its
+favour, rather than `busy`. From `cell-local`, `update_cancel` is refused `bad_request`.
+
 **Answers.** The hook answers once the request was accepted or refused, not when the update ends:
-`{"ok": true, "state": "accepted", "req_id"}`, or `{"ok": false, "err": <code of §43.10>}`; for `up_to_date` also
-`"version"`. The outcome is in the audit log (§43.9), shown to the person (§43.11) and reported as the cell's
-condition after the restart (§42, `restarted` with `reason: asked`).
+`{"ok": true, "state": "accepted", "req_id"}`, `{"ok": true, "state": "cancelled", "req_id"}` for `update_cancel`, or
+`{"ok": false, "err": <code of §43.10>}`; for `up_to_date` also `"version"`. The outcome is in the audit log (§43.9),
+shown to the person (§43.11) and reported as the cell's condition after the restart (§42, `restarted` with `reason:
+asked`).
 
 ### 43.6 The peer request on the wire (normative)
 
@@ -12229,94 +12257,111 @@ Two new proxy-message ops in the envelope of §8.2a, sent in a `msg` transport f
 
 | Field | Type and limits | Meaning |
 |---|---|---|
-| `req_id` | string, the shape of `msg_id` (§8.2a) | the request's id, unique per requester; every answer names it |
-| `origin_proxy` · `hop` · `from` · `to` · `ts` · `exp` | as for `msg` (§8.2a) | checked as for `msg`, in the same order (§8.2a steps 1 to 7); `exp` defaults to `ts` + 10 minutes |
-| `target` | string | `latest` or one version (§43.4 rule 4) |
+| `req_id` | string, the shape of `msg_id` (§8.2a) | the request's id, unique per requester; every answer names it. §8.2a step 6 applies to it: a receiver that already holds a `req_id` from that requester in its persistent state or its audit log answers with that request's current state and never runs it again. A requester never reuses a `req_id` |
+| `origin_proxy` · `hop` · `from` · `to` · `ts` · `exp` | as for `msg` (§8.2a) | checked as for `msg`, in the same order (§8.2a steps 1 to 7); `exp` defaults to `ts` + 10 minutes and bounds only the delivery of the `update_req` itself |
+| `target` | string | `latest` or one version (§43.1, §43.4 rule 4) |
 | `state` | `accepted` · `refused` · `done` | the answer's kind (below) |
 | `code` | string of §43.10 | with `refused` and `done`, the reason or the outcome |
-| `version` · `from_version` | version strings | with `done`: the version the cell runs now and the one it ran before; with `refused` `up_to_date`: the current version. Never sent to a requester that §43.4 rules 1 and 2 refused |
+| `version` · `from_version` | versions | with `done` `updated` and `rolled_back`: the version the cell runs now and the one it ran before; with `done` `failed`: neither; with `refused` `up_to_date`: `version`, the current version. Never sent to a requester that §43.4 rules 1 and 2 refused |
 
-**Capability.** A proxy that implements this section lists **`update`** in its announcement's `caps` (§8.2a). The
-entry says only that it understands `update_req`, not that the sender is granted. A requester sends `update_req` only
-to a route whose announcement lists `update`; to any other it tells its person that the other cell's client can't be
-updated this way (§43.11). An older receiver ignores the op (§8.2a: unknown ops are ignored), so the requester's
-deadline (below) ends it.
+**Capability.** A proxy that implements this section lists **`update`** in its announcement's `caps` (§8.2a),
+whether or not its grant names anyone and whether or not its hook is on. The entry says only that it understands
+`update_req`, not that the sender is granted. A requester sends `update_req` only to a route whose announcement lists
+`update`; to any other it tells its person that the other cell's client can't be updated this way (§43.11). An older
+receiver ignores the op (§8.2a: unknown ops are ignored), so the requester's deadline (below) ends it.
 
 **The answers.**
 - At most one `accepted`, then exactly one final answer (`refused` or `done`); or a single `refused` straight away.
-  `accepted` is sent as soon as §43.4 passed, **before** the idle wait.
+  `accepted` is sent as soon as §43.4 passed, before the fetch and the idle wait.
 - A requester that §43.4 rule 2 refuses gets only `refused` `not_granted`: no version, no state, nothing that says
-  whether the feature exists or what the cell runs. Rule 1 refuses as a message would be refused (§6.3), with no
-  `update_res`.
+  whether this cell grants anyone or what it runs (the `update` capability already says that its client understands
+  the request).
+- A refusal at §8.2a steps 1 to 7 is a `nack` that carries the `req_id` in `msg_id`. Rule 1 refuses as a message would
+  be refused (§6.3); the requester can't tie that notice to a `req_id`, and reports `no_answer` after 2 minutes.
 - `update_res` is sent on the link the request came in on while that link is up. The final answer after a restart
   can't be (the restart ends every link): the client keeps the requester's aid, instance id and `req_id` in its
-  persistent state (§43.8) and sends the final answer on the first link to that cell after the restart, within
-  the request's `exp` + 30 minutes; after that it drops it, and the audit log keeps the outcome.
-- A requester takes an `update_res` from any link whose verified aid (§4.8) is the `to.aid` of its request, for a
-  `req_id` it is still tracking; anything else is ignored. It tracks a request until a final answer or 60 minutes
-  after `accepted` (2 minutes without one), then reports it as unconfirmed (`no_answer`, §43.11), never as done.
+  persistent state (§43.8) and sends the final answer on the first link to that cell after the restart, within 70
+  minutes of `accepted`; after that it drops it, and the audit log keeps the outcome.
+- `update_res` is an answer, like `rcpt` and `nack`: it is not gated as a message. A requester takes it only when its
+  `to.aid` is the requester's own aid, the link's verified aid (§4.8) is the `to.aid` of its request, and its `req_id`
+  is one it is still tracking; anything else is ignored. It tracks a request until a final answer or 70 minutes after
+  `accepted` (2 minutes without one), then reports it as unconfirmed (`no_answer`, §43.11), never as done.
 - An `update_res` carries no message text, no path, no error text and nothing about the receiver's person, harness or
   computer beyond the two versions.
 
 ### 43.7 The steps (normative)
 
 ```
-request ─▶ checks ─▶ ack ─▶ idle wait ─▶ fetch + verify ─▶ stage ─▶ swap ─▶ restart ─▶ start checks ─┬─▶ commit
-             │                 │               │              │                                    └─▶ roll back
-             └─ refused        └─ cancelled /  └─ refused     └─ failed (nothing changed)
-                                  not_idle
+request ─▶ checks ─▶ ack ─▶ fetch + verify + stage ─▶ idle wait ─▶ swap (tentative) ─▶ restart ─▶ start checks ─┬─▶ commit
+             │                      │                    │                                                  └─▶ roll back
+             └─ refused             └─ refused           └─ cancelled / not_idle
+                                       (nothing changed)    (staged copy discarded)
 ```
 
 1. **Checks.** §43.4 (peer) or §43.5 (local). A refusal ends here, logged and answered.
 2. **Acknowledge.** Answer `accepted`; write the request to the persistent state (§43.8) and the audit log; tell the
    person, and the harness for a peer's request (§43.11).
-3. **Wait for an idle boundary.** The client doesn't interrupt a turn. It waits until the harness is between turns,
+3. **Fetch, verify and stage** the release (§43.3): write the verified files to a new location in the install,
+   beside every existing copy, flushed to disk, never over a copy a cell runs or may start from. A failure refuses
+   with its code (`stage_failed` for a write that fails), and nothing changed.
+4. **Wait for an idle boundary.** The client doesn't interrupt a turn. It waits until the harness is between turns,
    no message held for its person's decision (§34.8) is waiting, and no message it handed over to the harness is
    still unanswered by the harness; at most **30 minutes** (a client MAY choose less). Past that: `refused`
-   `not_idle`, nothing changed. While it waits, a newer request is `busy`, and removing the grant cancels a peer's
-   request (`cancelled`).
-4. **Fetch and verify** the release (§43.3). A failure refuses with its code; nothing changed.
-5. **Stage** the verified files beside the current copy, in a new directory of the client's own install, written
-   and flushed to disk, never over the current copy. A failure (disk full, permissions): `refused` `stage_failed`.
-6. **Swap.** Make the staged copy the current one with one atomic step (an atomic rename of a directory or of a link
-   to it, or the platform's nearest equivalent), and keep the previous copy where step 9 can find it. Write to the
-   persistent state that a start check is due.
-7. **Restart.** Stop the harness at the boundary of step 3 and start the client again from the new copy: through its
-   supervisor where it runs under one, else by relaunching the session (§43.8). The cell keeps its instance key, its
-   mesh binding and its harness session; its proxy starts with a new `launch_id` (§26.7).
-8. **Start checks.** The new copy must, within **120 s** of its start: start its proxy, mint a member token (§5.6) and
+   `not_idle`, and the staged copy is discarded. From the idle boundary until the restart, the client hands no new
+   message to the harness (it keeps them as for a cell that isn't ready, §8.2a step 9, `offline` `not_ready`), so the
+   boundary still holds when it stops the harness. While it waits, a newer request is `busy` (§43.5 for `cli`), and
+   removing the grant cancels a peer's request (`cancelled`).
+5. **Swap, tentatively.** Mark the staged copy as the copy to try at the next start, with one atomic step, and keep
+   the previous copy as the copy every other start uses until step 8 commits. Write to the persistent state that a
+   start check is due and that one start of the new copy is allowed. The decision which copy a start runs, and the
+   count of tries, MUST be made by code that is not part of the new copy (the previous copy, or a fixed start entry
+   that no update replaces): a new copy that ends before it passed step 7, or is started a second time without a
+   commit, is never started again, and the next start runs the previous copy.
+6. **Restart.** Stop the harness at the boundary that step 4 holds and start the client again, which runs the new copy
+   once (step 5): through its supervisor where it runs under one, else by relaunching the session (§43.8). The cell
+   keeps its instance key, its mesh binding and its harness session; its proxy starts with a new `launch_id` (§26.7).
+7. **Start checks.** The new copy must, within **120 s** of its start: start its proxy, mint a member token (§5.6) and
    publish its peer record (§5.7), or reach the point §35.4b leaves it at (a cell that is paused, or kept stopped
    because the registry can't be reached, passes this check once its proxy runs and has read its kept state); and
    start the harness, which must answer its first local check. A client MAY add checks of its own.
-9. **Commit or roll back.** All checks passed: the new copy is committed, the previous copy MAY be removed, the
-   final answer is `done` `updated`. Any check failed, or the new copy ended before it passed them: the client
-   swaps the previous copy back (the same atomic step), starts it, and the final answer is `done` `rolled_back`
-   (with `version` the previous version). If the previous copy doesn't start either, the client stops and reports
-   `done` `failed` once it can (§43.8).
+8. **Commit.** All checks passed: the new copy becomes the cell's current copy (one atomic step), the previous copy
+   MAY be removed once no cell runs or starts from it, and the final answer is `done` `updated`.
+9. **Or roll back.** Any check failed, or the new copy ended before it passed them: the next start runs the previous
+   copy (step 5), which reports `done` `rolled_back` (with `version` the previous version). If the previous copy
+   doesn't start either, or fails its check (§43.8), the client stops and reports `done` `failed` once it can.
 
 A restart follows the rules for every start: the pause and a local stop are read before the harness runs (§35.4b),
-the launch mode is reported again (§26.7), and the cell reports `restarted` with `reason: asked` while §42.3 says so.
+the launch mode is reported again (§26.7), and the cell reports `restarted` with `reason: asked` (which covers a
+request of this section from any source, §42.1) while §42.3 says so.
 
 ### 43.8 Restarting, resuming and rolling back (normative for what crosses the restart)
 
 **Persistent state.** The client keeps, in the persistent state directory of §35.4b (never in a runtime directory),
 written and flushed before the step that relies on it: the pending request (`req_id`, its source, the requester's aid
-and instance id for a peer's request, the target, the version before), the state of the steps (accepted, swapped,
-checks due, committed, rolled back), where the previous copy is, and the harness session to resume. A client that
-finds a swap without a commit at its start runs the start checks of step 8; one that finds state it can't read keeps
-the copy it runs and reports `done` `failed`.
+and instance id for a peer's request, the target, the version before), the state of the steps (accepted, staged,
+swapped, tried, committed, rolled back), where the previous copy is, the SHA-256 of every file of each copy as it was
+staged, the rate counts (§43.9), the versions rolled back on this cell, and the harness session to resume. A start
+that finds a try without a commit runs the start checks of step 7 for the new copy only if this is its first start;
+otherwise it runs the previous copy and reports `rolled_back`. One that finds state it can't read runs the previous
+copy where it can tell which one it is, else keeps the copy it runs, and reports `done` `failed`.
 
 **The handover.** How the client stops and starts again depends on how the cell runs. These rules hold for all:
 - **Under a supervisor** (an OS service manager or scheduled task that started the cell): the client hands the
-  restart to the supervisor and doesn't start a second copy of itself next to the one the supervisor starts. If it
-  can't hand over, it doesn't restart: `refused` `cannot_restart` before the swap.
+  restart to the supervisor and doesn't start a second copy of itself next to the one the supervisor starts. A
+  supervisor that restarts the cell after the new copy ended starts it through the decision of step 5, so it starts
+  the previous copy, not the new one again. If the client can't hand over, it doesn't restart: `refused`
+  `cannot_restart` before the swap.
 - **In a person's session** (an interactive terminal): the client relaunches the harness in the same terminal from the
   new copy, resuming the same harness session. A harness that offers no resume gets a new session, and the client
   says so first (§43.11). A client that can't relaunch in place refuses `cannot_restart` before the swap.
 - **What stays the same:** the cell's instance, its key and key directory (§8.8), its name, its mesh and the harness's
   session where the harness can resume it. The proxy gets a new `launch_id`: an attended mark bound to the old launch
   stops counting (§26.7), and the person must mark the cell again.
-- **Rollback** needs no network: the previous copy is on disk, unchanged since its own start, until the commit.
+
+**Rollback** needs no network: the previous copy stays the default until the commit, and nothing fetched replaces it.
+Before it starts the previous copy again, the client checks the SHA-256 of its files against the values it recorded;
+a mismatch is `done` `failed`, never a start. A version that was rolled back on this cell is refused for every source
+but `cli` until a newer one is published (`version_unknown`).
 
 ### 43.9 Audit log and rate (normative)
 
@@ -12328,12 +12373,17 @@ is more. Refused requests are logged too, `not_granted` included (one record per
 for repeats).
 
 **The rate.** A receiver MUST NOT accept more than:
-- **one** peer request per requester per **6 hours**;
-- **four** requests of any source but `cli` per **24 hours**.
+- **one** peer request per requester per **6 hours**, and **four** peer requests in all per **24 hours**;
+- **four** local requests that aren't exempt (below) per **24 hours**.
 
-Requests over either are refused `rate_limited`, and the answer carries no retry time. Refusals don't count toward
-the limits, but a receiver MAY rate-limit refusals too (answering at most one per requester per minute and dropping
-the rest, logged). `cli` requests are not limited. The per-link rate of §8.2a applies on top.
+The peer budget and the local budget are counted apart, so peers can't use up the person's local requests and the
+reverse. Requests over either are refused `rate_limited`, and the answer carries no retry time. A request counts when
+it is accepted, whatever its outcome. The counts MUST be kept in the persistent state (for example recomputed from the
+audit log at start), so that neither a restart of the proxy nor one of the computer resets them. Refusals don't count
+toward the limits, but a receiver MAY rate-limit refusals too (answering at most one per requester per minute and
+dropping the rest, logged). `cli` requests are exempt only where the client runs in tier (a) or (b) (§8.8); in tier
+(c), and wherever the hold-socket check can't run (every host but Linux today; there the person's own requests are
+`cell-local`), every local request counts toward the local budget. The per-link rate of §8.2a applies on top.
 
 ### 43.10 Codes
 
@@ -12343,33 +12393,42 @@ Local answers and `update_res` codes, not HTTP codes; §6.2 has no new entry.
 |---|---|---|
 | `updated` | `done` | The new copy passed its start checks and is committed. |
 | `rolled_back` | `done` | The new copy failed its start checks; the previous copy runs again. |
-| `failed` | `done` | Neither copy passed its start checks, or the client couldn't read its own state after the swap. |
-| `up_to_date` | `refused` | The cell already runs the target, or `latest` has nothing newer. |
-| `downgrade_refused` | `refused` | The target is lower than the current version. |
-| `version_unknown` | `refused` | No signed manifest for that version at the release origin, or the manifest names another version. |
+| `failed` | `done` | Neither copy passed its start checks, the previous copy's files didn't match their recorded SHA-256, or the client couldn't read its own state after the swap. |
+| `up_to_date` | `refused` | The cell already runs the target, or the verified `latest` is the current version. |
+| `downgrade_refused` | `refused` | The target, or the verified `latest`, is lower than the current version. |
+| `version_unknown` | `refused` | No signed manifest for that version at the release origin, the manifest names another version, or the version was rolled back on this cell (§43.8). |
 | `manifest_unavailable` | `refused` | No signed manifest or signature could be fetched, or the client can't verify releases (§43.3). |
 | `signature_invalid` | `refused` | No trusted release key verifies the manifest. |
 | `file_mismatch` | `refused` | A file's SHA-256 differs from the manifest's. |
-| `stage_failed` | `refused` | The verified files couldn't be written beside the current copy. |
+| `stage_failed` | `refused` | The verified files couldn't be written to a new location in the install. |
 | `cannot_restart` | `refused` | The client can neither hand over to a supervisor nor relaunch in place (§43.8). |
-| `not_idle` | `refused` | No idle boundary within the wait (§43.7 step 3). |
-| `cancelled` | `refused` | The grant was removed, or the person cancelled, during the wait. |
-| `busy` | `refused` | Another request runs. |
+| `not_idle` | `refused` | No idle boundary within the wait (§43.7 step 4). |
+| `cancelled` | `refused` | The grant was removed, the person cancelled (`update_cancel`), or the person's own request replaced it (§43.5), before the swap. |
+| `busy` | `refused` | Another request of this cell, or a staging or swap of another cell of the same install, runs. |
 | `not_granted` | `refused` | §43.4 rule 2. |
 | `rate_limited` | `refused` | §43.9. |
-| `bad_request` | `refused` | A malformed request, a bad `target`, or (local) a field the hook doesn't take. |
+| `bad_request` | `refused` | A malformed request, a bad `target`, a current version the client can't order, or (local) a field or op the hook doesn't take. |
 | `other_user` · `unverified` | (local only) | The hook's local authentication (§43.5). |
 
 A requester reads an unknown code with `refused` as a refusal, and with `done` as an outcome it can't describe.
 
 ### 43.11 What the person sees (the reference texts, informative)
 
+In these texts «target» is `latest` or a version that passed §43.1, and «version» and «from_version» are versions
+the client verified (§43.3); nothing else a peer sends is shown.
+
 The receiving cell, to its person (and, for a peer's request, to its harness as a notice, never as a message): on
 `accepted`, "«requester» asked this cell to update a4sx to «target» and restart. It will restart when the current
 turn is done." (local: "a4sx will update to «target» and restart this cell when the current turn is done."); before a
-relaunch without resume, "This harness can't resume its session, so the cell restarts in a new session."; after the
-restart, "a4sx was updated from «from_version» to «version» and the cell restarted." or, after a rollback, "The update
-to «target» didn't start correctly, so a4sx went back to «version»."
+relaunch without resume, "This harness can't resume its session, so after the update the cell starts a new session;
+the conversation so far isn't carried over."; after the restart, "a4sx was updated from «from_version» to «version»
+and the cell restarted." or, after a rollback, "The update to «target» didn't start correctly, so a4sx went back to
+«version», the version it ran before." For a cell that was marked attended, the client also tells its person that
+the mark no longer counts and where to mark it again (§26.7); the reference text for this is not settled yet.
+
+The receiving cell's person, when they add another person's cell to the update grant (§43.4): "This lets «cell», a
+cell of another person, update a4sx on this computer and restart «this cell». Only signed a4sx releases are
+installed."
 
 The requester, to its person: on `accepted`, "«cell» accepted the update and will restart when it's idle."; on `done`
 `updated`, "«cell» now runs a4sx «version» (was «from_version»)."; on `rolled_back`, "«cell» couldn't start
@@ -12387,23 +12446,33 @@ it."
 - **Both conditions, by design.** A message permission alone (§43.4 rule 1) is often broad (`open`, groups, tags,
   `*`); requiring the receiving person's own named grant as well keeps a mesh admin, a broad rule or another member
   from making a cell restartable.
-- **The agent can always ask.** In reduced isolation (§8.8 (c)) the cell's agent can call the local hook (`via:
-  cell-local`), and can be talked into it by text it reads, a peer's message included. The effect is the same
-  bounded one: a newer signed release and a restart, within §43.9's rate. A client SHOULD ask its person for
-  `cell-local` requests where it can (open point 3); a cell with nobody at it can't be asked, and its log and its
-  `restarted` condition (§42) are how its person learns of it.
-- **The agent can change its own grant.** While the self-guard is off (the default, §8.8 (a)), a cell in reduced
-  isolation can edit its own settings, the update grant included, and so can make itself restartable by a peer it
+- **The agent can always ask.** The cell's agent can call the local hook (`via: cell-local`), and can be talked into
+  it by text it reads, a peer's message included. The effect is the same bounded one: a newer signed release and a
+  restart, within §43.9's local budget. A client SHOULD ask its person for `cell-local` requests where it can (open
+  point 3); a cell with nobody at it can't be asked, and its log and its `restarted` condition (§42) are how its
+  person learns of it. This reopens, through the hook only and for a target only, what §8.8 (a) refuses a session
+  (§43.5).
+- **A grant trusts the requester's agent too.** A granted cell sends `update_req` when its agent asks, and its agent
+  can be talked into it by any text it reads, other cells' messages included. A requester's client SHOULD ask its
+  person before it sends an `update_req` that a session started, as for `cell-local` (§43.5); a receiver's person
+  should grant only cells whose inputs they trust.
+- **The agent can change its own grant.** While the self-guard is off (the default, §8.8 (a)), a cell's agent can
+  edit its own settings in every tier, the update grant included, and so can make itself restartable by a peer it
   names. With the self-guard on, a session can't add an entry in tiers (a) and (b); in tier (c) that refusal is
   advisory.
+- **Reduced isolation.** In reduced isolation (§8.8 (c)) the agent can claim `cli` (§35.4a), edit the persistent state
+  and the audit log; there the limits and the log are the client's restraint, not a boundary.
 - **Link authentication.** An `update_req` is authenticated by its link, like every proxy message (§8.2a open point
   1), not by a signature of its own. The requester's identity is the link's verified aid and instance (§4.8).
-- **The release keys are the root.** Whoever holds a trusted release key can make every cell that grants updates take
-  their release. The keys ship with the client and are never taken from the network; rotating them is a release of
-  its own, signed by a key the client already trusts.
-- **What a peer learns.** A granted requester learns the receiver's client version before and after. A requester
-  that isn't granted learns nothing beyond `not_granted`, and nothing distinguishes "not granted" from "grants
-  nothing to anyone".
-- **Rollback is local.** The previous copy is the copy the cell already ran. A release that passes the start checks
-  but misbehaves later is not rolled back by this section.
-- **Not a remote shell.** No field of a request reaches a command line, a file path or the harness's prompt.
+- **The release keys are the root.** Whoever holds a trusted release key can make every cell that updates from an
+  origin serving their release take it. The keys ship with the client and are never taken from the network; rotating
+  them is a release of its own, signed by a key the client already trusts.
+- **What a peer learns.** Every peer on a link learns from the `update` capability that the client implements this
+  section. A granted requester learns the receiver's client version before and after. A requester that isn't granted
+  learns nothing beyond `not_granted`, and nothing distinguishes "not granted" from "grants nothing to anyone".
+- **Rollback is local.** The previous copy is the copy the cell already ran, checked against the SHA-256 recorded
+  when it was staged. A copy that came onto the computer outside this section (a manual install) was not necessarily
+  verified by §43.3; a rollback starts it again but installs nothing. A release that passes the start checks but
+  misbehaves later is not rolled back by this section.
+- **Not a remote shell.** No field of a request reaches a command line or a file path; the harness's notice shows only
+  the requester's verified name and a version string that passed §43.1 or that the client verified (§43.3).
