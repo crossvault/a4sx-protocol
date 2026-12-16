@@ -16,10 +16,13 @@ Added
   minutes, handing no new message to the harness once it is reached), swap tentatively, restart through the cell's
   supervisor or by relaunching the session with its harness session resumed, check the new copy's start within
   120 s, then commit or roll back (§43.7, §43.8). Which copy a start runs, and the single try of a new copy, is
-  decided by code that isn't part of the new copy, so a copy that can't start is never started twice.
+  decided by code that isn't part of the new copy, so a copy that can't start is never started twice; in a person's
+  terminal the new copy runs as a child of that code, which starts the previous copy itself when the new copy ends
+  before its commit. Fetch and staging are bounded to 10 minutes.
 - §43.1: where several cells run from one install, the current and previous copies are per cell: one cell's update
-  or rollback never changes the files another cell runs or starts from, and staging and the swap are serialised per
-  install. Versions are ordered by Semantic Versioning 2.0.0 precedence.
+  or rollback never changes the files another cell runs or starts from, and writes to the install (staging, the
+  swap, the commit, a rollback) are serialised per install; a cell waits for another cell's write rather than
+  refusing. Versions are ordered by Semantic Versioning 2.0.0 precedence.
 - §43.3: signed releases only. The client verifies the release manifest's signature against the release keys it
   was shipped with (never a key marked for testing) before it reads the manifest, and every file's SHA-256 before it
   stages it; there is no unsigned fallback. A verified `latest` must be newer than the current version. The
@@ -28,22 +31,27 @@ Added
   (never gated as a reply), and the cell's own person named the requester in the cell's update grant, a client-local
   setting that is empty by default and names single cells only. A request carries only its target (`latest` or one
   version): no origin, URL, key, file or command. No downgrade, from a peer or locally; no restart without an update;
-  one request at a time per cell and one staging or swap per install; a version rolled back on the cell isn't tried
-  again from a peer. An ordinary message never starts an update. Who may trigger is open (open point 1,
+  one request at a time per cell; a version rolled back on the cell isn't tried again from a peer or the cell
+  itself. An ordinary message never starts an update. Who may trigger is open (open point 1,
   `KNOWN-ISSUES.md` KI-33).
-- §43.5: `update_cancel` from the person's terminal, and the person's own request takes precedence over a waiting one.
+- §43.5: `update_cancel` (from the person's terminal any waiting request, from the cell itself a waiting request of
+  the cell or a peer; `not_cancellable` when there is nothing to cancel), and the person's own request takes
+  precedence over a waiting one.
 - §43.6: duplicates by `req_id`, `nack` correlation, `update_res` taken as an answer (not gated as a message), and a
   70-minute window for the final answer after a restart on both sides.
-- §43.8: the SHA-256 of every staged file is recorded and checked before a rollback starts the previous copy.
+- §43.8: the SHA-256 of every staged file is recorded (for a copy from a manual install, before the first swap) and
+  checked before a rollback starts the previous copy.
 - §43.9: an audit log of every request and outcome on the cell's computer, and limits kept across restarts: at most
   one accepted peer request per requester per 6 hours and four peer requests per 24 hours, and, counted apart, four
   local requests per 24 hours from any source but `cli` (the person's terminal, where the client can tell, in tiers
-  (a) and (b) only).
+  (a) and (b) only). A request counts when it reaches the swap; requests that end before it count toward a separate
+  limit of 12 per 24 hours per budget.
 - §43.10: the answer codes (`updated`, `rolled_back`, `failed`, `up_to_date`, `downgrade_refused`,
   `version_unknown`, `manifest_unavailable`, `signature_invalid`, `file_mismatch`, `stage_failed`, `cannot_restart`,
-  `not_idle`, `cancelled`, `busy`, `not_granted`, `rate_limited`, `bad_request`). Local answers and proxy-message
+  `not_idle`, `cancelled`, `busy`, `not_granted`, `rate_limited`, `bad_request`, and the local `not_cancellable`). Local answers and proxy-message
   codes only; §6.2 has no new entry.
-- §43.11 (informative): the reference texts for the receiving cell's person and the requester's person.
+- §43.11 (informative): the reference texts for the receiving cell's person and the requester's person. A peer's
+  pre-release or build string never reaches the harness's notice.
 - §8.2a: the ops `update_req` and `update_res`, and the announcement capability `update`. An older receiver ignores
   the unknown op, so the requester's deadline ends the request.
 

@@ -12119,8 +12119,8 @@ receiving cell's computer and on the link between two proxies.
   is committed (§43.7 step 8).
 - **Per cell.** Where several cells run from one install, the current and previous copies are **per cell**: an update
   or a rollback of one cell MUST NOT change the files another cell runs from or will start from, and MUST NOT undo
-  another cell's commit. Staging and the swap are serialised per install (one at a time across all its cells); a
-  staged copy is written to a location created new for it, never reused from an earlier staging or a manual install.
+  another cell's commit. Writes to the install (staging, the swap, the commit, a rollback) are serialised per
+  install (one at a time across all its cells), never the idle wait or the restart (§43.4 rule 5); a staged copy is written to a location created new for it, never reused from an earlier staging or a manual install.
   Other cells take a committed version at their own next start, as the client's own policy decides.
 - A **release** is one published version of the client. Its **manifest** names its version and, for every file it
   contains, the file's SHA-256. The manifest is signed with a **release key**.
@@ -12186,9 +12186,11 @@ proxy, after the envelope checks of §8.2a (steps 1 to 7):
    refused `bad_request`. An exact target lower than the current version is refused `downgrade_refused`, and equal to
    it `up_to_date`; a peer can never ask for a downgrade, and the client has no option that lets it. For `latest` the
    decision is made on the verified manifest (§43.3 step 3). A version that was rolled back on this cell is refused
-   (§43.8). A peer can't make a cell restart without an update.
-5. **Nothing in progress.** One request at a time per cell, and one staging or swap at a time per install: while one
-   runs (§43.7 steps 2 to 9), another is refused `busy` (but see `update_cancel`, §43.5).
+   for every source but `cli` (§43.8). A peer can't make a cell restart without an update.
+5. **Nothing in progress.** One request at a time per cell: while one runs (§43.7 steps 2 to 9), another for this
+   cell is refused `busy` (but see `update_cancel`, §43.5). Writing to the install (step 3's staging, step 5's swap,
+   step 8's commit, a rollback) is serialised per install: a cell whose step finds another cell's write in progress
+   waits for it (at most the same 30 minutes) rather than refusing.
 
 **The update grant.** A client-local setting of the receiving cell, kept with the cell's other client settings:
 - **Off by default**: it is empty, and every peer's request is refused `not_granted`.
@@ -12234,9 +12236,11 @@ this section. For a `cell-local` request a client SHOULD ask its person first wh
 harness's own permission prompt for the action that calls the hook; a cell that runs with nobody at it can't be asked
 (§43.12).
 
-**The person comes first.** `update_cancel` from `cli` cancels a request of this cell that hasn't swapped yet
-(`cancelled`). An `update` from `cli` finds a waiting `cell-local` or peer request of this cell cancelled in its
-favour, rather than `busy`. From `cell-local`, `update_cancel` is refused `bad_request`.
+**The person comes first.** `update_cancel` cancels a request of this cell that hasn't swapped yet (`cancelled`):
+from `cli` any such request, from `cell-local` a `cell-local` or peer request (cancelling only tightens, as a pause
+does, §35.4a). An `update` from `cli` finds a waiting `cell-local` or peer request of this cell cancelled in its
+favour, rather than `busy`. With nothing to cancel, or after the swap, `update_cancel` answers
+`{"ok": false, "err": "not_cancellable"}`.
 
 **Answers.** The hook answers once the request was accepted or refused, not when the update ends:
 `{"ok": true, "state": "accepted", "req_id"}`, `{"ok": true, "state": "cancelled", "req_id"}` for `update_cancel`, or
@@ -12303,7 +12307,9 @@ request ─▶ checks ─▶ ack ─▶ fetch + verify + stage ─▶ idle wait 
    person, and the harness for a peer's request (§43.11).
 3. **Fetch, verify and stage** the release (§43.3): write the verified files to a new location in the install,
    beside every existing copy, flushed to disk, never over a copy a cell runs or may start from. A failure refuses
-   with its code (`stage_failed` for a write that fails), and nothing changed.
+   with its code (`stage_failed` for a write that fails), and nothing changed. Fetch and staging that haven't
+   finished within 10 minutes refuse `manifest_unavailable` or `stage_failed`, so that the final answer fits the
+   window of §43.6.
 4. **Wait for an idle boundary.** The client doesn't interrupt a turn. It waits until the harness is between turns,
    no message held for its person's decision (§34.8) is waiting, and no message it handed over to the harness is
    still unanswered by the harness; at most **30 minutes** (a client MAY choose less). Past that: `refused`
@@ -12339,8 +12345,9 @@ request of this section from any source, §42.1) while §42.3 says so.
 **Persistent state.** The client keeps, in the persistent state directory of §35.4b (never in a runtime directory),
 written and flushed before the step that relies on it: the pending request (`req_id`, its source, the requester's aid
 and instance id for a peer's request, the target, the version before), the state of the steps (accepted, staged,
-swapped, tried, committed, rolled back), where the previous copy is, the SHA-256 of every file of each copy as it was
-staged, the rate counts (§43.9), the versions rolled back on this cell, and the harness session to resume. A start
+swapped, tried, committed, rolled back), where the previous copy is, the SHA-256 of every file of each copy, recorded
+when the copy was staged, or for a copy staged outside this section, recorded at step 3 before the swap, the rate
+counts (§43.9), the versions rolled back on this cell, and the harness session to resume. A start
 that finds a try without a commit runs the start checks of step 7 for the new copy only if this is its first start;
 otherwise it runs the previous copy and reports `rolled_back`. One that finds state it can't read runs the previous
 copy where it can tell which one it is, else keeps the copy it runs, and reports `done` `failed`.
@@ -12352,14 +12359,17 @@ copy where it can tell which one it is, else keeps the copy it runs, and reports
   the previous copy, not the new one again. If the client can't hand over, it doesn't restart: `refused`
   `cannot_restart` before the swap.
 - **In a person's session** (an interactive terminal): the client relaunches the harness in the same terminal from the
-  new copy, resuming the same harness session. A harness that offers no resume gets a new session, and the client
+  new copy, resuming the same harness session. The new copy runs as a child of code that is not part of it (the start
+  entry or the previous copy's launcher), which stays in the terminal and, when the new copy ends before its commit,
+  starts the previous copy itself (step 9). A harness that offers no resume gets a new session, and the client
   says so first (§43.11). A client that can't relaunch in place refuses `cannot_restart` before the swap.
 - **What stays the same:** the cell's instance, its key and key directory (§8.8), its name, its mesh and the harness's
   session where the harness can resume it. The proxy gets a new `launch_id`: an attended mark bound to the old launch
   stops counting (§26.7), and the person must mark the cell again.
 
 **Rollback** needs no network: the previous copy stays the default until the commit, and nothing fetched replaces it.
-Before it starts the previous copy again, the client checks the SHA-256 of its files against the values it recorded;
+Before it starts the previous copy again, the client checks the SHA-256 of its files against the values it recorded
+(for a copy from a manual install, those recorded before the swap);
 a mismatch is `done` `failed`, never a start. A version that was rolled back on this cell is refused for every source
 but `cli` until a newer one is published (`version_unknown`).
 
@@ -12377,8 +12387,11 @@ for repeats).
 - **four** local requests that aren't exempt (below) per **24 hours**.
 
 The peer budget and the local budget are counted apart, so peers can't use up the person's local requests and the
-reverse. Requests over either are refused `rate_limited`, and the answer carries no retry time. A request counts when
-it is accepted, whatever its outcome. The counts MUST be kept in the persistent state (for example recomputed from the
+reverse. Requests over either are refused `rate_limited`, and the answer carries no retry time. A request counts
+toward its budget when it reaches the swap (§43.7 step 5); a request that ends before it (`up_to_date`,
+`downgrade_refused`, `version_unknown`, `cancelled`, `not_idle`, a fetch or staging refusal) counts instead toward a
+separate limit of 12 accepted requests per 24 hours per budget, so it can't make the cell fetch without bound. The
+counts MUST be kept in the persistent state (for example recomputed from the
 audit log at start), so that neither a restart of the proxy nor one of the computer resets them. Refusals don't count
 toward the limits, but a receiver MAY rate-limit refusals too (answering at most one per requester per minute and
 dropping the rest, logged). `cli` requests are exempt only where the client runs in tier (a) or (b) (§8.8); in tier
@@ -12404,18 +12417,21 @@ Local answers and `update_res` codes, not HTTP codes; §6.2 has no new entry.
 | `cannot_restart` | `refused` | The client can neither hand over to a supervisor nor relaunch in place (§43.8). |
 | `not_idle` | `refused` | No idle boundary within the wait (§43.7 step 4). |
 | `cancelled` | `refused` | The grant was removed, the person cancelled (`update_cancel`), or the person's own request replaced it (§43.5), before the swap. |
-| `busy` | `refused` | Another request of this cell, or a staging or swap of another cell of the same install, runs. |
+| `busy` | `refused` | Another request of this cell runs. |
 | `not_granted` | `refused` | §43.4 rule 2. |
 | `rate_limited` | `refused` | §43.9. |
 | `bad_request` | `refused` | A malformed request, a bad `target`, a current version the client can't order, or (local) a field or op the hook doesn't take. |
+| `not_cancellable` | (local only) | `update_cancel` with nothing to cancel, or after the swap (§43.5). |
 | `other_user` · `unverified` | (local only) | The hook's local authentication (§43.5). |
 
 A requester reads an unknown code with `refused` as a refusal, and with `done` as an outcome it can't describe.
 
 ### 43.11 What the person sees (the reference texts, informative)
 
-In these texts «target» is `latest` or a version that passed §43.1, and «version» and «from_version» are versions
-the client verified (§43.3); nothing else a peer sends is shown.
+In these texts «target» is `latest` or a version that passed §43.1; in the receiving cell's texts «version» and
+«from_version» are versions the client verified (§43.3), in the requester's texts they are what the other cell
+reported. Besides these, only the other cell's name is shown. In the notice to the harness, «target» is `latest` or
+the target's `MAJOR.MINOR.PATCH` alone; a pre-release or build part is shown to the person only.
 
 The receiving cell, to its person (and, for a peer's request, to its harness as a notice, never as a message): on
 `accepted`, "«requester» asked this cell to update a4sx to «target» and restart. It will restart when the current
@@ -12426,7 +12442,7 @@ and the cell restarted." or, after a rollback, "The update to «target» didn't 
 «version», the version it ran before." For a cell that was marked attended, the client also tells its person that
 the mark no longer counts and where to mark it again (§26.7); the reference text follows: "The cell restarted, so it
 counts as unattended again. To change that, choose "Mark attended" for it on the mesh's Cells tab." Where the grants
-flag is off (§26.16), the text is shown without its second sentence.
+flag is off (§26.16), the mark can't be read or set, so the client shows neither sentence.
 
 The receiving cell's person, when they add another person's cell to the update grant (§43.4): "This lets «cell», a
 cell of another person, update a4sx on this computer and restart «this cell». Only signed a4sx releases are
@@ -12473,8 +12489,9 @@ it."
   section. A granted requester learns the receiver's client version before and after. A requester that isn't granted
   learns nothing beyond `not_granted`, and nothing distinguishes "not granted" from "grants nothing to anyone".
 - **Rollback is local.** The previous copy is the copy the cell already ran, checked against the SHA-256 recorded
-  when it was staged. A copy that came onto the computer outside this section (a manual install) was not necessarily
+  when it was staged or, for a copy from a manual install, before the swap. A copy that came onto the computer outside this section (a manual install) was not necessarily
   verified by §43.3; a rollback starts it again but installs nothing. A release that passes the start checks but
   misbehaves later is not rolled back by this section.
 - **Not a remote shell.** No field of a request reaches a command line or a file path; the harness's notice shows only
-  the requester's verified name and a version string that passed §43.1 or that the client verified (§43.3).
+  the requester's verified name and `latest` or a `MAJOR.MINOR.PATCH` that passed §43.1, then versions the client
+  verified (§43.3).
