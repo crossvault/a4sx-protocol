@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.14
+# Known issues — a4sx mesh registry DRAFT v0.12.15
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
 are known and open; each names the section it affects.
@@ -113,6 +113,10 @@ The reference implementation implements none of §40 (the registry-optional mesh
 
 The additions of v0.12.12 (the preamble's `mesh_id`, §29.2; the refused handshake, §8.6; the pause that survives a
 restart, §35.4b; a cell's condition, §42) are not confirmed as implemented in the reference registry and client yet.
+
+The registration challenge of v0.12.15 (§4.3a) is not implemented in the reference registry, proxies and client
+yet: they register in the timestamp form only, so a proxy whose clock is more than 120 s off the registry's can't
+register with them.
 
 ### KI-3 — What the vectors don't cover
 
