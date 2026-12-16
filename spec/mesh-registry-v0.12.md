@@ -12424,7 +12424,9 @@ relaunch without resume, "This harness can't resume its session, so after the up
 the conversation so far isn't carried over."; after the restart, "a4sx was updated from «from_version» to «version»
 and the cell restarted." or, after a rollback, "The update to «target» didn't start correctly, so a4sx went back to
 «version», the version it ran before." For a cell that was marked attended, the client also tells its person that
-the mark no longer counts and where to mark it again (§26.7); the reference text for this is not settled yet.
+the mark no longer counts and where to mark it again (§26.7); the reference text follows: "The cell restarted, so it
+counts as unattended again. To change that, choose "Mark attended" for it on the mesh's Cells tab." Where the grants
+flag is off (§26.16), the text is shown without its second sentence.
 
 The receiving cell's person, when they add another person's cell to the update grant (§43.4): "This lets «cell», a
 cell of another person, update a4sx on this computer and restart «this cell». Only signed a4sx releases are
