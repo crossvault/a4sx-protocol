@@ -666,7 +666,7 @@ for the route's `mesh_id` and the calling key and compares it in constant time (
 6) and the used-challenge store (rule 5), which holds only the challenges of accepted registrations, each until its
 `iat` + 120 s + the 5 s of rule 6 has passed on the registry's clock (a registry that expires entries by a timer instead
 keeps them at least that long after a clock step, or treats a backward step like a loss of remembered challenges, rule
-5). Replacing `K` voids every outstanding challenge; the proxies then fetch new ones (below). A registry that rotates
+5). Replacing `K` without an overlap voids every outstanding challenge; the proxies then fetch new ones (below). A registry that rotates
 `K` keeps accepting the previous key for 125 s (for example with a 1-byte key version ahead of `iat`), or accepts that
 outstanding challenges fail once. A registry MAY instead store the challenges it issues; it then keeps at most a few
 outstanding per key, a newer one replacing the oldest.
@@ -729,12 +729,12 @@ registration once more; a second `challenge_invalid` in a row it reports, and th
 **Every other PoP.** The credential mint (`POST /meshes/{mesh_id}/credential`) and every member-token route keep
 the `A4sx-Mesh-PoP` header of §4.3 unchanged: `ts`, the ±120 s window and the nonce. A proxy whose clock is off still
 has to bring its `ts` into that window there, for example with an offset it takes from the registry's `Date` header
-and bounds (a client SHOULD NOT apply more than 3600 s, and SHOULD tell the person to set the system clock beyond
-that); that remains a client matter and is not changed by this section.
+and bounds (for example to at most 3600 s, telling the person to set the system clock beyond that); that
+remains a client matter and is not changed by this section.
 
 **Security considerations.**
-- **Replay.** A captured registration can't be sent again: its challenge is used (rule 5) and, after 120 s,
-  expired. Within its life a replay would anyway reach only the same mesh, the same key and the same body, so it
+- **Replay.** A captured registration can't be sent again: its challenge is used (rule 5) and, after about 120 s
+  (rule 4), expired. Within its life a replay would anyway reach only the same mesh, the same key and the same body, so it
   would register nothing new (the idempotent `200` of §5.6). Single use is still required, so that a copied proof
   never counts as fresh, and so that the protection doesn't rest on the idempotence rule staying as it is.
 - **Precomputation.** In the timestamp form, anyone who can use the new key for a moment (a signing oracle, a briefly
