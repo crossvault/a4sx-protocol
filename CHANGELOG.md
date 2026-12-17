@@ -6,6 +6,21 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.17 — (in preparation) server-side relay splice close on grant tightening (§24.4 rule 6)
+
+Changed
+- §24.4 rule 6 (normative): promoted same-mesh grant re-checking on spliced relay links into active grants-mode
+  meshes (independent of `REGISTRY_MESH_GRANTS_RELAY`, which now scopes `via` path constraints only; cross-mesh
+  grants remain behind `REGISTRY_MESH_GRANTS_FEDERATION`). While D and T are spliced in a grants-mode mesh, the relay
+  MUST close both ends with `4003 not_granted` within 10 s of a policy change taking effect at the registry when
+  neither `D → T` nor `T → D` retains any capability, and SHOULD close them on the registry update itself.
+- §24.4 rule 6 / §15 (`grants` kill switch): made explicit that while grants evaluation is off, a grants-mode mesh
+  grants nothing (§26.5), so rule 6 closes its splices (`4003 not_granted`, fail-closed).
+- §24.2 close code `4003`: added distinct close reason `not_granted` alongside `revoked` so cells can distinguish
+  grant removal from membership/instance revocation.
+- Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.17 (with `KI-2` noting server-side splice close
+  rollout in the reference relay).
+
 ## v0.12.16 — (in preparation) updating and restarting a cell on request
 
 Added

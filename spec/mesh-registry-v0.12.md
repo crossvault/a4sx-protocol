@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.16 (public Draft)
+# a4sx mesh registry — v0.12.17 (public Draft)
 
-> **Status: DRAFT v0.12.16 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.17 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -3112,8 +3112,8 @@ away).
 | relay: `REGISTRY_MESH_RELAY` (§24) | The a4sx relay: `GET /meshes/{mesh_id}/relay`, the list claim `relay`, accepting the `relay` candidate marker. | `REGISTRY_MESH` | The route answers the unknown-path `404` before any credential is checked (for the WebSocket upgrade too); no list carries `relay`, so proxies stop using the relay at their next list; `relay` candidates are refused (`400 bad_endpoint`). Open relay connections close (`4004 relay_off`) within the §24.4 recheck interval. |
 | traffic-policy: `REGISTRY_MESH_TRAFFIC_POLICY` (§23) | Traffic policies: the `traffic_policy` field on create and on the card, `traffic_policy_default` on `GET /meshes`, `PUT …/traffic-policy`, the list claim `traffic` and the peer-record field `own`. | `REGISTRY_MESH_CONSOLE` | The route answers the unknown-path `404`; `traffic_policy` on create is ignored (nothing stored) and no answer carries it; no list carries `traffic`, so every proxy treats every mesh as `closed` at its next list. Stored values are kept and apply again once it is on. |
 | tags: `REGISTRY_MESH_ACL` (§25) | Access control with tags: `POST …/tags`, `GET …/policy/effective`, `GET …/policy/changes`, the instance field `tags` and the card field `policy_rev` in every answer, and writing the policy change log. | `REGISTRY_MESH_TRAFFIC_POLICY` (so the console flag) | The three routes answer the unknown-path `404` before any credential is checked, for every method; no answer carries `tags` or `policy_rev`; a traffic-policy change writes no change record. Stored tags and change records are kept and served again once it is on. Proxies are unaffected either way (nothing they enforce reads a tag unless grants are on, §26). Also the local-rules report (§26.12): the route answers the unknown-path `404` and stored reports are dropped. |
-| grants: `REGISTRY_MESH_GRANTS` (§26) | Access control with grants: `policy_mode` and every §26.10 route but the local-rules report, the list claims `policy_mode` and `rules`, `attended`, owner notices, `loosen_by`. | `REGISTRY_MESH_ACL` | Every grants route answers the unknown-path `404` before any credential is checked, **except** `PUT …/policy/mode` to a preset (the way back, as the merge flag keeps cancel served), which stays a typed confirm intent for every caller (§26.4). A mesh stored in `grants` mode is **not** reverted to its old preset: its list keeps `policy_mode: grants` with **empty** `rules`, so every mesh pair of it is refused (fail closed), and its mints keep the `client_update_required` check, until the flag is on again or an admin confirms a switch to a preset. Documents, versions and marks are kept. |
-| grants-relay: `REGISTRY_MESH_GRANTS_RELAY` (§26.16) | The relay's pairing check against the compiled rules (§24.4 rule 6) and `via` on grants. | `REGISTRY_MESH_GRANTS` and `REGISTRY_MESH_RELAY` | The relay pairs without checking the compiled rules, except that, in a grants-mode mesh, a dial to a cell outside the dialler's view answers `404 peer_not_found` (that filter is part of grants, §26.6, independent of this flag); there is no 10 s re-check or splice close on a tightening (the proxies still enforce). A document with a `via` other than `any` is refused (`400 bad_policy`, `reason: "via_not_served"`). |
+| grants: `REGISTRY_MESH_GRANTS` (§26) | Access control with grants: `policy_mode` and every §26.10 route but the local-rules report, the list claims `policy_mode` and `rules`, `attended`, owner notices, `loosen_by`. | `REGISTRY_MESH_ACL` | Every grants route answers the unknown-path `404` before any credential is checked, **except** `PUT …/policy/mode` to a preset (the way back, as the merge flag keeps cancel served), which stays a typed confirm intent for every caller (§26.4). A mesh stored in `grants` mode is **not** reverted to its old preset: its list keeps `policy_mode: grants` with **empty** `rules`, so every mesh pair of it is refused (fail closed) and the relay closes its spliced links under §24.4 rule 6 (`4003 not_granted`), and its mints keep the `client_update_required` check, until the flag is on again or an admin confirms a switch to a preset. Documents, versions and marks are kept. |
+| grants-relay: `REGISTRY_MESH_GRANTS_RELAY` (§26.16) | `via` path constraints (`lan` · `direct` · `any`) on grants. (Same-mesh relay pairing and splice re-check under §24.4 rule 6 are part of grants mode itself, independent of this flag, v0.12.17.) | `REGISTRY_MESH_GRANTS` and `REGISTRY_MESH_RELAY` | A document with a `via` other than `any` is refused (`400 bad_policy`, `reason: "via_not_served"`). Same-mesh §24.4 rule 6 dial checks and splice closes remain active whenever the mesh is in grants mode. |
 | grants-federation: `REGISTRY_MESH_GRANTS_FEDERATION` (§26.16) | Grants across federated meshes. | `REGISTRY_MESH_GRANTS` and `REGISTRY_MESH_FEDERATION` | No policy crosses a federation. A mesh in **grants** mode refuses every cross-mesh pair at its own end (§26.6); between two **preset** meshes cross-mesh traffic stays explicit local flows (§23.2). |
 | dashboard: `REGISTRY_MESH_DASHBOARD` (§32) | The mesh dashboard: the optional `held` field of `PUT …/peers/self` and the `accepts` advertisement in its answer (the person's own overview reads the count). | `REGISTRY_MESH_CONSOLE` | `held` is an unknown field (`400 bad_field`) and no answer carries `accepts`; nothing is kept. Counts already kept stop being read and go with their records' TTL. |
 | browser-cells: `REGISTRY_MESH_BROWSER_CELLS` (§33) | Managed browser cells: the `kind` field of `POST /meshes/{mesh_id}/cells` (and of its `create_cell` intent), the `kind` in its answer, and the kind check of launch profiles (create, `PATCH /me/mesh/cells/{instance_id}`). | `REGISTRY_MESH_DASHBOARD` and `REGISTRY_MESH_CELL_ROUTER` | `kind` is an unknown field (`400 bad_field`), also at the confirm of an intent opened while it was on; answers carry no `kind` for agent cells; a profile's harness is not checked against the kind. **A browser cell created while it was on keeps its pin** (§33.1): its kind, `training`, reach (§33.5) and the mint refusal (§33.3) stay; nothing is migrated. |
@@ -4585,7 +4585,7 @@ Close codes on a relay connection (the reason string is the code's name):
 | 4000 | `replaced` | A newer listen connection of the same instance. |
 | 4001 | `relay_idle` | No relayed byte in either direction for `idle_s` (§24.6). Proxies ping inside their link every 25 s (§8.6), so a live link is never idle. |
 | 4002 | `relay_quota` | A byte cap of §24.6 was reached. |
-| 4003 | `revoked` | Either end is no longer an active, unrevoked instance of an active member of an active mesh (§24.4 rule 1, rechecked). |
+| 4003 | `revoked` · `not_granted` | `revoked`: either end is no longer an active, unrevoked instance of an active member of an active mesh (§24.4 rule 1, rechecked). `not_granted`: in a grants-mode mesh, neither `D → T` nor `T → D` retains any capability in the compiled grant matrix (§24.4 rule 6, rechecked, including when grants evaluation is off; v0.12.17). |
 | 4004 | `relay_off` | The flag was turned off. |
 | 4005 | `relay_stall` | A forward to one end (or a notice to a listen connection) made no progress for 30 s: that proxy isn't reading (§24.6). |
 
@@ -4635,9 +4635,16 @@ accept:
    step 3). Otherwise it sends `decline`. A decline, or no accept within 10 s, answers the dialler
    `409 relay_declined`.
 5. The limits of §24.6 allow it.
+6. **In a grants-mode mesh (§26, v0.12.17)**, the compiled grant matrix gives `D → T` or `T → D` at least one
+   capability (checked on dial — answering `404 peer_not_found` outside the dialler's view, §26.6 — and on accept).
+   While D and T are spliced, the relay MUST close both ends with `4003 not_granted` within 10 s of a policy change
+   taking effect at the registry when neither direction retains any capability, and SHOULD close them on the registry
+   update itself. While grants evaluation is off (the grants flag off, §15), a grants-mode mesh grants nothing
+   (§26.5), so rule 6 closes its splices (fail-closed).
 
-The mesh's traffic policy and the local flows stay where they are enforced, in the proxies (§8.5, §23.3); the
-relay never needs to read them, because nothing passes before both proxies' handshake and gate.
+The mesh's preset traffic policy and local flows stay where they are enforced, in the proxies (§8.5, §23.3); in a
+grants-mode mesh the relay enforces rule 6 above alongside the proxies, and never needs to inspect relayed bytes,
+because nothing passes before both proxies' handshake and gate.
 
 ### 24.5 The proxy
 
@@ -5534,7 +5541,9 @@ In grants mode, §8.5 step 3 becomes, for a mesh session `peer` and this proxy's
 - **Rendezvous and relay dials** (§5.9, §24.4) to a cell outside the caller's view answer as for an unknown peer,
   `404 peer_not_found`, **whenever the mesh is in grants mode**, independent of
   the relay flag and the grants-relay flag; so `relay_peer_offline` vs `relay_declined` is never a
-  presence oracle for such a cell. The grants-relay flag's rule 6 adds only the 10 s re-check and the splice close (§26.16).
+  presence oracle for such a cell. Under §24.4 rule 6 (v0.12.17), the relay also re-checks already-spliced links in
+  every grants-mode mesh and closes both ends with `4003 not_granted` within 10 s of a tightening that leaves neither
+  direction granted (SHOULD on the registry update itself; fail-closed when grants evaluation is off).
 - **Partner meshes (while the grants-federation flag is off).** A grants-mode mesh contributes **no** sessions to its partners' `federated=1`
   peer answers (§5.7), and its own cells' `federated=1` answers are empty, so no partner learns names, aids or pins
   of cells it can never reach.
@@ -5924,10 +5933,10 @@ matrix and §26.12):
   `features: ["rules"]` and `launch_id` on mints. CLI: §26.14.
 - Console: Matrix editor, Groups, Rules, Review/preview, History, Mark attended, unattended badge.
 
-**Relay and `via`, federation** (the grants-relay flag, the grants-federation flag):
-- §24.4 gains rule 6: in a grants mesh the relay keeps a splice of D and T only while the compiled matrix gives
-  `D → T` or `T → D` any capability, re-checked every 10 s like rule 1; a lost pair closes the splice (`4003`). (The
-  dial-time check, `404 peer_not_found` outside the dialler's view, is part of grants mode, §26.6.) `via`
+**`via` and federation** (the grants-relay flag, the grants-federation flag):
+- (Same-mesh §24.4 rule 6 — dial check and closing already-spliced links with `4003 not_granted` within 10 s of a
+  tightening or when grants evaluation is off — is active in every grants-mode mesh, v0.12.17, independent of the
+  grants-relay flag.) `via`
   (`lan` · `direct` · `any`) becomes bits 64–4096 of `rules`; each proxy refuses a message on a path the bit
   doesn't allow, and once a document uses `via` other than `any`, mints without `"via"` in `features` answer
   `409 client_update_required` (§26.5), so a proxy that would ignore the bits never holds a token. Across a federation both meshes' documents must grant the pair; foreign cells are named

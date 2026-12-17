@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.16
+# Known issues — a4sx mesh registry DRAFT v0.12.17
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
 are known and open; each names the section it affects.
@@ -117,6 +117,11 @@ restart, §35.4b; a cell's condition, §42) are not confirmed as implemented in 
 The registration challenge of v0.12.15 (§4.3a) is not implemented in the reference registry, proxies and client
 yet: they register in the timestamp form only, so a proxy whose clock is more than 120 s off the registry's can't
 register with them.
+
+The reference relay doesn't yet re-check §24.4 rule 6 on already-spliced links (v0.12.17, closing them with
+`4003 not_granted` within 10 s of a grant tightening or when grants evaluation is off); new dials are refused
+immediately (`404 peer_not_found`) and honest proxies drop frames on policy update, while server-side splice close
+is tracked for the next reference release.
 
 The reference client doesn't implement §43 (updating and restarting a cell on request, v0.12.16) yet: it neither
 announces `update` nor answers `update_req`, and it has no local update hook. It already checks a signed release
