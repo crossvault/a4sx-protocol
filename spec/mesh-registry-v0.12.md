@@ -5446,8 +5446,8 @@ only; the console shows the unattended badge in both modes so a person sees what
 - **Empty override document keeps grants mode (normative, v0.12.18).** Where the mesh's preset acts as the base
   layer under the admins' overrides and rules, saving (or rolling back to) an empty override document (no grants,
   denies, groups or tests) in a `grants`-mode mesh MUST keep `policy_mode: "grants"` and compile against the mesh's
-  preset base (`closed`: no pair; `own`: same person only; `open`: all pairs, with the unattended-cell rule of §26.7
-  still enforced for other people's cells). Both §24.4 rule 6 (`4003 not_granted` splice close) and §26.6
+  preset base (`closed`: no pair; `own`: same person only; `open`: all pairs (the preset base's own defaults are
+  outside the unattended-cell rule, §26.7, as in plain preset mode; explicit rules still apply it)). Both §24.4 rule 6 (`4003 not_granted` splice close) and §26.6
   (`404 peer_not_found` dial filter, filtered peer records, ignored local allows) continue to apply. A mesh leaves
   `grants` mode back to plain `preset` mode ONLY through the confirmed `PUT /meshes/{mesh_id}/policy/mode` change
   with the typed mesh name above (or through a merge, §11.5); removing the last override MUST NOT exit `grants` mode.
