@@ -12,7 +12,8 @@ Changed
 - §26.4, §26.15, §26.18 (normative): when a `grants`-mode mesh saves (or rolls back to) an empty override document
   (no grants, denies, groups or tests), `policy_mode` MUST stay `"grants"` and compile against the mesh's preset
   base (`closed`: no pair; `own`: same person only; `open`: all pairs; the preset base's own defaults are outside
-  the unattended-cell rule of §26.7 as in plain preset mode, while explicit rules still apply it), so §24.4 rule 6 (`4003 not_granted` splice close) and §26.6 (`404 peer_not_found` dial filter, filtered
+  the unattended-cell rule of §26.7 as in plain preset mode, while explicit rules still apply it), so §24.4 rule 6
+  (`4003 not_granted` splice close) and §26.6 (`404 peer_not_found` dial filter, filtered
   peer records and ignored local allows) continue to apply. Leaving `grants` mode happens ONLY through the confirmed
   `PUT /meshes/{mesh_id}/policy/mode` change (typed mesh name) or a merge (§11.5); removing the last override MUST
   NOT exit `grants` mode implicitly.
