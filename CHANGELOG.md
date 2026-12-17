@@ -6,6 +6,26 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.20 — (in preparation) agy ACP slash-command backstop (§8.2a, §26.20, §41.H)
+
+Changed
+- §8.2a step 9 (normative): added `bad_body` as a third hand-over refusal outcome alongside `offline` (`detail:
+  not_ready`) and `rate_limited`, when the harness would take the text as a command (§26.20); final (not retried).
+
+Added
+- §26.20 (`agy` row): document `agy` slash-command handling (following `agy`'s documentation — inferred, not
+  measured on a running `agy acp`) and the reference runner's slash backstop. The prompt always starts with the
+  proxy's first line, so a peer's body that starts with `/` reaches `agy` as quoted text, never as a command. The
+  reference runner also refuses a mesh prompt that would start with `/`; the sender then gets `nack` `bad_body`
+  (§8.2a), which isn't retried.
+- §41.H: update the `agy` row with the markup escape, doc-inferred `/` note, and slash-backstop details, read from
+  the reference code.
+- Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.20; `vectors/discovery-example-1.json`
+  `protocol.version`: 0.12.20.
+
+Unchanged: the wire grammar and reason set. No frame, field, code, route or flag is new; §38.1, §34.13 and §39.4
+don't change.
+
 ## v0.12.19 — (in preparation) the relay upgrade the reference proxy already ships (§8.2, §24.5)
 
 This version writes down behaviour the reference proxy has shipped since 2026-12-03 without text in this
