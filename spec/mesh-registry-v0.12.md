@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.18 (public Draft)
+# a4sx mesh registry — v0.12.19 (public Draft)
 
-> **Status: DRAFT v0.12.18 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.19 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -1592,7 +1592,9 @@ fd12:3456:789a:1::10
 
 **Dial budgets (normative, per proxy).**
 - At most 6 connection attempts per minute to one `addr:port`.
-- One dial sequence at a time per peer, with the §8.6 backoff.
+- One dial sequence at a time per peer, with the §8.6 backoff. (v0.12.19) Beside a running sequence, a proxy MAY
+  make one relay dial (§24.5 "A waiting message") to that peer at a time, never for a second relayed link to it.
+  Relay dials go to the registry's host and are bounded by §24.6 and §14, not by the counts of this list.
 - At most 60 outbound connection attempts per minute in total; punch retries count (in this total only, not in the per-address 6 above; inside one consented rendezvous §9.4 bounds them,
   2 addresses × 20 attempts).
 - **Conformance (v0.12.12).** A dialler with a waiting message to a peer whose listener refuses every handshake
@@ -1736,7 +1738,8 @@ Test vector (the observed public addresses are the registry's view of each insta
 4. **Hello (dialler first).**
    - Right after TLS, the client checks the pin (step 2) and only then sends `{"t": "hello", "v":
      "a4sx-mesh/0.1", "role": "client", "n_c": "<16 random bytes>", "ts": <Unix seconds>, "member_token": "…",
-     "link_token"?: "…", "spki": "<client DER SPKI>", "sig"}`. The server sends nothing before it.
+     "link_token"?: "…", "relay_upgrade"?: 1, "spki": "<client DER SPKI>", "sig"}`. The server sends nothing before
+     it.
    - `sig` is Ed25519 by the client's key over the UTF-8 of `"a4sx-mesh-tls-client/2\n"`, followed by these
      lines joined by `\n`: server SPKI hash, client SPKI hash, `n_c`, `ts`, server mesh id, server instance id,
      client mesh id, client instance id. The server mesh and instance ids are those of the peer record the
@@ -1744,7 +1747,8 @@ Test vector (the observed public addresses are the registry's view of each insta
    - The server checks that SHA-256(`spki`) equals the client token's `cnf.spki_s256`, verifies `sig`, accepts
      `ts` within ±120 s of its clock and refuses an `n_c` it has seen within that window, runs §4.8 steps 2–9
      and the gate (§8.5), and only then answers with its own hello: `{"t": "hello", "v", "role": "server",
-     "member_token", "link_token"?}`. The client verifies that hello per §4.8, with the pinned key as step 1.
+     "member_token", "link_token"?, "relay_upgrade"?}`. The client verifies that hello per §4.8, with the pinned key
+     as step 1.
    - Because the signature binds the pinned server key, a fresh nonce and the time, it can't be replayed to
      another server, and a replay to the same server is refused by the nonce window. The server's own key is
      proven by TLS and pinned by the client.
@@ -1757,6 +1761,14 @@ Test vector (the observed public addresses are the registry's view of each insta
      (an IPv4 address, an IPv6 /64) and evicts the oldest such connection when it has too many, so idle
      sockets can't keep an honest dialler out.
    - `link_token` is present exactly when the two meshes differ.
+   - `relay_upgrade` (v0.12.19) is optional and not part of the `sig` transcript. A proxy sends `1` when it applies
+     the relayed-link rule of step 7 and upgrades a relayed link as §24.5 "Upgrading a relayed link" describes.
+     Absent, the sender applies only the opener rule of step 7. A receiver takes only the JSON integer `1`; any other
+     value counts as absent. It is read only from this hello, which travels inside the TLS session of step 1, so TLS
+     protects it; at worst, a changed value changes which duplicate link is kept, whether a replaced relayed link is
+     retired or closed at once, whether a punch is tried behind a relayed link, and whether a punch offer is accepted
+     while one is open. The reference proxy also sends it in the island hello of step 5, which has no TLS; it is never
+     read there.
 5. **Island PoP.** On `island` there is no TLS.
    - Both sides send a hello with a 16-byte nonce, then a `{"t": "pop", "spki": "<DER SPKI>", "sig"}` frame.
    - `sig` is Ed25519 over the UTF-8 of `"a4sx-mesh-island/1\n"` + the sender's role (`initiator` or
@@ -1767,8 +1779,24 @@ Test vector (the observed public addresses are the registry's view of each insta
 6. Other frame types: `msg` (a proxy message, §8.2a),
    `ping` / `pong`, `token` (in-band member-token refresh), `link` (link-token refresh), `via-open` (§8.4),
    `notice` (a refusal, §8.5), `close`.
-7. **Duplicate links.** If two links between the same pair of instances come up, the one opened by the lower
-   `instance_id` is kept; the other closes with `leaving`.
+7. **Duplicate links.** If two links between the same pair of instances come up, one is kept and the other closes
+   with `leaving`. Both ends MUST keep the same one, by the first of these rules that applies:
+   - Of a link through a member (`via` with end-to-end TLS, §8.4) and one without a member in between, the one
+     without is kept. A relayed link (§24) counts as one without a member in between (the a4sx relay is not a
+     member), so it is kept over a `via` link. The reference proxy applies this rule since CLI 0.54.0, the version
+     that brought the end-to-end TLS kind of `via`, so two reference proxies that hold such a link both apply it. A
+     proxy without this rule and a peer with it can each close a different link; then both links close, and the
+     two redial (§8.6).
+   - (v0.12.19) Of a relayed link (§24) and one that isn't relayed, the one that isn't relayed is kept when both
+     ends sent `relay_upgrade: 1` in their hellos (step 4) on both links. A proxy that sent it on both links MUST
+     apply this rule when the peer did too, and MUST NOT apply it otherwise. How the link not kept closes is said
+     below.
+   - Otherwise the one opened by the lower `instance_id` is kept.
+
+   Whichever rule decided: when a link that isn't relayed comes up while a relayed link to the same peer is open, step
+   7 keeps the new link, and the peer's hello on the new link carried `relay_upgrade: 1`, the relayed link is retired
+   as §24.5 "Upgrading a relayed link" describes, not closed at once. Otherwise the link not kept closes at once with
+   `leaving`.
 
 ### 8.2a The proxy message envelope (normative, v0.12.10)
 
@@ -1910,8 +1938,10 @@ that an implementer recognises them, not so that anyone relies on them.
 - Dial order for a peer: `island` (if it matches), then `tls`/`site` candidates served with a `net` (§8.1a),
   then verified `tls`/`direct` over IPv6, then over IPv4
   (staggered by 250 ms), then a rendezvous punch (§9), then `via`, then the a4sx relay (§24.5), only to a
-  record of the own mesh that carries the `relay` marker while the own list carries the `relay` claim. Every
-  address passes the §8.1 dial filter and budgets. The first link to pass §4.8 wins; the others are cancelled.
+  record of the own mesh that carries the `relay` marker while the own list carries the `relay` claim. While a
+  message waits for the peer and the relay reaches it, the punch moves after `via` and the relay (§24.5 "A waiting
+  message", v0.12.19). Every address passes the §8.1 dial filter and budgets. The first link to pass §4.8 wins; the
+  others are cancelled.
 - On shutdown the proxy deletes its record (`DELETE …/peers/self`) and sends `close`/`leaving` on every link.
 
 ### 8.4 `via` (normative)
@@ -4545,7 +4575,8 @@ for the human cell sealed frames with a cleartext routing header (§34.7).
   ever connect **outward**, so neither needs a listener, a port-forward or a public address.
 - It serves every active mesh while the flag is on. It is not a per-mesh opt-in (§9.6): content is encrypted
   between the proxies and the relay sees metadata (§24.3), and cells must always connect.
-- It is the **last** step of the dial order (§8.3, §24.5). A proxy uses it only when nothing better connected.
+- It is the **last** step of the dial order (§8.3, §24.5). A proxy uses it only when nothing better connected,
+  except that a waiting message takes it before a rendezvous punch (§24.5, v0.12.19).
 - It relays only between two instances of the **same** mesh. Federated partners (§10) are not relayed; they
   keep rendezvous and `via`.
 
@@ -4664,7 +4695,8 @@ grants mode only, §26.6 — a known limitation, v0.12.18).
   doubling, capped at 60 s, full jitter; a plain `404` waits 5 minutes) and publishes the `relay` marker in its
   peer record while the connection is up (and withdraws it when it drops).
 - **Dial order.** island → LAN (`site` with a `net`) → `direct` (IPv6, then IPv4) → rendezvous punch → `via` →
-  **relay**: the relay only after every better path failed, and only to a same-mesh record with the `relay` marker.
+  **relay**: the relay only after every better path failed (a waiting message takes it before the punch, below), and
+  only to a same-mesh record with the `relay` marker.
   Of two proxies that both hold a listen connection, the lower `instance_id` dials (§8.3's rule; a relay listen
   counts as reachable only towards a peer whose record carries the marker).
 - **Stdlib only, every platform.** The WebSocket client is part of the proxy (RFC 6455: TLS to the registry host,
@@ -4675,9 +4707,44 @@ grants mode only, §26.6 — a known limitation, v0.12.18).
 - **One line, once.** The first time a link of a proxy comes up through the relay (dialled or accepted), it says
   so on its stderr (`proxy.stderr.log`): "ipc-proxy: mesh: connected to {name} through the a4sx relay (no direct
   path; the relay sees only encrypted bytes and who talks to whom)". Later relayed links are events only.
-- **Upgrading later is out of scope.** A relayed link stays relayed until it closes; then the full dial order runs
-  again (§8.6). Replacing a live relayed link with a direct one that comes up later (a punch, a new LAN path) is
-  left to the rendezvous follow-up.
+- **A waiting message (informative, v0.12.19).** When a message of the proxy waits for a peer, the relay reaches that
+  peer, and the next step of the dial order would be a rendezvous punch, the reference proxy skips the punch at first:
+  after island, LAN and `direct` it tries `via`, then the relay, and the punch only if neither connected. A punch can
+  take tens of seconds (the offer wait, then the window of §9.3); the relay usually carries the message within
+  seconds. If a message comes while a dial sequence of its own to that peer runs (at any step: island, LAN, `direct`,
+  or a punch it offered), the proxy dials the relay beside it, one such dial at a time and never for a second relayed
+  link to that peer; it doesn't do so beside a punch it only answered (§9.2 step 3). Once the relayed link (or a
+  plaintext `via` session, §8.4) is up, the proxy tries the punch once, in the background, about 1 s later; behind a
+  relayed link only when the peer's hello on it carried `relay_upgrade: 1` (§8.2 step 4). A failed punch backs off as
+  in §9.3 step 5, and the relayed link stays. The reference proxy declines a punch offer (§9.2 step 3) from a peer it
+  already has a link with, except a relayed link whose hello from that peer carried `relay_upgrade: 1`.
+- **Upgrading a relayed link (v0.12.19).** A link that isn't relayed (a punch, a LAN or `direct` dial) can come up
+  while a relayed link to the same peer is open. When both ends sent `relay_upgrade: 1` on both links, both keep the
+  new link (§8.2 step 7). Whichever rule decided: when §8.2 step 7 keeps the new link that isn't relayed and the
+  peer's hello on the new link carried `relay_upgrade: 1`, the relayed link is retired, not closed at once; otherwise
+  the link not kept closes at once with `leaving`. The kept link carries every new message from then on. A relayed
+  link is retired like this:
+  - The end that opened the relayed link (its dialler, `op=dial`, §24.2) closes it, with `leaving`. The reference
+    proxy sends a `ping` on the new link and waits until a frame has come on it and 1 s has passed since the switch,
+    or until 5 s have passed; then until no message it sent on the relayed link waits for its receipt, at most 10 s
+    more; then it closes the relayed link.
+  - Until the relayed link closes, both ends MUST keep reading it and handle what arrives on it (`msg`, `rcpt`,
+    `ping`) like the frames of any live link. The other end SHOULD NOT close it within 60 s of the switch unless the
+    opener closed it first; the reference proxy closes it itself, with `leaving`, when it is still open 60 s after the
+    switch.
+  - A message sent on the relayed link and still unconfirmed when it closes is sent again over the new link, under
+    §28.8 "Reconnect races" (only to a peer that lists `duprcpt`); the receiver's dedup drops a copy it already has.
+    To a peer that doesn't list `duprcpt` it isn't sent again: its sender gets the "lost" notice of §28 (§28.5) at
+    once, as for any message unconfirmed on a closed link.
+  - Across the switch, a message on the new link can arrive before an older one still on the relayed link.
+  - If the new link closes while the relayed link is still open, the relayed link carries the pair's messages again.
+
+  When both ends sent `relay_upgrade: 1` on both links, a relayed link that comes up while a link that is neither
+  relayed nor through a member (`via`, §8.4) is open to the same peer closes at once with `leaving` (§8.2 step 7). A
+  relayed link that comes up while an end-to-end `via` link is open to the same peer is kept, and the `via` link
+  closes at once with `leaving` (§8.2 step 7, first rule). With a peer that didn't send `relay_upgrade: 1`, a proxy
+  doesn't try to replace a relayed link; if another link to that peer comes up anyway, §8.2 step 7 decides which of
+  the two stays.
 
 ### 24.6 Limits and counting
 
@@ -6527,7 +6594,8 @@ lists the capability **`ttl`** (`caps: ["rcpt", "ttl"]`) enforces it:
 (`caps: ["rcpt", "ttl", "duprcpt"]`) answers a duplicate `msg` (an id its dedup already holds) that asks for a receipt
 with that message's latest receipt, over the link it came in on: only to the same peer instance the message first
 came from, and only once a receipt was said (no receipt otherwise, as before). A sender whose message went out on a
-link that the duplicate-link rule then closed, unconfirmed, while another live link to the same peer is up, sends it
+link that the duplicate-link rule then closed (a relayed link retired under §24.5 "Upgrading a relayed link"
+included), unconfirmed, while another live link to the same peer is up, sends it
 again over that link, first in its queue, without a notice, but only to a peer that lists `duprcpt`. It keeps such
 a message at most 3000 s from its first send, under the receiver's 3600 s dedup window, so the receiver never
 delivers it twice; after that (or when it was first sent longer ago) the sender hears the "lost" notice of §28.

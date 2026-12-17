@@ -6,6 +6,40 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.19 — (in preparation) the relay upgrade the reference proxy already ships (§8.2, §24.5)
+
+This version writes down behaviour the reference proxy has shipped since 2026-12-03 without text in this
+specification.
+
+Added
+- §8.2 step 4: the optional hello field `relay_upgrade` (`1`), in the client's and the server's hello. It says the
+  sender applies the relayed-link rule of step 7 and upgrades a relayed link (§24.5).
+- §24.5 "A waiting message" (informative): while a message waits and the relay reaches the peer, the reference proxy
+  tries `via` and the relay before a rendezvous punch, dials the relay beside a punch that already runs, and tries the
+  punch once in the background after the relayed link is up.
+- §24.5 "Upgrading a relayed link": whichever rule decided, when a link that isn't relayed comes up while a relayed
+  link to the same peer is open, step 7 keeps the new link, and the peer's hello on the new link carried
+  `relay_upgrade: 1`, the relayed link is retired; otherwise the link not kept closes at once. To retire it, the end that opened the relayed link closes it
+  with `leaving` after the new link is up and nothing it sent on the relayed link waits for a receipt; both ends keep
+  reading it until then; the other end closes it after 60 s at the latest; if the new link goes first, the relayed
+  link carries the messages again.
+
+Changed
+- §8.2 step 7: the duplicate-link rule is three ordered rules. A link without a member in between, a relayed one
+  included, is kept over an end-to-end `via` link (as the reference proxy has done since CLI 0.54.0); a link that
+  isn't relayed is kept over a relayed one when both ends sent `relay_upgrade: 1` on both links; otherwise, as before,
+  the link opened by the lower `instance_id`. Whichever rule decided, when a link that isn't relayed comes up
+  while a relayed link to the same peer is open and step 7 keeps the new link, the relayed link is retired (§24.5) if
+  the peer's hello on the new link carried `relay_upgrade: 1`; otherwise the link not kept closes at once.
+- §24.5: "Upgrading later is out of scope" is replaced by "Upgrading a relayed link". §24.1, §24.5 "Dial order" and
+  §8.3 say that a waiting message takes the relay before the punch.
+- §28.8 "Reconnect races": a retired relayed link counts as a link the duplicate-link rule closed.
+- Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.19; `vectors/discovery-example-1.json`
+  `protocol.version`: 0.12.19.
+
+Unchanged: no frame, code, route, flag or record field is new; `relay_upgrade` is the one new hello field. A proxy
+that doesn't send it keeps the opener rule, so it interoperates as before.
+
 ## v0.12.18 — (in preparation) empty override document keeps grants mode (§26.4)
 
 Changed
