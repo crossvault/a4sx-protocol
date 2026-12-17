@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.17 (public Draft)
+# a4sx mesh registry — v0.12.18 (public Draft)
 
-> **Status: DRAFT v0.12.17 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.18 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -4644,7 +4644,10 @@ accept:
 
 The mesh's preset traffic policy and local flows stay where they are enforced, in the proxies (§8.5, §23.3); in a
 grants-mode mesh the relay enforces rule 6 above alongside the proxies, and never needs to inspect relayed bytes,
-because nothing passes before both proxies' handshake and gate.
+because nothing passes before both proxies' handshake and gate. In a plain `preset`-mode mesh (including `closed`
+and `own`), because the relay does not enforce presets or local allows (§23, §26.12), `op=dial` still distinguishes
+`409 relay_peer_offline` from `409 relay_declined` (a presence signal; hiding it with `404 peer_not_found` applies in
+grants mode only, §26.6 — a known limitation, v0.12.18).
 
 ### 24.5 The proxy
 
@@ -4769,6 +4772,10 @@ token isn't a listed account's gets the unknown-path `404`.
   can't open one, and a recorded upgrade can't be replayed (the PoP nonce cache, §4.3).
 - What it learns (who talks to whom in a mesh, when, how much) is metadata the registry partly has already from
   peer records; it is not persisted, and a relay MUST NOT log it per link.
+- In a plain `preset`-mode mesh (`closed` and `own` included), where enforcement stays in the proxies so local
+  `a4sx mesh allow` flows work (§23, §26.12), `op=dial` still reveals whether a same-mesh target holds a live listen
+  connection (`409 relay_peer_offline` vs `409 relay_declined`, §24.4). Hiding that signal behind `404 peer_not_found`
+  applies in grants mode only (§26.6).
 
 ---
 
@@ -5436,6 +5443,14 @@ only; the console shows the unattended badge in both modes so a person sees what
   stops applying, the cells of other people that lose the unattended-cell rule, the federations whose local flows count
   again, and the pairs the preset itself gains. The document stays stored as a version, so a later switch back can
   restore it (as a normal loosening save).
+- **Empty override document keeps grants mode (normative, v0.12.18).** Where the mesh's preset acts as the base
+  layer under the admins' overrides and rules, saving (or rolling back to) an empty override document (no grants,
+  denies, groups or tests) in a `grants`-mode mesh MUST keep `policy_mode: "grants"` and compile against the mesh's
+  preset base (`closed`: no pair; `own`: same person only; `open`: all pairs, with the unattended-cell rule of §26.7
+  still enforced for other people's cells). Both §24.4 rule 6 (`4003 not_granted` splice close) and §26.6
+  (`404 peer_not_found` dial filter, filtered peer records, ignored local allows) continue to apply. A mesh leaves
+  `grants` mode back to plain `preset` mode ONLY through the confirmed `PUT /meshes/{mesh_id}/policy/mode` change
+  with the typed mesh name above (or through a merge, §11.5); removing the last override MUST NOT exit `grants` mode.
 - The switch bumps `policy_rev`, writes a version (`kind: mode`) and a change record, and moves the list `seq`.
 - A merge (§11.5) where either mesh is in grants mode: the result is in preset mode with `closed` (the
   strictest), whatever it was, and its admins are told to set access again. Grants and groups never carry across a
@@ -5911,8 +5926,9 @@ a4sx mesh permit MESH FROM TO [--both] [--no-replies] [--remove] [--block | --un
   them ("update a4sx on: …").
 - **Federations.** While the grants-federation flag is off a grants mesh refuses cross-mesh traffic (§26.6); the switch page names the federations
   whose traffic stops.
-- **Leaving grants** (to any preset) is a confirmed loosening (§26.4): local allows, cross-mesh local flows and the
-  loss of every deny and of the unattended-cell rule are listed before it applies.
+- **Leaving grants** (to any preset) happens only through the confirmed loosening mode change (§26.4, typed mesh
+  name — never implicitly when a save clears the last override, v0.12.18): local allows, cross-mesh local flows and
+  the loss of every deny and of the unattended-cell rule are listed before it applies.
 - **Flag order.** A deployment SHOULD turn on the tags flag first, and the grants flag only once most cells' proxies
   send `"rules"` in their mints.
 
@@ -5979,8 +5995,8 @@ matrix and §26.12):
 
 - **Fail closed by default**: no fresh list, no or invalid `rules`, a foreign `sub`, an unknown version, an old
   client (refused at mint whatever the flag says), the flag off, a foreign session while the grants-federation flag is off — each refuses mesh
-  pairs; nothing falls back to a wider preset without a confirmed human decision (every switch out of grants mode
-  is one, §26.4).
+  pairs; nothing falls back to plain preset mode without a confirmed human mode change (every switch out of grants
+  mode is one, §26.4, including when a save leaves the override document empty, v0.12.18).
 - **In grants mode only, the unattended-cell rule is enforced in the compile and, where the receiving proxy is intact, there too** (in preset mode it is not enforced, §26.7), and the proxy's launch view can only tighten; group,
   tag, `user:` and `*` grants never reach another person's unattended cell; foreign cells are refused outright
   while the grants-federation flag is off; the attended mark is human-only, own person only (limit: §8.8 (c)), refused for a launch that reports skipped prompts or

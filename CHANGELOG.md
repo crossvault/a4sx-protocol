@@ -6,6 +6,23 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.18 — (in preparation) empty override document keeps grants mode (§26.4)
+
+Changed
+- §26.4, §26.15, §26.18 (normative): when a `grants`-mode mesh saves (or rolls back to) an empty override document
+  (no grants, denies, groups or tests), `policy_mode` MUST stay `"grants"` and compile against the mesh's preset
+  base (`closed`: no pair; `own`: same person only; `open`: all, with the unattended-cell rule of §26.7 still
+  enforced), so §24.4 rule 6 (`4003 not_granted` splice close) and §26.6 (`404 peer_not_found` dial filter, filtered
+  peer records and ignored local allows) continue to apply. Leaving `grants` mode happens ONLY through the confirmed
+  `PUT /meshes/{mesh_id}/policy/mode` change (typed mesh name) or a merge (§11.5); removing the last override MUST
+  NOT exit `grants` mode implicitly.
+- §24.4, §24.9: documented that in plain `preset`-mode meshes (`closed` and `own` included), where enforcement stays
+  in the proxies so local `a4sx mesh allow` flows work (§23, §26.12), `op=dial` still exposes the
+  `409 relay_peer_offline` vs `409 relay_declined` presence signal (known limitation; `404 peer_not_found` hiding
+  applies in `grants` mode only).
+- Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.18 (with a `KI-2` note for the reference registry
+  until its empty-document mode-drop fix ships).
+
 ## v0.12.17 — (in preparation) server-side relay splice close on grant tightening (§24.4 rule 6)
 
 Changed

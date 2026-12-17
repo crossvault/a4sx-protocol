@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.17
+# Known issues — a4sx mesh registry DRAFT v0.12.18
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
 are known and open; each names the section it affects.
@@ -122,6 +122,10 @@ The reference relay doesn't yet re-check §24.4 rule 6 on already-spliced links 
 `4003 not_granted` within 10 s of a grant tightening or when grants evaluation is off); new dials are refused
 immediately (`404 peer_not_found`) and honest proxies drop frames on policy update, while server-side splice close
 is tracked for the next reference release.
+
+The reference registry still drops `policy_mode` back to `preset` when a policy save clears the last override (an
+empty override document, v0.12.18 §26.4), bypassing the confirmed mode change and stopping §24.4 rule 6 and §26.6
+relay filtering until the fix ships.
 
 The reference client doesn't implement §43 (updating and restarting a cell on request, v0.12.16) yet: it neither
 announces `update` nor answers `update_req`, and it has no local update hook. It already checks a signed release
