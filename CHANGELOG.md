@@ -6,6 +6,20 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.24 — (in preparation) two `nack` reasons for a session's own setting (§8)
+
+A cell can be served by a session of a host that a4sx didn't start: an agent session already running, which the
+cell attaches to. That session's host may have its own setting for messages from other sessions. The receiving proxy
+now keeps to it and says so to the sender, instead of delivering by another path.
+
+Added
+- §8, `nack`: `refused_by_host` (the session's setting refuses messages from other sessions) and `held_by_host` (it
+  holds them, has an unrecognised value, or can't be read, and the proxy can't hold the message for the session's
+  person). Neither is sent again on the sender's own; a receiver that predates them reads them as `unknown`.
+
+Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.24; `vectors/discovery-example-1.json`
+`protocol.version`: 0.12.24.
+
 ## v0.12.23 — (in preparation) a cell reports the harness it runs; none reported reads `generic` (§5.6, §38.1, §38.4)
 
 A cell's harness in the overview (`cells[].harness`) came from its launch profile, which names what a launch would

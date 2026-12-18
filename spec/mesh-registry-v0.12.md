@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.23 (public Draft)
+# a4sx mesh registry — v0.12.24 (public Draft)
 
-> **Status: DRAFT v0.12.23 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.24 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -1895,8 +1895,15 @@ A message the receiver can't read is answered `rcpt` `dropped` `bad_frame` when 
 {"v": 1, "op": "nack", "reason", "msg_id", "detail"?, "ref_op"?}
 ```
 
-- `reason` is one of `bad_body`, `bad_frame`, `expired`, `gone`, `multi_hop`, `offline`, `rate_limited`,
-  `unknown_sender`, `unsupported` and `wrong_link`. A receiver of a `nack` reads any other value as `unknown`.
+- `reason` is one of `bad_body`, `bad_frame`, `expired`, `gone`, `held_by_host`, `multi_hop`, `offline`,
+  `rate_limited`, `refused_by_host`, `unknown_sender`, `unsupported` and `wrong_link`. A receiver of a `nack` reads
+  any other value as `unknown`.
+- `held_by_host` and `refused_by_host` (v0.12.24) come from a receiving proxy that delivers into a session of a host
+  it didn't start (an already running agent session the cell is attached to), when that session's own setting for
+  messages from other sessions keeps the message out: `refused_by_host` when the setting refuses them;
+  `held_by_host` when it holds them, has a value the proxy doesn't recognise, or sits in a settings file the proxy
+  can't read, and the proxy can't hold the message for the session's person itself. The proxy delivers neither by
+  another path. A sender doesn't send such a message again on its own.
 - `msg_id` is the refused message's id when it has the shape above, else `null`. A `nack` never carries any other
   part of the message it refuses.
 - `detail` is only `not_ready`, only with `offline`. `ref_op` is only on `unsupported`.
