@@ -6,6 +6,26 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.25 — (in preparation) live-attach and straight-push host adapter profile (§41.F, §41.H, §41.I)
+
+Defines the live-attach and straight-push host adapter profile so a person can attach an already-running host
+session to a cell without an inbox-polling loop, while honouring the host's own inbound consent settings and
+keeping multi-session routing strictly isolated.
+
+Added
+- §41.I (`§41.I.1`–`§41.I.4`): command-only self-bootstrap and non-blocking §20 claim; straight-push loopback
+  delivery channel (`Origin` `403` before bearer token `401`), 3-tier watch-line formatting (`full line →
+  compact form → short form` under 150 characters, 34+6 verified sender shortening, no-storable-`msg_id` rule),
+  and `read_message(msg_id)` backed by a bounded per-cell private store (64 messages / 256 KiB); §41.I.2.5
+  Windows inbox-pipe delivery honouring the host's own inbound consent setting (`refused_by_host` /
+  `held_by_host`, §8); persistent `bindings.json` and live `sessions.json` / `modes/<session_id>.json`
+  multi-session isolation; and the 4-tool `a4sx_mesh` MCP surface and plugin bundle (`a4sx-mesh`).
+- §41.F: conformance test rows `HAP-LA-01` through `HAP-LA-07`.
+- §41.H: informative `claude` desktop app / CLI plugin monitor (`2.1.351`) row and mechanical re-check recipe.
+
+Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.25; `vectors/discovery-example-1.json`
+`protocol.version`: 0.12.25.
+
 ## v0.12.24 — (in preparation) two `nack` reasons for a session's own setting (§8)
 
 A cell can be served by a session of a host that a4sx didn't start: an agent session already running, which the
