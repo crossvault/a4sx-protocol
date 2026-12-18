@@ -26,6 +26,9 @@ Added
 Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.25; `vectors/discovery-example-1.json`
 `protocol.version`: 0.12.25.
 
+Erratum (same day): the `claude` (desktop app / CLI plugin monitor) row moves from the §26.20 table to the §41.H
+table where it belongs; no text changes.
+
 ## v0.12.24 — (in preparation) two `nack` reasons for a session's own setting (§8)
 
 A cell can be served by a session of a host that a4sx didn't start: an agent session already running, which the
