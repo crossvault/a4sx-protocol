@@ -6,6 +6,26 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.26 — (in preparation) Antigravity host profile (§41.H, §41.J)
+
+Defines the Antigravity native host adapter profile (`--harness-kind agy-attach`, capability `agy_attach`) on top
+of §41.I's live-attach session model, per-cell run lock, loopback endpoint, and bounded private message store.
+
+Added
+- §41.J (`§41.J.1`–`§41.J.4`): single-proxy-per-cell attachment (tray first, sidecar fallback) with credential-env
+  hygiene on the proxy and its children; direct-argv `language_server` invocation (never a shell) with pre-probe
+  Windows TOCTOU handle-locked Authenticode + Google LLC / DigiCert G4 CA verification and fail-closed version
+  gate (pull-only fallback on trust/probe failure or non-Windows OS); fixed a4sx-authored pointer-only wakeup over
+  `agentapi send-message` (never `--as-user`, zero peer body or sender name in argv, full §26.20 body delivered
+  only via MCP `read_message`), receipt and strict no-resend / uncertain-failure rules, host-consent hooks, and
+  known limits (including status-only local proxy notices); and explicit session binding, the 4-tool MCP surface
+  with scoped migration aliases (`bind_conversation` refused `409` while another live session holds the cell), and
+  the scoped default + opt-in protected-root pre-tool guard.
+- §41.H: informative `antigravity` (`agy-attach`, `2.39.0`) measured row (Windows 11, 2026-12-18).
+
+Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.26; `vectors/discovery-example-1.json`
+`protocol.version`: 0.12.26.
+
 ## v0.12.25 — (in preparation) live-attach and straight-push host adapter profile (§41.F, §41.H, §41.I)
 
 Defines the live-attach and straight-push host adapter profile so a person can attach an already-running host

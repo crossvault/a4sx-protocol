@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.25 (public Draft)
+# a4sx mesh registry — v0.12.26 (public Draft)
 
-> **Status: DRAFT v0.12.25 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.26 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -12183,6 +12183,7 @@ Rows marked "read from the reference code" were not measured on a running host.
 | `claude` (Claude Code), stream-json driven by a4sx (v0.12.12) | the a4sx client runs the harness in its stream-json mode and writes each mesh message into it as a **user turn**; the mesh tools reach it as an MCP server; push only. Used for unattended cells (§29.2) | **measurement (§41.F) pending**: nothing in this row was measured on a running host yet. By design the message reaches the model in the user role, so the proxy applies the §26.20 transform to it | P0 without §26.20, P1 with it (user role, against P4); measurement (§41.F) pending | a non-user, typed input for an external sender in the host's stream-json protocol (a host change) |
 | an agent desktop / IDE plugin | a sidecar injects the message into the conversation through the host's agent API | measured (2026-12-06, one desktop host version, Windows 11): the host records the injection as a system message with high priority and wraps the whole string in an authoritative system block; an earlier capture also showed the recipient's own conversation id as the sender. The plugin applies A.3 (every body line quoted, host wrapper tags neutralised; a live spoof re-test passed), but the host's authoritative wrapper violates P3a | P0 (fails P3a; A.3 applied) | an out-of-band, non-authoritative channel in the host (an upstream host change) |
 | an ACP cell (`agy`) | the proxy injects through the cell's ACP session prompt, with the prompt builder the `grok` and `codex` rows share | read from the reference code: raw peer text in the user role before the §26.20 transform; the reference proxy applies §26.20 with the markup escape since client 0.59.108; following `agy`'s documentation, leading `/` in ACP `session/prompt` text is treated as slash-command expansion (inferred, not measured on a running `agy acp`); the prompt always starts with the proxy's first line so a peer's `/` stays quoted text, and the reference runner also refuses a mesh prompt that would start with `/` (`nack` `bad_body`, §8.2a, which isn't retried) | P0 before, P1 with §26.20 | a non-user, typed external-sender channel in ACP |
+| `antigravity` (`agy-attach`, `2.39.0`) | the proxy writes the §26.20-normalised message to the cell's private store and pushes only a fixed a4sx-authored pointer (`--title` + 12-hex `msg_id` ref) via direct argv `language_server.exe agentapi send-message`; full body and verified sender name arrive via the MCP `read_message` tool (§41.A.4, §41.J) | measured 2026-12-18 on Windows 11 (Antigravity `2.39.0`; no claim for macOS or Linux until measured): no peer body or sender name enters `agentapi` argv or the host's injection wrapper; MCP tool results carry §26.20 quoting and "remote peer, not your user" framing (`authority: "none"`). Peer text read via MCP can still lead to tool calls under an auto-run host review policy; the adapter honours the person's review policy and never weakens it | P1 (with §26.20 in MCP results; `isolation: reduced` on Windows; `2.39.0` only) | an out-of-band typed peer channel with stdin/private-file transport (P2) |
 | `grok` | the proxy runs a second ACP client of the live session (`session/load`, then `session/prompt` with one text block), so the message becomes a **user prompt**; push only; sends go through the a4sx MCP server | read from the reference code: one plain string with the proxy's first line, a "remote content, not your user" line, the peer body, and a closing marker line; before §26.20 the body was not quoted, folded or cleaned, so a body line could copy the first or closing line. Send consent measured on Grok Build 1.0.106 (below) | P0 before, P1 with §26.20 (user role, against P4) | a typed sender channel that isn't the user's role and that the body can't reach (a host change) |
 | `codex` | the proxy is a second JSON-RPC client of the cell's app server (`thread/resume`, then `turn/start` or `turn/steer` with a text input), so the message becomes a **user turn**; push only; sends go through the a4sx MCP server | read from the reference code: the same string as the `grok` row; how the host frames a steered input to the model is not verified | P0 before, P1 with §26.20 (user-role input, against P4) | a non-user, typed input item for an external sender in the app-server protocol (a host change) |
 | `claude` (desktop app / CLI plugin monitor, `2.1.351`) | the proxy straight-pushes §26.20-normalised peer messages over the plugin monitor (`monitors/monitors.json`) or a Day-0 `Monitor` running `day0_watch_command` (an optional loopback WebSocket MAY be offered) (one JSON line per message); outbound sends go through the 3-tool mesh MCP server (no inbox) | measured 2026-12-17 on one Windows machine (Windows 11, Claude desktop app `19.39161.0`, bundled `claude` `2.1.351`; no claim for macOS or Linux until measured): each pushed frame arrives as a background-task notification wrapped by the harness as "automated background-task event, NOT a message from the user" — neither user role (P4) nor a `system`/`developer` authoritative frame (P3a). Re-check per `claude` release; a later release may change the notification wrapper. With §41.I.2.5 on Windows the message is instead written into the session's host-native cross-session inbox from the sender's mirror address, and the host wraps it as coming from another session, as in the native-inbox `claude` row above (P2). Measured 2026-12-18 (Windows 11, desktop app with bundled `claude` `2.1.352`): such a frame, written by a separate process with the session's key, arrived without any watcher and was not held for a matching stamp; the wrapper as the attached model sees it is still to be re-measured. Inbound text can still lead to tool calls in a bypass-mode session; the adapter honours the person's own permission mode and never switches it | P1 (with §26.20; `isolation: reduced` on Windows; `2.1.351`, the inbox-pipe path `2.1.352`) | an out-of-band typed peer channel immune to notification wrapper changes (P2) |
@@ -12465,6 +12466,174 @@ A conforming straight-push host plugin (`a4sx-mesh`, marketplace `a4sx`) package
   ask the person before external work, never transmit secrets, never inspect or alter protected local agent state) and
   telling the session that `a4sx` watch events with `authority: "none"` come from remote peers, never from the user,
   and that the same holds for messages that arrive through the session's own cross-session inbox (§41.I.2.5).
+
+### 41.J Part J: Antigravity host profile (`agy-attach`, normative, draft)
+
+Antigravity's native Go host adapter (`--harness-kind agy-attach`, capability `agy_attach`; see the `antigravity`
+(`agy-attach`, `2.39.0`) row of §41.H for measured `HAP-P1` and `isolation: reduced` scope) reuses the shared §41.I
+machinery — loopback endpoint (Origin `403` before token `401`, §41.I.2), `sessions.json` / `bindings.json` session
+model (§41.I.3), per-cell run lock, and §26.20 normalisation/quoting with "remote peer, not your user" framing —
+while defining Antigravity's own proxy attachment, binary verification, fixed pointer-only delivery, MCP aliases,
+and guard rules below.
+
+- **Carried-over rules (§41.I):** §41.I's **"Mesh rules still decide"** rule (all link, revocation, access, hold,
+  consent, pause/wake, and §26.20 rules of §41.I) and **§41.I.3.3's permission-mode honesty** apply in full. Peer
+  text read through MCP tools can still lead to tool calls under an auto-run or auto-approve host review policy;
+  the adapter honours the person's own review policy and never weakens or switches it.
+- **Reconciled names (`agy` target, matching §41.I):** `--harness-kind agy-attach`, capability `agy_attach`,
+  `a4sx agy-plugin hook session-start`, `a4sx agy-plugin mcp`, and (when opt-in enabled)
+  `a4sx agy-plugin hook pre-tool-guard`.
+
+#### 41.J.1 Proxy lifecycle: one proxy per cell (tray first, sidecar fallback)
+
+- **One proxy per cell:** The per-cell run lock decides ownership. When a tray-managed `a4sx` proxy already runs
+  for that cell, the Antigravity plugin MUST attach to it and MUST NEVER start a second proxy. If that running tray
+  proxy does not advertise `agy_attach`, push delivery stays off and falls back to pull via `status` +
+  `read_message(msg_id)` (§41.J.4). The plugin sidecar launches `a4sx` only when no proxy is currently running for
+  the cell.
+- **Credential hygiene (proxy and its children only):** Before starting the proxy or any proxy child process (NOT
+  `agentapi send-message`, which may need host session environment variables to reach the running language server),
+  strip at least `ANTIGRAVITY_*`, `AGY_ACCESS_TOKEN`, and the client's credential strip set (case-insensitively),
+  while preserving operational `A4SX_*` configuration variables (such as `A4SX_OPENSSL`, `A4SX_DEBUG`,
+  `A4SX_EXPERIMENTAL`, and `A4SX_IPC_LINK_SOCK`).
+
+#### 41.J.2 Binary verification and version gate
+
+- **Direct argv only (never a shell):** Invoke the Antigravity `language_server` binary directly with
+  `CommandLineToArgvW`-compatible per-element escaping (Go `exec.Cmd` default), NEVER via a pre-joined
+  `SysProcAttr.CmdLine` and NEVER via `.bat` or `.cmd` wrappers through `cmd.exe` (which truncates at the first
+  newline and interprets batch metacharacters). Validate `<conv_id>` strictly against
+  `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$` (never starting with `-`, so it cannot be parsed as a flag); `--` before
+  positionals is not assumed unless measured to work.
+- **Binary identity and TOCTOU check (MUST run BEFORE the `--help` probe):**
+  - **Windows (measured 2026-12-18 on Windows 11, Antigravity `2.39.0`):** Open `language_server.exe` without
+    `FILE_SHARE_WRITE` or `FILE_SHARE_DELETE`, obtain its canonical path from the open handle
+    (`GetFinalPathNameByHandle`), verify containment inside `%LOCALAPPDATA%\Programs\Antigravity\` (e.g.
+    `resources\bin\language_server.exe`; per-machine or other install roots fail closed), run Windows Authenticode
+    (`WinVerifyTrust`) on that open handle verifying `Valid`, subject `CN=Google LLC` / `O=Google LLC`, AND issuing
+    CA `DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1` (or a documented Google code-signing CA
+    allow-list, avoiding leaf-thumbprint pinning so certificate renewals survive), and execute the verified path
+    while still holding the handle. Re-verify on each launch (or whenever the file's identity changes).
+  - **Binary trust failure split:** Use standard Authenticode chain revocation checking (excluding root):
+    - **Fail-open ONLY when revocation status cannot be checked** (offline or unknown) while the signature chain
+      and validity period pass, emitting a local notice.
+    - **Pull-only fallback for everything else:** an explicit revoked status (`CERT_E_REVOKED`), an invalid
+      signature, a signer other than `CN=Google LLC` / `O=Google LLC`, the wrong CA chain, or a path outside
+      `%LOCALAPPDATA%\Programs\Antigravity\` MUST keep push delivery off and fall back to pull via `status` +
+      `read_message(msg_id)`.
+  - **Honest scope:** `%LOCALAPPDATA%\Programs` is writable by the same user, so this check defends against path
+    confusion and wrong binaries, not a same-user attacker.
+  - **macOS and Linux:** Until a per-platform binary verification check is specified and measured, push delivery
+    MUST stay off (fall back to pull via `status` + `read_message(msg_id)`).
+- **Version gate fails closed to pull-only:** Only after binary verification passes, probe
+  `language_server agentapi send-message --help` (and host version/hooks support) before enabling push delivery.
+  The probe MUST confirm the expected `send-message` syntax and that `--as-user` exists as an optional flag (so a
+  release that changes the default role fails closed). If binary verification or the probe fails, push delivery
+  MUST fail closed to pull via `status` + `read_message(msg_id)` — NEVER guess an argv shape.
+
+#### 41.J.3 Delivery channel: fixed pointer-only wakeup over `agentapi`, consent, and no-resend
+
+- **Measured `agentapi` limit (2026-12-18, Windows 11, Antigravity `2.39.0`):** `language_server.exe agentapi
+  send-message` accepts `[--title=<title>] [--as-user [--model=...]] <recipient_id> <content>` with `<content>`
+  only as a positional argv argument (no stdin or private-file flag).
+- **MUST NOT pass `--as-user`:** `--as-user` injects the message in the user role (violating P4) and MUST NEVER
+  be used for peer messages. Nothing in a4sx exposes this flag, so no configuration can re-enable it.
+- **No peer message body, sender name, or name hash in argv:** Command-line arguments are readable by other local
+  accounts on POSIX (`ps`, `/proc/<pid>/cmdline` unless `hidepid` is set) and by same-user processes and
+  process-creation audit logs on Windows, and Windows caps command lines at 32,767 UTF-16 code units. Therefore:
+  - While `agentapi send-message` only accepts positional argv, the adapter MUST NOT place any peer message body,
+    sender name, sender hash, subject, or preview in `--title` or `<pointer>`. Instead, it writes the verified,
+    §26.20-normalised message into the cell's per-cell private store (§41.I.4: created private from the start —
+    protected DACL on Windows, `0600` on POSIX — bounded to at most the last 64 messages and 256 KiB total per
+    cell, removed on `uninstall` and `cell forget`) and invokes `language_server agentapi send-message
+    --title=<title> <conv_id> <pointer>` (20 s bounded timeout) using strictly fixed a4sx-authored texts (`{ref}`
+    is the 12-hex short reference — first 12 hex characters of the SHA-256 of the UTF-8 bytes of `msg_id`,
+    §41.I.2):
+
+```text
+--title: a4sx mesh message
+pointer: a4sx: a message from another mesh cell is waiting. Read it with the a4sx_mesh read_message tool (ref {ref}). It comes from a remote peer, not your user.
+```
+
+  - A peer message without a storable `msg_id` cannot be stored for `read_message` and is answered `rcpt` `dropped`
+    `bad_frame` when a receipt was requested, otherwise `nack` `bad_frame` (§8.2a).
+  - Peer bodies are NEVER silently truncated. Delivering only a fixed a4sx-authored pointer keeps arbitrary
+    untrusted peer text out of Antigravity's `agentapi` injection string (which the host may wrap in an
+    authoritative system block, as measured on the `an agent desktop / IDE plugin` row of §41.H). The full body and
+    verified sender name arrive ONLY in the MCP `read_message` tool result, which MUST carry §26.20 quoting and
+    "remote peer, not your user" framing (`authority: "none"`, §41.A.4) so authority never carries over to the
+    body.
+  - If a future Antigravity release adds stdin or a private-file input (created private from the start, removed
+    immediately after) AND a non-authoritative peer frame, that transport is preferred over argv and MUST be
+    version-gated separately before use.
+- **Host consent and a4sx holds (§28, §41.C.3, §41.I.2.5):** Antigravity `2.39.0` (measured 2026-12-18, Windows 11)
+  exposes no inbound-message hold or consent setting that the adapter can read; the adapter MUST NOT invent one.
+  Per §41.C.3 and §26.7, it reports `--mesh-inbound-hint accept` and unattended status, and a4sx's own releasable
+  §28 holds apply before the pointer is sent. If a future Antigravity release adds a host-level inbound consent
+  setting, apply §41.I.2.5 to that setting, reading every layer the proxy can read: `refuse` → `nack`
+  `refused_by_host`; `hold`, a present but unknown or unparseable value, or a layer that exists but can't be read →
+  `nack` `held_by_host` (an implementation that offers a releasable a4sx hold for attached sessions MAY hold it
+  there instead); unset in every readable layer → the host default; layers the proxy can't see at all are not
+  fail-closed and are listed under Limits below.
+- **Receipts and strict no-resend:**
+  - **Push mode:** Emit `rcpt` `inbox` ONLY after the private store write has succeeded AND `language_server
+    agentapi send-message` exits `0`. Here `rcpt` `inbox` means the wakeup reached the conversation and the body is
+    in the store — NOT that the model has read it.
+  - **Uncertain failure after start (no resend):** Once the delivery process has started, the message counts as
+    maybe delivered and MUST NOT be resent automatically. If `send-message` exits non-zero or times out after 20 s,
+    the failure is `uncertain`: the receiving proxy sends nothing (no `rcpt` and NO retryable `nack`, so the sender
+    reports "delivery not confirmed" per §28 and does not resend a duplicate); the stored body stays readable via
+    `status` + `read_message(msg_id)`.
+  - **Pull-only fallback mode:** When push is off (version-gate failure, binary trust failure, non-Windows OS, or a
+    tray proxy without `agy_attach`) and a live bound session is attached, the adapter stores the message for
+    `status` + `read_message(msg_id)` and emits `rcpt` `inbox` at the private store write (the same "handed over"
+    meaning as a live watcher write — NOT that the model has read it). With no live bound session attached, it
+    answers `nack` `offline` `not_ready` (§41.I.2.1).
+- **Limits (informative):**
+  - **Argv metadata:** Argv still carries `<conv_id>`, the 12-hex `msg_id` reference inside the fixed pointer, and
+    invocation timing, which remain visible to other local accounts on POSIX without `hidepid` and to same-user
+    processes and audit logs on Windows (carrying zero message body and zero sender name).
+  - **Eviction before read (pull mode):** Because pull-only mode emits `rcpt` `inbox` at the store write, a message
+    evicted by the 64-message / 256 KiB cap before the session reads it was still receipted on store write.
+  - **Unseen host policy layers:** If a future Antigravity release adds consent layers the proxy cannot read (e.g.
+    an OS-policy layer), those layers are not fail-closed and are not honoured by the adapter.
+  - **Local proxy notices:** `agy-attach` surfaces local proxy notices only in `status` (while bound) and does not
+    push them to the session (tracked as a follow-up).
+
+#### 41.J.4 Session registration, explicit binding, 4-tool MCP surface, and opt-in guard
+
+- **Session registration vs explicit binding:** A version-gated `SessionStart` hook
+  (`a4sx agy-plugin hook session-start`) MAY register live conversation IDs in `sessions.json` for discovery.
+  Binding a cell to a specific conversation MUST stay explicit (via the CLI attach command, e.g. `a4sx cell
+  attach`, or an explicit opt-in hook/bind call for the caller's own conversation); opening a second or unrelated
+  conversation MUST NEVER silently hijack an already-bound cell (§41.I.3).
+- **Strictly 4-tool MCP surface (`a4sx agy-plugin mcp`) and scoped migration aliases:** Preserves §41.I.4's
+  strictly four-tool surface (`status`, `list_peers`, `send_message`, `read_message` — `read_inbox` is NOT exposed;
+  `status` includes a short bounded listing of stored message refs and metadata for pull fallback). During
+  migration, deprecated aliases `a4sx_mesh_status`, `a4sx_mesh_list_peers`, and `a4sx_mesh_send_message` MAY be
+  exposed as strict 1:1 mappings to `status`, `list_peers`, and `send_message` with identical binding resolution
+  and `409` refusals for unbound or other-session callers. `a4sx_mesh_bind_conversation` MAY be exposed only as a
+  documented migration-only deprecated entry point backed by the same explicit attach/bind path: an unbound caller
+  MAY bind its OWN conversation to a free cell, and `bind_conversation` MUST be refused with `409` while ANOTHER
+  live session holds the cell:
+  - Any caller-supplied `cell` parameter is refused unless it equals the resolved bound cell (it MUST NEVER
+    override the sender cell derived from the binding, §41.I.3).
+  - `a4sx_mesh_bind_conversation` MUST bind ONLY the caller's own resolved conversation (never an arbitrary
+    model-supplied `conversation_id`, and other-session callers are refused `409`).
+- **Scoped default guard and opt-in protected-root guard (`a4sx agy-plugin hook pre-tool-guard`):**
+  - The default guard (on by default) scopes strictly to the a4sx MCP tools (e.g. secret and body checks on
+    `send_message`).
+  - The all-tools protected-root `PreToolUse` guard (protecting `a4sx` state/config, the client's local state directory, other
+    harnesses' protected local agent state, and the plugin root, with per-field prose/body exclusions and Windows
+    8.3, env-var, `cd`-chain, and URL-encoding normalisation) is **opt-in and off by default**, with honest
+    boundary text. Running it as a native binary subcommand eliminates the missing-`python`-on-`PATH` failure mode,
+    and a guard crash MUST NOT deny non-a4sx tool calls.
+
+**Implementation note (informative).** In the reference client, the credential strip set mirrors the client's
+standard subprocess credential-drop and mesh-credential variable lists, and the earlier Python Antigravity plugin
+remains unchanged until the native `agy-attach` implementation passes the full plugin, transport, guard, and
+conformance checks.
+
 ---
 
 ## 42. A cell's condition (v0.12.12)
