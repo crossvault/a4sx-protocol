@@ -6,6 +6,26 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.23 — (in preparation) a cell reports the harness it runs; none reported reads `generic` (§5.6, §38.1, §38.4)
+
+A cell's harness in the overview (`cells[].harness`) came from its launch profile, which names what a launch would
+start, not what runs: an Antigravity or Grok cell whose profile names Claude Code showed `claude`. Now the proxy may
+say which harness its launch (or attach) serves, and the registry shows that.
+
+Added
+- §5.6, §38.4: optional `harness` on the credential mint (`POST /meshes/{mesh_id}/credential`), a lowercase id
+  (`^[a-z0-9][a-z0-9-]{0,31}$`; known: `claude`, `codex`, `grok`, `agy`, `opencode`, `browser`), stored with the
+  cell's current `launch_id`; `400 bad_field` (`details.field: "harness"`) for a value that breaks the rule or for
+  `generic`. Self-reported, never a trust signal. A proxy whose mint an older registry refuses for `harness` mints
+  again at once without it and doesn't send it again in that launch.
+
+Changed
+- §38.1: `harness` is the value the current launch reported, `generic` when it reported none (an agent cell), `browser`
+  for a browser cell, `null` for a human cell; the launch profile no longer sets it.
+
+Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.23; `vectors/discovery-example-1.json`
+`protocol.version`: 0.12.23.
+
 ## v0.12.22 — (in preparation) a cell that never registers expires (§19.2, §20.2, §19.9)
 
 A cell whose code was redeemed, or whose claim key was collected, but whose session never registered no longer stays

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.22 (public Draft)
+# a4sx mesh registry — v0.12.23 (public Draft)
 
-> **Status: DRAFT v0.12.22 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.23 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -1106,7 +1106,7 @@ An admin cannot remove, suspend or demote the owner, or another admin unless the
 | `POST /meshes/{mesh_id}/instances/{instance_id}/deny` (§17.11) | S(admin) · A | — | `204` | `403 mesh_role_required`; `404 instance_not_found`; `409 instance_not_pending` |
 | `PUT /meshes/{mesh_id}/instance-approval` (§17.11) | `admins`: S(admin) · A; `off`: H(admin) via a confirm intent | `{instance_approval}` | `200 {instance_approval, rev}` · `202 {intent_id, confirm_url, expires_at}` | `403 mesh_role_required`; `409 mesh_archived` · `needs_signin` |
 | `POST /meshes/precodes` · `POST /meshes/precodes/redeem` (§17.12) | create: S of the mesh, H via a confirm intent · redeem: the code only | §17.12 | §17.12 | §17.12 |
-| `POST /meshes/{mesh_id}/credential` | J, instance-capable only (§4.2), own instance, + PoP header | `{instance_id}`; §26.5, §26.7, optional: `launch_id` (the proxy's launch, 22–64 base64url characters), `launch_mode` (`{permission_bypass, auto_allow_ipc}`, §26.7), `features` (a list; `"rules"` says the proxy enforces §26.6, `"via"` that it enforces `via` bits, §26.16) | `200 {member_token, exp, link_tokens_url, revocations_url, jwks_url}`, plus `notices` only while there is one (§34.1 "Removal by its own person") | `401 pop_invalid`; `403 member_inactive` · `instance_revoked` · `instance_pending` · `mesh_inactive`; `409 client_update_required` (a mesh stored in `grants` mode, whatever the flag, and no `"rules"` in `features`; with the grants-relay flag on, also no `"via"` once the document uses `via`) |
+| `POST /meshes/{mesh_id}/credential` | J, instance-capable only (§4.2), own instance, + PoP header | `{instance_id}`; §26.5, §26.7, optional: `launch_id` (the proxy's launch, 22–64 base64url characters), `launch_mode` (`{permission_bypass, auto_allow_ipc}`, §26.7), `features` (a list; `"rules"` says the proxy enforces §26.6, `"via"` that it enforces `via` bits, §26.16), `harness` (the harness this launch serves, §38.4) | `200 {member_token, exp, link_tokens_url, revocations_url, jwks_url}`, plus `notices` only while there is one (§34.1 "Removal by its own person") | `401 pop_invalid`; `403 member_inactive` · `instance_revoked` · `instance_pending` · `mesh_inactive`; `409 client_update_required` (a mesh stored in `grants` mode, whatever the flag, and no `"rules"` in `features`; with the grants-relay flag on, also no `"via"` once the document uses `via`) |
 
 The member token appears **only** in this response. It MUST NOT be logged, put in an event or
 exported.
@@ -11253,9 +11253,11 @@ carries the harness until the switch of §38.2, and the overview's `activity`, w
 - **Wherever a field describes a cell, `kind` is the cell kind**: `agent` · `browser` · `human` (§33.1, §34.1),
   pinned at creation, `agent` when the instance stores none. That holds for instances (§2.5, §5.6), peer records and
   the human peer view (§34.1), the cell list's rows (§17.4), the overview's cells (after the switch below), the effective view and explain.
-- **The harness a cell runs is `harness`**: an open string naming the harness, or `null` (from the cell's launch
-  profile; `null` when unknown, for a human cell, or while the cell-model-access flag is off); a client shows a value
-  it doesn't know as it is. The reference registry serves one of `claude`, `codex`, `grok` and `browser`.
+- **The harness a cell runs is `harness`**: an open string naming the harness, or `null` for a human cell. It is
+  the value the cell's current launch reported (§38.4), and **`generic`** when that launch reported none (v0.12.23;
+  before, the registry derived it from the cell's launch profile, which names what a launch *would* start, not what
+  runs). A browser cell's is `browser` (its pinned kind). A client shows a value it doesn't know as it is, and
+  `generic` as a harness it can't name (the reference client: a generic icon).
 - **An activity row** describes an event, so its `kind` stays the **event type** (`cell_created`, `cell_moved`,
   `cell_woken`, `joined_mesh`, …). **Every activity row that names a cell** (it carries `instance_id`) also carries
   **`cell_kind`** (`agent` · `browser` · `human`).
@@ -11290,8 +11292,30 @@ carries the harness until the switch of §38.2, and the overview's `activity`, w
 
 ### 38.3 What doesn't change
 
-- Ids, enums and counts only (§33.6): no harness version, model, profile name or address is added.
+- Ids, enums and counts only (§33.6): no harness version, model, profile name or address is added. The reported
+  harness of §38.4 is an id of the same kind.
 - `mesh.cell.created` keeps its `kind: "browser"` for a browser cell (§33.6); events are unchanged.
+
+### 38.4 The reported harness (v0.12.23)
+
+- **Optional, on the mint.** A proxy MAY send `harness` on every credential mint (§5.6): the harness its launch (or
+  its attach to a running session, the same mint) serves. A launcher or attaching client that knows what it runs
+  tells its proxy; one that doesn't sends nothing.
+- **The value**: a lowercase id, `^[a-z0-9][a-z0-9-]{0,31}$`. Known values: `claude`, `codex`, `grok`, `agy`
+  (Antigravity, its CLI or its editor), `opencode`, `browser`; any other id is accepted and shown as it is.
+  `generic` is the registry's own value for "none reported" and MUST NOT be sent. A value that breaks the rule, or
+  `generic`, answers `400 bad_field` (`details.field: "harness"`); the mint isn't made.
+- **Stored per launch.** The registry keeps the reported harness with the cell's current `launch_id` (§26.7). A mint
+  with a new `launch_id` replaces it with what that mint carries, so a launch that reports nothing shows `generic`,
+  never an earlier launch's value. A later mint of the same launch that carries `harness` replaces it; one that
+  carries none leaves it. A mint without `launch_id` reports none.
+- **Self-reported, never a trust signal.** Like `isolation` (§8.8) and `host_profile` (§41.B), it is the cell's own
+  claim: it is shown, and nothing is granted, routed or refused because of it. It is served where §38.1's `harness`
+  is served (the overview's `cells`), to the cell's own person, and nowhere else.
+- **Older proxies and older registries.** A proxy that sends no `harness` keeps working; its cell shows `generic`.
+  A registry that predates v0.12.23 refuses the field as unknown (`400 bad_field`, `details.field: "harness"`). A
+  proxy that gets that answer MUST make the mint again at once without `harness` (a fresh PoP for the new body,
+  §4.3) and MUST NOT send `harness` again for the rest of that launch. Nothing else about the mint changes.
 
 ## 39. The discovery document (`/.well-known/a4sx.json`)
 
