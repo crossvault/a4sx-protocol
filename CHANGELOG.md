@@ -6,6 +6,15 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.22 — (in preparation) a cell that never registers expires (§19.2, §20.2, §19.9)
+
+A cell whose code was redeemed, or whose claim key was collected, but whose session never registered no longer stays
+`reserved` for as long as its key lives: it now expires like an unredeemed cell, 24 hours after its code or claim
+window ended, becoming `revoked` (`revoked_reason: expired`) with `mesh.cell.expired` logged and its unused cell key
+revoked (§19.2, §20.2). The rows of the `cells` list (§19.9) gain `key_last_used`, the last time the cell's key was
+used for a mesh request (at most 5 minutes old; null when the cell has no key). Title, status line, `README.md` and
+`KNOWN-ISSUES.md`: v0.12.22; `vectors/discovery-example-1.json` `protocol.version`: 0.12.22.
+
 ## v0.12.20 — (in preparation) agy ACP slash-command backstop (§8.2a, §26.20, §41.H)
 
 Changed

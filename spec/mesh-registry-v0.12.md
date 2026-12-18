@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.20 (public Draft)
+# a4sx mesh registry — v0.12.22 (public Draft)
 
-> **Status: DRAFT v0.12.20 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.22 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -3755,9 +3755,11 @@ member gone, key revoked, account erased, or `expired`).
   `offline`. `GET /meshes/{mesh_id}/instances` lists it to the mesh's admins and its own member, like a pending one.
 - **Expiry.** A reserved cell whose code was **never redeemed** expires at the code's `expires_at` **plus 24
   hours**: it becomes `revoked` (`revoked_reason: expired`) and `mesh.cell.expired` is logged. Until then a
-  redemption answers `410 cell_code_expired`. A cell whose code was redeemed but whose session never registered
-  stays `reserved` while its key lives; the key's cascade revokes it. The expiry sweep runs only while the flag is
-  on (§15).
+  redemption answers `410 cell_code_expired`. A cell whose code was redeemed (or whose claim key was collected) but
+  whose session never registered expires at the same time as an unredeemed one: 24 hours after its code or claim
+  window ended. It becomes `revoked` (`revoked_reason: expired`), `mesh.cell.expired` is logged, and its unused cell
+  key is revoked. To use that computer again, add the cell anew (a new code or claim). The expiry sweep runs only
+  while the flag is on (§15).
 - Retention: a revoked one follows the revoked-instance row (§12.3).
 - Older clients: an unknown status is "not usable yet" (§17.11).
 
@@ -3913,6 +3915,7 @@ in their active memberships, old (host-key) cells included:
    "status": "reserved" | "pending" | "active",      // reserved: "waiting to start"
    "host_label": "…" | null,      // the label of the key the cell runs under (the host); null until redeemed
    "key_id": "mky_…" | null,
+   "key_last_used": "<time>" | null, // the last time the cell's key was used for a mesh request, at most 5 minutes old; null when the cell has no key
    "cell_key": true | false,      // added through a cell code (cell-first) or by an older host key
    "code_expires_at": "…" | null, // reserved and not yet redeemed: when its code stops working
    "isolation": "sandbox" | "uid" | "reduced" | null,
@@ -4030,7 +4033,8 @@ status, and once answered the deciding account (internal), the `choice`, the `me
   and writes; two racing approvals create exactly one cell, the other gets `409 claim_used`. Collecting moves it to
   `collected`, durably, **before** the key is minted (two racing polls: exactly one gets the key).
 - The **cell** an approval reserves is a §19.2 `reserved` cell without a code. If nobody collects its key, it
-  expires like an unredeemed coded cell: 24 hours after the claim's collection window ended (§19.2 sweep).
+  expires like an unredeemed coded cell: 24 hours after the claim's collection window ended (§19.2 sweep). A
+  collected claim cell that never registers expires the same way (§19.2).
 
 ### 20.3 `POST /meshes/cells/claim` (no credential)
 
