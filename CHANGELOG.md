@@ -6,12 +6,12 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
-## v0.12.28 — (in preparation) generalised `instructors` and browser-authorized remote bootstrap (§20.16, §34.20, Appendix A)
+## v0.12.28 — (in preparation) generalised `instructors`, browser-authorized remote bootstrap, and claim `target` metadata (§20.16, §20.17, §34.20, Appendix A)
 
 Generalises `instructors` (`0..8` active same-owner cells, separate from traffic/flow rules) from provisioned
-unattended cells to any cell in a mesh, adds browser-authorized one-shot remote bootstrap to `/meshes/claim`, and
-defines the Phase 2 owner-only `billing_account` reporting extension. Every new flag defaults **off** (§15); turning
-any flag on is strictly the owner's decision.
+unattended cells to any cell in a mesh, adds browser-authorized one-shot remote bootstrap to `/meshes/claim`, adds
+optional display-only `target` session metadata on claim creation, and defines the Phase 2 owner-only `billing_account`
+reporting extension. Every new flag defaults **off** (§15); turning any flag on is strictly the owner's decision.
 
 Added
 - §20.16: browser-authorized `"run_on_its_own"` and claim-time `"instructors"` on `POST /me/mesh/claims/{claim_id}/approve`,
@@ -19,6 +19,13 @@ Added
   when `run_on_its_own: true`), and the seven normative client invariants for `<state>/a4sx/attach/bootstrap/<instance_id>.json`
   (browser-only trigger, private at create time, deny-ruled, non-secret closed schema, 30 min max TTL, nonce verification
   and refusal if bound/removed, atomic delete on first use/expiry, harness token isolation).
+- §20.17: optional display-only `target` object (`harness`, `pid`, `cwd`, `started_at`) on `POST /meshes/cells/claim`
+  and `GET /me/mesh/claims/{claim_id}` (`self_reported.target`), sent only when the server advertises spec `>= 0.12.28`;
+  strict field validation (`harness` `^[a-z0-9-]{1,32}$`, `pid` `1..4294967295`, `cwd` `≤ 512` UTF-8 NFC chars with
+  home-prefix `~` shortening, HTML-escaping, and C0/C1 + bidi `U+202A–U+202E`/`U+2066–U+2069` rejection, `started_at`
+  RFC 3339 `Z`-only `≤ 32` chars); display-only semantics labelled as device-reported with unconditional fresh browser
+  confirmation (H); immediate deletion at approval/refusal/expiry, zero logging/analytics/audit export, and `cwd` hidden
+  when an admin approves another account's claim.
 - §34.20: generalised `instructors` for any cell via `PUT /me/mesh/cells/{instance_id}/instructors` (H confirm intent
   `set_cell_instructors`, `mesh.cell.instructors_changed`, `/peers` long-poll wakeup, `≤ 60 s` revocation upper bound);
   proxy-generated first-line message marks for verified instructor vs ordinary peer (reusing §26.20 / §26.20a / §34.19.6);

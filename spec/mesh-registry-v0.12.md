@@ -4025,7 +4025,8 @@ key already stored on the host), `--cell -` (a console cell code, §19.4) and ho
 A claim record holds: `claim_id` (`clm_` + 32 hex, 128 random bits), the SHA-256 of the poll secret (never the
 secret), the SHA-256 of the **normalised** user code (letters and digits only, upper case; never the code itself,
 which appears only in the start answer and on the person's terminal), the self-reported `name`, `os`, `client_version` and `label` (each validated, §20.3), the
-self-reported `host` and `platform` and the server-recorded `observed_ip` (§20.15), the
+self-reported `host` and `platform` and the server-recorded `observed_ip` (§20.15), the optional self-reported `target`
+display metadata (held only while `pending` and deleted at approval, refusal or expiry, §20.17), the
 status, and once answered the deciding account (internal), the `choice`, the `mesh_id` (null for standalone) and the
 `instance_id`.
 
@@ -4059,7 +4060,8 @@ field `400 bad_field`. An `Authorization` header is ignored.
   its cap of pending claims gets `429 claim_ip_limit`) → the body (`400`) → a
   cap on all claims waiting at once (`429 rate_limited` with `Retry-After`) → the claim.
 - **Answer** `201 {"claim_id", "user_code", "verification_url", "poll_secret", "expires_in": 600, "expires_at"}` (the
-  `host` / `platform` fields: §20.15; the answer carries no `verification_url_complete`, §20.15).
+  `host` / `platform` fields: §20.15; the optional `target` object: §20.17; the answer carries no
+  `verification_url_complete`, §20.15).
   `verification_url` is `<origin>/meshes/claim#<claim_id>`. `user_code` is the device login's style: 8 characters
   from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` as `ABCD-EFGH`, unique among the waiting claims (compared by hash).
   Only its hash is stored (§20.2): it never appears in the store, an event, a log or an export.
@@ -4274,18 +4276,18 @@ self-reported system and a4sx version, and whether it will wait for an admin. "N
 | Addition to | Rule |
 |---|---|
 | §13.1 erasure | The person's standalone cells are **deleted** (their record names the account), counted as instances while live; the claims they approved or denied are deleted, with their `observed_ip`. Their keys are revoked with their other keys. Claims nobody answered name no account and follow retention. The report gains `standalone_cells` and `claims`. |
-| §13.3 export | The account export lists standalone cells among `instances` (`mesh_id: null`, the same fields as reserved cells) and a new section `cell_claims`: `[{claim_id, status, choice, mesh_id, instance_id, created_at, updated_at}]` for the claims the person answered (`collected` reads `approved`). Never the poll secret or its hash, the user code, the self-reported fields (`host` and `platform` included), `observed_ip` or a key. |
+| §13.3 export | The account export lists standalone cells among `instances` (`mesh_id: null`, the same fields as reserved cells) and a new section `cell_claims`: `[{claim_id, status, choice, mesh_id, instance_id, created_at, updated_at}]` for the claims the person answered (`collected` reads `approved`). Never the poll secret or its hash, the user code, the self-reported fields (`host`, `platform` and `target` included), `observed_ip` or a key. |
 
 ### 20.10 Limits (§14) and retention (§12.3)
 
 | Addition to | Rule |
 |---|---|
 | §14 limits | Starting a claim, polling, reading the claim page, approving, denying and attaching are rate-limited (§14): per IP, per claim and per account as the deployment sets them, with a cap on all claims waiting at once. Approving and attaching also count toward cell creation (shared with §19.3) and, for `new`, mesh creation. 5 wrong user codes per claim end it (§20.4). |
-| §12.3 retention | A claim, its `host`, `platform` and `observed_ip` included, is dropped 24 hours after it ended (`collected`, `denied`, `expired`). Its cell follows §19.2; a standalone cell follows the instance rows (a revoked one 30 days after revocation). Only the SHA-256 of a poll secret is ever stored. |
+| §12.3 retention | A claim, its `host`, `platform` and `observed_ip` included, is dropped 24 hours after it ended (`collected`, `denied`, `expired`). Any `target` metadata (§20.17) is deleted immediately at approval, refusal or expiry. Its cell follows §19.2; a standalone cell follows the instance rows (a revoked one 30 days after revocation). Only the SHA-256 of a poll secret is ever stored. |
 
 ### 20.11 Events (§12.1)
 
-Ids and enum values only, never a claim id, a poll secret, a user code, a name, a label or a key. `claim_ref` is
+Ids and enum values only, never a claim id, a poll secret, a user code, a name, a label, `target` fields (§20.17) or a key. `claim_ref` is
 `mcr_` + the first 32 hex of SHA-256(`"a4sx-mesh-claim/1\n" + claim_id`): it lets the events of one claim be
 correlated without the id that opens the claim page.
 
@@ -4453,6 +4455,56 @@ none of the fields below is accepted or served (`400 bad_field` on unknown appro
   7. **Token isolation.** Harness-internal session credentials (such as `ANTIGRAVITY_CSRF_TOKEN`) MUST remain strictly
      inside the harness-spawned plugin process and MUST NEVER be written to the intent file or passed to external
      installers.
+
+### 20.17 Claim target display metadata (normative, v0.12.28)
+
+When attaching an existing local agent session from an external terminal (for example via `--target-pid` or
+`--target-session`), a CLI MAY include an optional `target` object on `POST /meshes/cells/claim` (§20.3) so the browser
+approval page can show the person which local session they are attaching.
+
+- **Compatibility (normative for clients).** Older servers (spec `< 0.12.28`) reject unknown fields on
+  `POST /meshes/cells/claim` with `400 bad_field` (§20.3). A CLI MUST send `target` **only** when the server advertises
+  protocol spec version `>= 0.12.28` (for example via `protocol.version` in `/.well-known/a4sx.json`, §39). Otherwise
+  the CLI MUST attach without `target`, and the approval page shows no target line.
+- **Request schema (`POST /meshes/cells/claim`, §20.3).** `target` is optional (`null` or omitted means no target). A
+  non-object value answers `400 bad_field` (`details.field: "target"`). `target` is a **closed** object; any unknown
+  key answers `400 bad_field` (`details.field: "target.<field>"`). Allowed fields:
+  - `harness` (string, required when `target` is present): MUST match `^[a-z0-9-]{1,32}$`. Unknown values matching the
+    pattern are accepted and shown as given, never trusted. Any other type or value answers `400 bad_field`
+    (`details.field: "target.harness"`).
+  - `pid` (integer, required when `target` is present): integer in `1..4294967295` (`uint32`, covering Windows PIDs as
+    well as Unix/Linux PIDs; booleans and non-integers are rejected). Out-of-range or wrong type answers `400 bad_field`
+    (`details.field: "target.pid"`).
+  - `cwd` (string, optional; `null` or omitted allowed): at most `512` characters (Unicode scalar values) of valid
+    UTF-8, in Unicode NFC. The server MUST reject C0 control characters (`U+0000–U+001F`), DEL (`U+007F`), C1 control
+    characters (`U+0080–U+009F`), and Unicode bidirectional control characters `U+202A–U+202E` and `U+2066–U+2069` (so a
+    path cannot spoof the approval page). Invalid type, encoding, normalisation, length, or forbidden characters answer
+    `400 bad_field` (`details.field: "target.cwd"`). The client MUST shorten the local home directory prefix to `~`
+    before sending (so the local OS user name is not transmitted).
+  - `started_at` (string, required when `target` is present): RFC 3339 timestamp with UTC `Z` suffix only (no numeric
+    UTC offsets), at most `32` characters. Invalid type, length, or format answers `400 bad_field`
+    (`details.field: "target.started_at"`).
+- **Semantics (normative).**
+  - **Display-only.** `target` is strictly display-only and MUST NEVER be used for authorisation, access control,
+    routing, or policy decisions.
+  - **Labelled as reported by the device (not verified).** On `GET /me/mesh/claims/{claim_id}` (§20.4, `pending`),
+    `self_reported` gains `target` (coming only from the claim record, never from the link, query string, or reader).
+    The approval page MUST label the target line explicitly as reported by the requesting device, not verified by the
+    server (reference text: *"Target session (as reported by your computer): {harness}, PID {pid}, in {cwd}, started
+    {started_at}"*, omitting `in {cwd}` when `cwd` is absent or hidden). The server and page MUST HTML-escape `cwd` and
+    render every `target` field as plain text, never raw HTML.
+  - **Unconditional fresh browser confirmation.** Whenever `target` is present on a claim, approving
+    (`POST /me/mesh/claims/{claim_id}/approve`, §20.4) MUST require an unconditional fresh browser confirmation (**H**,
+    §1.5): no session reuse, confirmation exemption, or silent approval path may bypass it.
+- **Privacy and lifecycle (normative).**
+  - **Claim-only lifetime; immediate deletion.** The `target` fields live **only** with the pending claim record and
+    MUST be **deleted immediately** when the claim is approved, refused/denied, or expired. They MUST NOT be copied onto
+    the resulting cell/instance record and MUST NOT remain stored until the 24-hour claim-row sweep (§20.10).
+  - **No logs, analytics, events, or audit exports.** `target` fields MUST NEVER be written to access logs, application
+    logs, analytics, telemetry, events (§20.11), or account/audit exports (§20.9, §13.3).
+  - **Account-scoped visibility.** `target` fields are shown **only** to the account the claim belongs to. If another
+    account (such as an admin) views or approves someone else's claim, the server and approval page MUST show `harness`,
+    `pid`, and `started_at` but MUST hide `cwd` (`cwd` omitted from the response and not rendered).
 
 ---
 
