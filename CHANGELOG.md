@@ -24,8 +24,8 @@ Added
   strict field validation (`harness` `^[a-z0-9-]{1,32}$`, `pid` `1..4294967295`, `cwd` `≤ 512` UTF-8 NFC chars with
   home-prefix `~` shortening, HTML-escaping, and C0/C1 + bidi `U+202A–U+202E`/`U+2066–U+2069` rejection, `started_at`
   RFC 3339 `Z`-only `≤ 32` chars); display-only semantics labelled as device-reported with unconditional fresh browser
-  confirmation (H); immediate deletion at approval/refusal/expiry, zero logging/analytics/audit export, and `cwd` hidden
-  when an admin approves another account's claim.
+  confirmation (H); immediate deletion at approval/refusal/expiry, zero logging/analytics/audit export, and served only
+  on the pending claim read `GET /me/mesh/claims/{claim_id}` (never in any list, mesh, admin or member view).
 - §34.20: generalised `instructors` for any cell via `PUT /me/mesh/cells/{instance_id}/instructors` (H confirm intent
   `set_cell_instructors`, `mesh.cell.instructors_changed`, `/peers` long-poll wakeup, `≤ 60 s` revocation upper bound);
   proxy-generated first-line message marks for verified instructor vs ordinary peer (reusing §26.20 / §26.20a / §34.19.6);

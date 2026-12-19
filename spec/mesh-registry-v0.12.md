@@ -4444,11 +4444,11 @@ none of the fields below is accepted or served (`400 bad_field` on unknown appro
   3. **Deny rules.** Every cell's harness deny rules MUST cover `<state>/a4sx/attach/bootstrap/` so no running agent or
      peer can read, list, or forge bootstrap intents.
   4. **Non-secret closed schema.** Holds NO secrets, keys, bearer tokens, or harness CSRF tokens:
-     `{"v": 1, "instance_id", "cell", "mesh_id", "harness", "claim_nonce", "created_at", "expires_at"}` with
-     `expires_at <= created_at + 1800 s` (30 minutes max TTL). Local `a4sx` records `SHA-256(claim_nonce)` alongside
+     `{"v": 1, "instance_id", "cell", "mesh_id", "harness", "bootstrap_nonce", "created_at", "expires_at"}` with
+     `expires_at <= created_at + 1800 s` (30 minutes max TTL). Local `a4sx` records `SHA-256(bootstrap_nonce)` alongside
      the cell's private local claim metadata for verification on consumption.
   5. **Verification and refusal.** The harness plugin/consumer MUST verify regular-file private permissions, `v == 1`,
-     `now < expires_at`, constant-time match of `SHA-256(claim_nonce)` against the local claim record, and that the
+     `now < expires_at`, constant-time match of `SHA-256(bootstrap_nonce)` against the local claim record, and that the
      cell is **not** already bound or locally removed/revoked; otherwise it MUST refuse the intent.
   6. **Atomic delete on first use and on expiry.** The consumer MUST unlink the intent file atomically on first
      consumption (so a crash or restart never replays it) and unlink any expired intent file encountered.
@@ -4491,7 +4491,7 @@ approval page can show the person which local session they are attaching.
     `self_reported` gains `target` (coming only from the claim record, never from the link, query string, or reader).
     The approval page MUST label the target line explicitly as reported by the requesting device, not verified by the
     server (reference text: *"Target session (as reported by your computer): {harness}, PID {pid}, in {cwd}, started
-    {started_at}"*, omitting `in {cwd}` when `cwd` is absent or hidden). The server and page MUST HTML-escape `cwd` and
+    {started_at}"*, omitting `in {cwd}` when `cwd` is absent). The server and page MUST HTML-escape `cwd` and
     render every `target` field as plain text, never raw HTML.
   - **Unconditional fresh browser confirmation.** Whenever `target` is present on a claim, approving
     (`POST /me/mesh/claims/{claim_id}/approve`, §20.4) MUST require an unconditional fresh browser confirmation (**H**,
@@ -4502,9 +4502,9 @@ approval page can show the person which local session they are attaching.
     the resulting cell/instance record and MUST NOT remain stored until the 24-hour claim-row sweep (§20.10).
   - **No logs, analytics, events, or audit exports.** `target` fields MUST NEVER be written to access logs, application
     logs, analytics, telemetry, events (§20.11), or account/audit exports (§20.9, §13.3).
-  - **Account-scoped visibility.** `target` fields are shown **only** to the account the claim belongs to. If another
-    account (such as an admin) views or approves someone else's claim, the server and approval page MUST show `harness`,
-    `pid`, and `started_at` but MUST hide `cwd` (`cwd` omitted from the response and not rendered).
+  - **Visibility.** `target` (including `cwd`) is served only on the pending claim read `GET /me/mesh/claims/{claim_id}`
+    to a signed-in reader who has the claim id, the same rule as `host` and `platform`, and never in any list, mesh,
+    admin or member view.
 
 ---
 
