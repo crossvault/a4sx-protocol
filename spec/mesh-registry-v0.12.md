@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.26 (public Draft)
+# a4sx mesh registry — v0.12.27 (public Draft)
 
-> **Status: DRAFT v0.12.26 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.27 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -12887,6 +12887,52 @@ There is **no unsigned fallback**: a missing manifest, a missing signature or an
 the request (`manifest_unavailable`); the client never installs files it couldn't verify this way, also not on the
 person's local request. A client that can't verify releases (one shipped without release keys, or whose release
 origin serves no signed manifest) answers every request of this section `manifest_unavailable` and changes nothing.
+
+### 43.3a Bound binary-artefact manifest (normative, draft)
+
+When a release ships native per-platform client binaries alongside the base release manifest (§43.3), the release
+origin serves a companion **binaries manifest** (`a4sx-cli-binaries.json`) and its detached signature
+(`a4sx-cli-binaries.json.sig`), bound cryptographically to the verified base release manifest:
+
+- **Canonical form and closed field set:** The binaries manifest MUST be exact canonical ASCII JSON
+  (`sort_keys=True`, `separators=(",", ":")`, `ensure_ascii=True`, no trailing newline, bounded in size) whose
+  top-level object carries the exact closed field set
+  `{"alg", "binaries", "issued_at", "key_id", "release_manifest_sha256", "version"}`, with `alg` equal to `"RS256"`,
+  `version` a valid semantic version (§43.1), `issued_at` a UTC ISO-8601 timestamp, and `key_id` naming a pinned
+  production release key. Any unknown field, missing field, or non-canonical encoding MUST be refused.
+- **Domain-separated RS256 signatures (verify before parse):**
+  - The base release manifest is signed with RS256 over `a4sx-cli-release/v1\n` followed by the exact manifest bytes.
+  - The companion binaries manifest is signed with RS256 over `a4sx-cli-binaries/v1\n` followed by the exact
+    binaries-manifest bytes.
+  - The client MUST verify each signature against its pinned production trusted release keys **before** parsing any
+    JSON field of either document. A key marked as a test key MUST NEVER be compiled into a release client or
+    accepted as a trusted release key.
+- **Cryptographic binding to the base release manifest:** The verified binaries manifest MUST carry
+  `release_manifest_sha256` equal to the 64-character lowercase hex SHA-256 of the exact verified base release
+  manifest bytes, and `version` equal to the base release manifest's `version` (and to the requested exact target
+  version, if any). A mismatch refuses the update (`signature_invalid` / `file_mismatch`) before any binary is
+  downloaded.
+- **Per-target artefact entries (`1..12`):** `binaries` MUST be an object containing between `1` and `12` entries
+  keyed by `<os>-<arch>` (hyphen-separated, matching `(linux|macos|windows)-(x64|arm64)`). Each entry MUST have the
+  exact closed field set `{"sha256", "size", "url_path"}`:
+  - `sha256`: 64-character lowercase hex SHA-256 of the artefact bytes;
+  - `size`: integer byte length in `1..268435456` (256 MiB);
+  - `url_path`: an absolute path on the same release origin under `/cli/<version>/` with no `..` segments, of the
+    form `/cli/<version>/a4sx-<os>-<arch>.tar.gz` (`.zip` on `windows-*`).
+  The client MUST fetch the artefact only over HTTPS from its own configured release origin using `url_path`, verify
+  the downloaded bytes against `sha256` and `size` before replacement, and fail closed. A frozen (binary) client
+  MUST NEVER fall back to an unsigned update or to the script update path.
+- **Floor and downgrade checks before download:** The client MUST enforce its minimum version floor and downgrade
+  policy **before** downloading any binary artefact. Downgrades are refused by default; a local CLI invocation MAY
+  permit a downgrade only when explicitly requested (`--allow-downgrade`), and no flag may install a version below
+  the client's hard release floor.
+- **Mesh-triggered updates (§43.6):** An update triggered over the mesh (`update_req`, §43.6) MUST go through the
+  exact same signature, binding, floor, downgrade (never downgraded by a peer, §43.4), and artefact-hash checks.
+- **Serialised atomic replacement and rollback:** Updates to an install are serialised by an install-directory lock
+  held from before download through post-swap verification. On platforms where a running executable cannot be
+  unlinked in place (such as Windows), the client replaces the executable atomically via same-directory rename-aside
+  (keeping the previous executable for rollback, running a clean-environment bounded self-check on the new
+  executable, and restoring the previous executable if the self-check fails).
 
 ### 43.4 Who may trigger, and what (normative)
 

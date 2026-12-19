@@ -6,6 +6,25 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.27 — (in preparation) bound binary-artefact release manifest (§43.3a)
+
+Specifies the companion signed binary-artefact manifest (`a4sx-cli-binaries.json` + `.sig`) for native
+per-platform client binaries, bound cryptographically to the verified base release manifest (§43.3).
+
+Added
+- §43.3a: canonical ASCII JSON closed field set (`alg`, `binaries`, `issued_at`, `key_id`,
+  `release_manifest_sha256`, `version`); domain-separated RS256 signatures (`a4sx-cli-release/v1\n` and
+  `a4sx-cli-binaries/v1\n`) verified before JSON parsing against pinned production trusted release keys (no test
+  keys in release clients); `release_manifest_sha256` and `version` binding; `1..12` `<os>-<arch>` entries with
+  closed `{sha256, size, url_path}` (`1..268435456` bytes, same-origin `/cli/<version>/a4sx-<os>-<arch>.tar.gz` or
+  `.zip` on Windows, no `..`) over HTTPS with no unsigned or script-update fallback for frozen clients; pre-download
+  floor and downgrade checks (`--allow-downgrade`, hard release floor); identical checks for §43.6 mesh-triggered
+  updates; and install-directory locked atomic rename-aside replacement with clean-environment bounded self-check
+  and rollback.
+
+Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.27; `vectors/discovery-example-1.json`
+`protocol.version`: 0.12.27.
+
 ## v0.12.26 — (in preparation) Antigravity host profile (§41.H, §41.J)
 
 Defines the Antigravity native host adapter profile (`--harness-kind agy-attach`, capability `agy_attach`) on top
