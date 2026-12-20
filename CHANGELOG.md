@@ -6,6 +6,23 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.31 — (in preparation) erratum: §29.2 preset setup-code single-attempt invalidation and 15-minute reveal TTL
+
+Erratum to v0.12.11 / v0.12.14 clarifying single-attempt invalidation and post-reveal expiry for unattended setup codes
+(preset provisioning tokens and their cell codes, §29.2).
+
+Changed
+- §29.2: "A refusal spends nothing (v0.12.14)" applies to non-preset tokens only. For a preset token (an unattended
+  setup code), any request-caused `4xx` after the token verifies (`400 bad_field`, `400 bad_mesh_name`, `403
+  provisioning_token_wrong_mesh`, `409 cell_name_taken`, `400 launch_profile_not_found`, and request-caused `4xx` on
+  `POST /meshes/cells/redeem`) MUST immediately invalidate the token or cell code; `429` rate-limits/caps,
+  issuer/server-side refusals, and any `5xx` spend nothing and MUST NOT invalidate it.
+- §29.2: the first reveal of a preset token (e.g. `POST /meshes/machine-links/{link_id}/reveal`) MUST clamp its expiry
+  to `min(expires_at, first_revealed_at + 900 s)` (15 minutes), never extending an earlier expiry or subsequent reveals.
+
+Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.31; `vectors/discovery-example-1.json`
+`protocol.version`: 0.12.31.
+
 ## v0.12.30 — (in preparation) erratum: align §20.17 `target.harness` regex with §38.4
 
 Erratum to v0.12.28 / v0.12.29 aligning `target.harness` in §20.17 with §38.4's reported-harness identifier rule.

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.30 (public Draft)
+# a4sx mesh registry — v0.12.31 (public Draft)
 
-> **Status: DRAFT v0.12.30 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.31 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -6871,10 +6871,11 @@ the cell and every deny still apply.
 
 Anywhere else the token is refused before any route runs: 403 `provisioning_token_not_allowed`.
 
-**A refusal spends nothing (v0.12.14).** The token is counted, and the cell and its code are created, only in the
-step that answers `201`. Every `4xx` answer of the provision route comes before that step: the token stays as it was,
-and no cell or code is created. A client that gets no answer or a `5xx` can't tell, and treats the token as possibly
-spent and the cell as possibly reserved.
+**A refusal spends nothing (v0.12.14; non-preset tokens only, v0.12.31).** For a token without a `preset`, the token
+is counted, and the cell and its code are created, only in the step that answers `201`; every `4xx` answer of the
+provision route comes before that step, so the token stays as it was and no cell or code is created. A client that
+gets no answer or a `5xx` can't tell, and treats the token as possibly spent and the cell as possibly reserved. For a
+token with a `preset` (an unattended setup code), see "Single use and reveal expiry" below.
 
 **The client (v0.12.14).**
 - **The token's way in.** A client MUST take a provisioning token only from its standard input or from a file that
@@ -6946,10 +6947,26 @@ spent and the cell as possibly reserved.
   (§35.1) and its local stop (§35.4a) before it starts the harness, at every start, and MUST NOT start it while
   either holds. After a restart of the computer it MUST read the pause again from the registry first, and stays
   stopped while it can't (§35.4b, v0.12.12).
-- **Single use.** A second provision with the token answers `403 provisioning_token_used_up` like any spent token,
-  and a second redeem of its code the uniform `404 cell_code_not_found` (§19.4). Both emit
-  `mesh.provisioning_token.reuse_attempted {token_id, instance_id}` (the cell the token created; ids only), at most
-  once a minute per token.
+- **Single use and reveal expiry (v0.12.31).**
+  - **Invalidated on first redeem attempt (success or failure).** Once an active preset token is presented to
+    `POST /meshes/cells/provision`, any request-caused `4xx` answer after the token verifies (e.g., `400 bad_field`,
+    `400 bad_mesh_name`, `403 provisioning_token_wrong_mesh`, `409 cell_name_taken`, `400 launch_profile_not_found`)
+    MUST immediately invalidate the token (`status: "revoked"`, `cells_created` unchanged at `0`) before answering,
+    so no subsequent provision or preview can succeed (`401 provisioning_token_revoked` on provision; `404
+    provisioning_token_not_found` on preview). Likewise, any request-caused `4xx` on `POST /meshes/cells/redeem`
+    identifying an active cell code issued by a preset token MUST invalidate that cell code (`404 cell_code_not_found`
+    on retry). A `429` rate-limit or cap, an issuer/server-side refusal (such as `provisioning_token_issuer_inactive`
+    or `merge_pending`), and any `5xx` spend nothing and MUST NOT invalidate the preset token or cell code.
+    Non-spending `POST /meshes/cells/provision/preview` calls are not redeem attempts and do not invalidate the token.
+  - **15-minute expiry after reveal.** When a deployment reveals a preset token (e.g., `POST
+    /meshes/machine-links/{link_id}/reveal`), the first reveal MUST clamp the token's expiry to
+    `min(expires_at, first_revealed_at + 900 s)` (15 minutes). A reveal MUST NEVER extend an earlier `expires_at`,
+    and subsequent reveals MUST NOT extend the 15-minute window. Once past that deadline, an unused token answers
+    `401 provisioning_token_expired` on provision and `404 provisioning_token_not_found` on preview.
+  - **Reuse after success.** A second provision with a token that created its cell answers `403
+    provisioning_token_used_up` like any spent token, and a second redeem of its code the uniform `404
+    cell_code_not_found` (§19.4). Both emit `mesh.provisioning_token.reuse_attempted {token_id, instance_id}` (the
+    cell the token created; ids only), at most once a minute per token.
 - **Known limit.** A client of this version keeps the cell's key and its model access (a reasoning sign-in given on the
   machine, or its launch profile's token) under the same OS user as the agent. The agent, and anything else that
   runs as that user, can read them (§8.8).
