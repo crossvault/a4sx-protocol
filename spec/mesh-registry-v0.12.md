@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.28 (public Draft)
+# a4sx mesh registry — v0.12.29 (public Draft)
 
-> **Status: DRAFT v0.12.28 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.29 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -4295,7 +4295,7 @@ correlated without the id that opens the claim page.
 |---|---|
 | `mesh.cell.claim.started` | `{claim_ref}` (`mesh_id` null) |
 | `mesh.cell.claim.approved` | `{claim_ref, choice, instance_id}` (`mesh_id` the cell's mesh, null for standalone) |
-| `mesh.cell.claim.denied` | `{claim_ref, reason: "denied" \| "cell_gone" \| "code_mismatch"}` |
+| `mesh.cell.claim.denied` | `{claim_ref, reason: "denied" \| "cell_gone" \| "code_mismatch" \| "target_unavailable"}` |
 | `mesh.cell.claim.expired` | `{claim_ref}` |
 | `mesh.cell.attached` | `{instance_id, member_id}` (`mesh_id` the target) |
 | `mesh.cell.key.self_revoked` | `{instance_id, key_id}` (`mesh_id` the cell's, null for standalone) |
@@ -4314,6 +4314,7 @@ correlated without the id that opens the claim page.
 | 409 | `claim_used` | Approving or denying a claim that was already answered. | "This cell request has already been answered." |
 | 403 | `claim_code_mismatch` | Approving with a user code that isn't the claim's (`details.attempts_left`; the 5th ends the claim `denied`). | "That code doesn't match. Type the code your terminal shows." |
 | 409 | `cell_not_standalone` | Attaching or removing (here) the caller's own cell that is already in a mesh. | "This cell is already in a mesh. To use it in another mesh, remove it and add a new cell." |
+| 409 | `target_unavailable` | §20.17: approving a claim with `target_requested: true` whose in-memory `target` is gone (also ends the claim `denied` with `deny_reason: "target_unavailable"`). | "The target session details for this cell request are no longer available. Start it again from your terminal." |
 | 429 | `claim_ip_limit` | §20.3: the client's network already has its cap of pending claims (§6.2). | The §6.2 text. |
 
 Confirm page (§4.9, action `attach_cell`): title "Add the cell «{name}» to «{mesh}»?"; text "The computer that runs
@@ -4465,7 +4466,7 @@ approval page can show the person which local session they are attaching.
 - **Compatibility (normative for clients).** Older servers (spec `< 0.12.28`) reject unknown fields on
   `POST /meshes/cells/claim` with `400 bad_field` (§20.3). A CLI MUST send `target` **only** when the server advertises
   protocol spec version `>= 0.12.28` (for example via `protocol.version` in `/.well-known/a4sx.json`, §39). Otherwise
-  the CLI MUST attach without `target`, and the approval page shows no target line.
+  the CLI MUST NOT send `target`; it MAY attach without it (the approval page shows no target line) or refuse.
 - **Request schema (`POST /meshes/cells/claim`, §20.3).** `target` is optional (`null` or omitted means no target). A
   non-object value answers `400 bad_field` (`details.field: "target"`). `target` is a **closed** object; any unknown
   key answers `400 bad_field` (`details.field: "target.<field>"`). Allowed fields:
@@ -4500,6 +4501,14 @@ approval page can show the person which local session they are attaching.
   - **Claim-only lifetime; immediate deletion.** The `target` fields live **only** with the pending claim record and
     MUST be **deleted immediately** when the claim is approved, refused/denied, or expired. They MUST NOT be copied onto
     the resulting cell/instance record and MUST NOT remain stored until the 24-hour claim-row sweep (§20.10).
+  - **In-memory storage and `target_requested` / `target_unavailable` (v0.12.29).** When `target` is kept in memory
+    only, the server persists **only** a boolean `target_requested: true` on the claim (never the `target` fields). If
+    `target_requested` is `true` and the in-memory `target` is gone (for example after a server restart),
+    `GET /me/mesh/claims/{claim_id}` MUST surface `self_reported.target_unavailable: true` (next to the other
+    self-reported fields), the approval UI MUST NOT render Approve (Deny stays), and
+    `POST /me/mesh/claims/{claim_id}/approve` MUST refuse with HTTP `409` (`error: "target_unavailable"`) and end the
+    claim as `denied` with `deny_reason: "target_unavailable"` (event `mesh.cell.claim.denied {claim_ref, reason:
+    "target_unavailable"}`) so the CLI poll sees a clean end.
   - **No logs, analytics, events, or audit exports.** `target` fields MUST NEVER be written to access logs, application
     logs, analytics, telemetry, events (§20.11), or account/audit exports (§20.9, §13.3).
   - **Visibility.** `target` (including `cwd`) is served only on the pending claim read `GET /me/mesh/claims/{claim_id}`
@@ -12581,7 +12590,9 @@ live-attach adapter MUST NOT add any path around them.
 #### 41.I.3 Multi-session isolation, persistence, and permission-mode honesty
 
 1. **Persistent bindings (`bindings.json`) and live process map (`sessions.json`).** `bindings.json` maps permanent
-   host `session_id -> (cell, mesh_id, instance_id, cwd)` (latest bind wins: a cell is bound to at most one session).
+   host `session_id -> (cell, mesh_id, instance_id, cwd, harness?)`, where the optional local `harness` field
+   identifies the attached harness adapter (for example `"agy-attach"`, `"claude-attach"`; omitted on legacy records)
+   (latest bind wins: a cell is bound to at most one session).
    Lifecycle hooks (`a4sx cc-plugin hook session-start|session-end`) register `(host_pid, proc_start) -> (session_id,
    fork, seq, cc_config)` in `sessions.json`, where `cc_config` is the session's own host config directory. The
    session's permission mode, as its prompt and turn-end hooks last saw it, is kept apart in

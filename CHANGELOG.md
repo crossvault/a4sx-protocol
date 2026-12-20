@@ -6,6 +6,26 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.29 — (in preparation) erratum: `target_unavailable`, older-server `target` wording, and `bindings.json` `harness` (§20.17, §41.I.3)
+
+Erratum to v0.12.28 clarifying in-memory `target` loss on claim approval, older-server CLI compatibility wording, and
+the optional local `harness` field on `bindings.json` records.
+
+Changed
+- §20.17: when `target` is kept in memory only, the server persists only a boolean `target_requested: true` on the
+  claim (never the `target` fields); if the in-memory `target` is gone (e.g. after a server restart),
+  `GET /me/mesh/claims/{claim_id}` surfaces `self_reported.target_unavailable: true`, the approval UI omits Approve
+  (Deny stays), and `POST /me/mesh/claims/{claim_id}/approve` refuses with HTTP `409` (`error: "target_unavailable"`)
+  and ends the claim as `denied` with `deny_reason: "target_unavailable"` (`mesh.cell.claim.denied` reason
+  `"target_unavailable"`, §20.11, §20.12).
+- §20.17: older-server (`< 0.12.28`) client compatibility wording updated from "MUST attach without `target`" to
+  "MUST NOT send `target`; it MAY attach without it or refuse".
+- §41.I.3: documents the optional local `harness` field (e.g. `"agy-attach"`, `"claude-attach"`) on `bindings.json`
+  records.
+
+Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.29; `vectors/discovery-example-1.json`
+`protocol.version`: 0.12.29.
+
 ## v0.12.28 — (in preparation) generalised `instructors`, browser-authorized remote bootstrap, and claim `target` metadata (§20.16, §20.17, §34.20, Appendix A)
 
 Generalises `instructors` (`0..8` active same-owner cells, separate from traffic/flow rules) from provisioned
