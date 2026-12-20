@@ -6,6 +6,20 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.33 — (in preparation) §19.2 / §29.2 preset unredeemed reservation expires with its cell code (no +24 h grace)
+
+Follow-up to v0.12.32 (§19.2, §29.2) releasing a never-redeemed preset reservation's cell name as soon as its cell code
+expires, so retrying with a fresh setup link and the same name works without waiting 24 hours.
+
+Changed
+- §19.2 & §29.2: an expired, never-redeemed reservation from a **preset** provisioning token expires immediately when
+  its cell code's `expires_at` passes (60 minutes from provision, no +24 h grace), becoming `revoked`
+  (`revoked_reason: expired`) and releasing its cell name. Once redeemed, a preset cell keeps the normal +24 h
+  registration grace. Non-preset reservations keep the +24 h grace unchanged.
+
+Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.33; `vectors/discovery-example-1.json`
+`protocol.version`: 0.12.33.
+
 ## v0.12.32 — (in preparation) §29.2 preset reserved cell code 60-minute TTL and `mesh.provisioning_token.spent` event
 
 Follow-up to v0.12.31 (§29.2) giving preset reserved cell codes an independent 60-minute TTL from provision and

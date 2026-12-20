@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.32 (public Draft)
+# a4sx mesh registry — v0.12.33 (public Draft)
 
-> **Status: DRAFT v0.12.32 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.33 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -3765,12 +3765,14 @@ member gone, key revoked, account erased, or `expired`).
 - It can't mint (it has no key) and is never served to peers or listed in the member roster. Its presence is
   `offline`. `GET /meshes/{mesh_id}/instances` lists it to the mesh's admins and its own member, like a pending one.
 - **Expiry.** A reserved cell whose code was **never redeemed** expires at the code's `expires_at` **plus 24
-  hours**: it becomes `revoked` (`revoked_reason: expired`) and `mesh.cell.expired` is logged. Until then a
-  redemption answers `410 cell_code_expired`. A cell whose code was redeemed (or whose claim key was collected) but
-  whose session never registered expires at the same time as an unredeemed one: 24 hours after its code or claim
-  window ended. It becomes `revoked` (`revoked_reason: expired`), `mesh.cell.expired` is logged, and its unused cell
-  key is revoked. To use that computer again, add the cell anew (a new code or claim). The expiry sweep runs only
-  while the flag is on (§15).
+  hours** — except a never-redeemed reservation from a **preset** provisioning token (§29.2, v0.12.33), which expires
+  immediately at its cell code's `expires_at` (no +24 h grace), releasing its cell name so a retry with a fresh setup
+  link and the same name succeeds: it becomes `revoked` (`revoked_reason: expired`) and `mesh.cell.expired` is logged.
+  Until then a redemption answers `410 cell_code_expired`. A cell whose code was redeemed (or whose claim key was
+  collected) — including a redeemed preset cell — but whose session never registered expires 24 hours after its code
+  or claim window ended. It becomes `revoked` (`revoked_reason: expired`), `mesh.cell.expired` is logged, and its
+  unused cell key is revoked. To use that computer again, add the cell anew (a new code or claim). The expiry sweep
+  runs only while the flag is on (§15).
 - Retention: a revoked one follows the revoked-instance row (§12.3).
 - Older clients: an unknown status is "not usable yet" (§17.11).
 
@@ -6970,12 +6972,15 @@ token with a `preset` (an unattended setup code), see "Single use and reveal exp
     `min(expires_at, first_revealed_at + 900 s)` (15 minutes). A reveal MUST NEVER extend an earlier `expires_at`,
     and subsequent reveals MUST NOT extend the 15-minute window. Once past that deadline, an unused token answers
     `401 provisioning_token_expired` on provision and `404 provisioning_token_not_found` on preview.
-  - **Reserved cell code TTL independent of setup token (v0.12.32).** Once `POST /meshes/cells/provision` succeeds
-    for a preset token, the reserved cell code (`a4sx_mcc_…`) it mints gets its own TTL of **60 minutes (`3 600 s`)
-    from provision** (or the requested `ttl_s` if explicitly supplied within `300..3 600`), independent of the setup
-    token's remaining lifetime (e.g., the cell code stays redeemable for its full 60 minutes even after the setup
-    token's 15-minute post-reveal window elapses). Non-preset provisioning tokens keep clamping cell code TTL to the
-    token's remaining lifetime.
+  - **Reserved cell code TTL independent of setup token (v0.12.32; updated v0.12.33).** Once `POST
+    /meshes/cells/provision` succeeds for a preset token, the reserved cell code (`a4sx_mcc_…`) it mints gets its own
+    TTL of **60 minutes (`3 600 s`) from provision** (or the requested `ttl_s` if explicitly supplied within
+    `300..3 600`), independent of the setup token's remaining lifetime (e.g., the cell code stays redeemable for its
+    full 60 minutes even after the setup token's 15-minute post-reveal window elapses). If that reserved cell code
+    expires **never redeemed**, the reservation itself expires at the same time (no +24 h grace, §19.2), releasing the
+    cell name immediately so a retry with a fresh setup link and the same name succeeds; once redeemed, the cell keeps
+    the normal +24 h registration grace. Non-preset provisioning tokens keep clamping cell code TTL to the token's
+    remaining lifetime.
   - **Reuse after success.** A second provision with a token that created its cell answers `403
     provisioning_token_used_up` like any spent token, and a second redeem of its code the uniform `404
     cell_code_not_found` (§19.4). Both emit `mesh.provisioning_token.reuse_attempted {token_id, instance_id}` (the
