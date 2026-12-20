@@ -6,6 +6,37 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.34 — (in preparation) §41.K Claude Desktop host profile and generic `mcp-attach` proxy kind
+
+Adds the generic pull-style `mcp-attach` proxy kind (with explicit `harness` display field) and the normative `§41.K`
+Claude Desktop host profile covering both the native Electron Chat tab and the embedded Code tab.
+
+Added
+- §41.K.1: generic `--harness-kind mcp-attach` proxy kind (capability `mcp_attach`) shared by pull-style MCP harnesses
+  (`claude-desktop`, `cursor`, `codex`) with an explicit `harness` display field (matching §38.4 / §20.17), reserving
+  distinct proxy kinds (`claude-attach`, `agy-attach`, `opencode-acp`) strictly for differing delivery semantics.
+  Defines normative host MCP config mutation rules: interactive `y/N` owner consent (`--yes` for scripts), symlink
+  refusal, atomic merge preserving unrelated entries, timestamped backup + restore/uninstall path, zero secrets in
+  host config, and install digest recording.
+- §41.K.2: Claude Desktop two-surface model (Chat tab via `claude_desktop_config.json` + `mcp-attach` / `cd-plugin mcp`
+  vs Code tab via `claude-attach` with `entrypoint: "claude-desktop"`), disjoint `bindings.json` non-collision,
+  Chat-tab binding resolution, and non-blocking browser-only §20 claim (no secrets in argv/prompts).
+- §41.K.3: pull-first MCP tool contract (`status`, `list_peers`, `send_message`, `read_inbox`, `read_message`),
+  private durable per-cell inbox store (64 messages / 256 KiB cap, survives restarts, purged on `uninstall` /
+  `cell forget`), `rcpt` `inbox` semantics, and optional zero-body wake notifications (MCP JSON-RPC notifications / OS
+  toast).
+- §41.K.4: one-proxy-per-cell supervision, single-flight `proxyStarter` self-healing respecting the `stopped` sentinel,
+  and normative minimum `a4sx cell diagnose` checks.
+- §41.H: informative `claude-desktop` (Chat tab, `mcp-attach`) row (measurement pending).
+
+Changed
+- §38.4: added `claude-desktop` and `cursor` to the known reported `harness` id examples.
+- §41.I.3: documented optional `proxy_kind` alongside `harness` on `bindings.json` records for generic `mcp-attach`
+  bindings.
+
+Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.34; `vectors/discovery-example-1.json`
+`protocol.version`: 0.12.34.
+
 ## v0.12.33 — (in preparation) §19.2 / §29.2 preset unredeemed reservation expires with its cell code (no +24 h grace)
 
 Follow-up to v0.12.32 (§19.2, §29.2) releasing a never-redeemed preset reservation's cell name as soon as its cell code

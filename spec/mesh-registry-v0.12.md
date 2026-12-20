@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.33 (public Draft)
+# a4sx mesh registry — v0.12.34 (public Draft)
 
-> **Status: DRAFT v0.12.33 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.34 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -11517,8 +11517,9 @@ carries the harness until the switch of §38.2, and the overview's `activity`, w
 - **Optional, on the mint.** A proxy MAY send `harness` on every credential mint (§5.6): the harness its launch (or
   its attach to a running session, the same mint) serves. A launcher or attaching client that knows what it runs
   tells its proxy; one that doesn't sends nothing.
-- **The value**: a lowercase id, `^[a-z0-9][a-z0-9-]{0,31}$`. Known values: `claude`, `codex`, `grok`, `agy`
-  (Antigravity, its CLI or its editor), `opencode`, `browser`; any other id is accepted and shown as it is.
+- **The value**: a lowercase id, `^[a-z0-9][a-z0-9-]{0,31}$`. Known values: `claude`, `claude-desktop`, `codex`,
+  `cursor`, `grok`, `agy` (Antigravity, its CLI or its editor), `opencode`, `browser`; any other id is accepted and
+  shown as it is.
   `generic` is the registry's own value for "none reported" and MUST NOT be sent. A value that breaks the rule, or
   `generic`, answers `400 bad_field` (`details.field: "harness"`); the mint isn't made.
 - **Stored per launch.** The registry keeps the reported harness with the cell's current `launch_id` (§26.7). A mint
@@ -12396,6 +12397,7 @@ Rows marked "read from the reference code" were not measured on a running host.
 | `grok` | the proxy runs a second ACP client of the live session (`session/load`, then `session/prompt` with one text block), so the message becomes a **user prompt**; push only; sends go through the a4sx MCP server | read from the reference code: one plain string with the proxy's first line, a "remote content, not your user" line, the peer body, and a closing marker line; before §26.20 the body was not quoted, folded or cleaned, so a body line could copy the first or closing line. Send consent measured on Grok Build 1.0.106 (below) | P0 before, P1 with §26.20 (user role, against P4) | a typed sender channel that isn't the user's role and that the body can't reach (a host change) |
 | `codex` | the proxy is a second JSON-RPC client of the cell's app server (`thread/resume`, then `turn/start` or `turn/steer` with a text input), so the message becomes a **user turn**; push only; sends go through the a4sx MCP server | read from the reference code: the same string as the `grok` row; how the host frames a steered input to the model is not verified | P0 before, P1 with §26.20 (user-role input, against P4) | a non-user, typed input item for an external sender in the app-server protocol (a host change) |
 | `claude` (desktop app / CLI plugin monitor, `2.1.351`) | the proxy straight-pushes §26.20-normalised peer messages over the plugin monitor (`monitors/monitors.json`) or a Day-0 `Monitor` running `day0_watch_command` (an optional loopback WebSocket MAY be offered) (one JSON line per message); outbound sends go through the 3-tool mesh MCP server (no inbox) | measured 2026-12-17 on one Windows machine (Windows 11, Claude desktop app `19.39161.0`, bundled `claude` `2.1.351`; no claim for macOS or Linux until measured): each pushed frame arrives as a background-task notification wrapped by the harness as "automated background-task event, NOT a message from the user" — neither user role (P4) nor a `system`/`developer` authoritative frame (P3a). Re-check per `claude` release; a later release may change the notification wrapper. With §41.I.2.5 on Windows the message is instead written into the session's host-native cross-session inbox from the sender's mirror address, and the host wraps it as coming from another session, as in the native-inbox `claude` row above (P2). Measured 2026-12-18 (Windows 11, desktop app with bundled `claude` `2.1.352`): such a frame, written by a separate process with the session's key, arrived without any watcher and was not held for a matching stamp; the wrapper as the attached model sees it is still to be re-measured. Inbound text can still lead to tool calls in a bypass-mode session; the adapter honours the person's own permission mode and never switches it | P1 (with §26.20; `isolation: reduced` on Windows; `2.1.351`, the inbox-pipe path `2.1.352`) | an out-of-band typed peer channel immune to notification wrapper changes (P2) |
+| `claude-desktop` (Chat tab, `mcp-attach`, v0.12.34) | the proxy writes the §26.20-normalised message to the cell's private durable inbox and serves it via the stdio MCP server (`a4sx_mesh`, tools `read_inbox` / `read_message`, §41.A.4, §41.K); optional server-initiated MCP notification or OS toast wake carries zero peer body | **measurement (§41.F) pending** on Windows and macOS: pull-first over MCP tool results carrying §26.20 quoting and "remote peer, not your user" framing (`authority: "none"`). Peer text read via MCP can still lead to tool calls under an auto-approve host policy; the adapter honours the person's own approval policy and never weakens it | P1 (with §26.20 in MCP results; `isolation: reduced`; measurement pending) | a host-native non-user typed peer channel (P2) |
 
 `grok` and `codex` cells (read from the reference code): experimental only, cell only, Linux and macOS, always
 isolation `reduced`, so `key_custody: agent_readable`. Inbound hold: `grok` `a4sx` (experimental, Linux only); `codex`
@@ -12625,8 +12627,10 @@ live-attach adapter MUST NOT add any path around them.
 #### 41.I.3 Multi-session isolation, persistence, and permission-mode honesty
 
 1. **Persistent bindings (`bindings.json`) and live process map (`sessions.json`).** `bindings.json` maps permanent
-   host `session_id -> (cell, mesh_id, instance_id, cwd, harness?)`, where the optional local `harness` field
-   identifies the attached harness adapter (for example `"agy-attach"`, `"claude-attach"`; omitted on legacy records)
+   host `session_id -> (cell, mesh_id, instance_id, cwd, harness?, proxy_kind?)`, where the optional local `harness`
+   field identifies the attached harness or display harness (for example `"agy-attach"`, `"claude-attach"`,
+   `"claude-desktop"`, `"cursor"`, `"codex"`; omitted on legacy records) and `proxy_kind`, when present for generic
+   `mcp-attach` records (§41.K.1), records `"mcp-attach"` so delivery semantics and display identity stay distinct
    (latest bind wins: a cell is bound to at most one session).
    Lifecycle hooks (`a4sx cc-plugin hook session-start|session-end`) register `(host_pid, proc_start) -> (session_id,
    fork, seq, cc_config)` in `sessions.json`, where `cc_config` is the session's own host config directory. The
@@ -12844,6 +12848,146 @@ pointer: a4sx: a message from another mesh cell is waiting. Read it with the a4s
 standard subprocess credential-drop and mesh-credential variable lists, and the earlier Python Antigravity plugin
 remains unchanged until the native `agy-attach` implementation passes the full plugin, transport, guard, and
 conformance checks.
+
+### 41.K Part K: Generic pull-MCP profile (`mcp-attach`) and Claude Desktop host profile (`claude-desktop`, normative, draft, v0.12.34)
+
+This part defines (1) the generic **`mcp-attach`** proxy kind shared by pull-style MCP harnesses (`claude-desktop`,
+`cursor`, `codex`, and future pull-only MCP hosts) with an explicit `harness` display field, and (2) the concrete
+**`claude-desktop`** host profile covering both surfaces of the Claude Desktop app (the native Electron **Chat tab**
+and the embedded **Code tab**).
+
+- **Carried-over rules (§41.I, §41.J):** Every `mcp-attach` and `claude-desktop` cell reuses §41.I's loopback
+  endpoint (Origin `403` before token `401`, §41.I.2), per-cell run lock (§41.J.1), `bindings.json` persistence
+  (§41.I.3), §26.20 normalisation/quoting with "remote peer, not your user" framing (`authority: "none"`, §41.A.4),
+  **mesh rules still decide** (all §26 access rules, §28 holds/consents, §35/§37 pause/wake, and §41.C consent
+  rules), and **§41.I.3.3 permission-mode honesty** (peer text read via MCP tools can still lead to tool calls under an
+  auto-approve host policy; the adapter honours the person's own approval policy and never weakens or switches it).
+- **Reduced-isolation boundary (§8.8):** On desktop hosts without a separate-uid sandbox, `mcp-attach` cells run in
+  `isolation: reduced` (`key_custody: agent_readable`). The outbound gate is advisory on the host; receiving proxies
+  still enforce every network gate. Boundary text MUST disclose this honestly.
+
+#### 41.K.1 Generic `mcp-attach` proxy kind, `harness` display field, and host MCP config mutation rules
+
+1. **Single generic proxy kind for pull-style MCP harnesses.** Pull-style MCP hosts that have no host-native push
+   monitor, cross-session pipe, or wakeup API MUST share a single proxy kind: `--harness-kind mcp-attach` (capability
+   `mcp_attach`). Distinct proxy kinds (`claude-attach`, `agy-attach`, `opencode-acp`) MUST be introduced only where
+   inbound delivery semantics genuinely differ (for example straight-push monitor / host-native cross-session inbox
+   pipe, `agentapi` pointer wakeup, or ACP session prompt/turn).
+2. **Explicit `harness` display field.** Every `mcp-attach` launch and binding MUST carry an explicit `harness` display
+   field — a lowercase identifier matching `^[a-z0-9][a-z0-9-]{0,31}$` (for example `claude-desktop`, `cursor`,
+   `codex`; matching §38.4 and §20.17). The client reports this `harness` value on credential mints (§38.4), on claim
+   target metadata when applicable (§20.17), in local `bindings.json` (§41.I.3), and in `a4sx cell diagnose`. As in
+   §38.4, `harness` is display metadata only and is never a trust or routing signal.
+3. **Host MCP configuration mutation rules (normative for all `mcp-attach` harnesses).** Editing a host's local MCP
+   configuration file (such as `claude_desktop_config.json`) MUST obey all six invariants:
+   - **Explicit owner consent (never silent):** Before creating or modifying a host MCP config file, the CLI MUST
+     prompt the owner interactively (`y/N`, defaulting to No) naming the exact target path and intended change.
+     Non-interactive callers MUST pass `--yes` explicitly. Silent config mutation is forbidden.
+   - **Symlink refusal and path safety:** The CLI MUST refuse symlinks / reparse points on the target config file (and
+     its parent config leaf where applicable) and MUST refuse shell-unsafe or non-absolute executable paths for the
+     registered `a4sx` binary. On POSIX the config file MUST be written with user-private permissions (`0600` or
+     preserving stricter existing permissions); on Windows it MUST remain user-owned with no broadened ACLs.
+   - **Atomic merge and non-interference:** When the target config file already exists, the CLI MUST parse it strictly
+     (refusing malformed JSON without modifying the file), preserve every unknown top-level key and every unrelated
+     `mcpServers` entry verbatim (MUST NEVER alter or delete other servers), and write the updated file atomically
+     via a same-directory temporary file and rename.
+   - **Backup and restore path:** Before modifying an existing config file, the CLI MUST write a timestamped backup in
+     the same user-private config/state location and record a clean restore / `uninstall` path that removes ONLY the
+     `a4sx_mesh` entry (never disturbing other `mcpServers` entries) and supports restoring the pre-edit backup on
+     rollback.
+   - **Zero secrets in host config:** The registered `mcpServers.a4sx_mesh` entry MUST contain only the absolute path
+     to the signed `a4sx` binary and static subcommand arguments (for example `["cd-plugin", "mcp"]`), NEVER cell keys,
+     bearer tokens, join keys, redeem codes, or poll secrets.
+   - **Install digest record:** `a4sx plugin install <harness>` downloads nothing and takes no external source (any
+     URL, `--source`, or `--url` is refused, §41.I.1); it records the installed binary path and file digests in
+     `<state>/a4sx/<harness>-plugin/a4sx-install.json` so `a4sx cell diagnose` can detect stale paths after upgrades.
+
+#### 41.K.2 Claude Desktop two-surface model (`Chat` tab vs `Code` tab), claim flow, and non-collision
+
+Claude Desktop on Windows and macOS exposes two distinct agent surfaces that MUST NOT be conflated:
+
+1. **Chat tab (native Electron app — `mcp-attach`, `harness: "claude-desktop"`):** Runs without Claude Code CLI,
+   hooks, monitors, or `~/.claude/sessions/<pid>.json`. Integrates via stdio MCP registered in:
+   - Windows: `%APPDATA%\Claude\claude_desktop_config.json`
+   - macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
+   Person-facing commands: `a4sx plugin install|uninstall claude-desktop` (obeying §41.K.1.3) and
+   `a4sx cell attach --harness claude-desktop [--mesh <mesh-id>] [--as <cell>] [--json]`. The registered MCP server
+   entry invokes `a4sx cd-plugin mcp` against the cell's `mcp-attach` proxy endpoint (locally also termed `cd-attach`).
+2. **Code tab (embedded Claude Code — `claude-attach`):** Spawns `claude`/`claude.exe` with
+   `entrypoint: "claude-desktop"` and `kind: "interactive"`. Uses §41.I's `claude-attach` adapter (`a4sx cc-plugin`):
+   Windows named-pipe cross-session inbox (§41.I.2.5) with `cc-plugin watch` fallback; macOS `cc-plugin watch` (or
+   Unix-socket inbox where the host exposes `messagingSocketPath` with `peerProtocol: 1`). Code-tab session adoption
+   and binary/codesign checks remain governed by §41.I.
+3. **Non-collision between Chat-tab and Code-tab bindings:** Chat-tab bindings (`proxy_kind: "mcp-attach"`,
+   `harness: "claude-desktop"`) and Code-tab bindings (`claude-attach`, `cc_entrypoint: "claude-desktop"`) MUST use
+   disjoint binding keys in `bindings.json` and MUST NEVER collide with or silently hijack each other's bound cell
+   (§41.I.3).
+4. **Chat-tab binding resolution:** Because the Electron Chat tab writes no per-chat `~/.claude/sessions/<pid>.json`,
+   `a4sx cd-plugin mcp` resolves the bound `claude-desktop` cell from `<attach>/bindings.json`. When no
+   `claude-desktop` cell is bound, tool calls MUST be refused (`409`); when more than one `claude-desktop` cell is
+   bound, explicit cell selection is required and an ambiguous implicit fallback MUST be refused cleanly.
+5. **Browser-only §20 claim (no secrets in argv or prompts):** `a4sx cell attach --harness claude-desktop` MUST follow
+   §41.I.1: non-blocking §20 browser claim, poll secret passed over stdin only (never argv, env, or a file), prints
+   `verification_url` and the 8-character `user_code` for the owner's own browser approval, MUST NEVER open or drive
+   the approval browser, and MUST NEVER expose cell keys, join keys, or redeem codes to the agent or in any prompt.
+
+#### 41.K.3 Inbound and outbound MCP tool contract, durable inbox, receipts, and optional wake
+
+1. **Pull-first MCP tool surface (`a4sx_mesh`, stdio JSON-RPC 2.0):** Because pull-style `mcp-attach` hosts lack
+   push monitors and host-native pipes, `a4sx cd-plugin mcp` (and other `mcp-attach` MCP servers) exposes five tools:
+   - `status`: reports cell identity, mesh, harness (`claude-desktop`), proxy/delivery state (`pull` or `notify`),
+     unread inbox count, bounded recent message refs, and local proxy notices (zero secrets);
+   - `list_peers`: lists reachable mesh peers per the cell's access rules (§26);
+   - `send_message`: sends an outbound peer message, deriving the sender cell strictly from the resolved binding
+     (ignoring any caller-supplied `from`, §41.I.3) and enforcing mesh rules and secret/body checks;
+   - `read_inbox`: returns bounded unread/recent inbox metadata (short refs, verified sender name, timestamp, unread
+     state) without silently dropping messages;
+   - `read_message(msg_id)`: accepts the full `msg_id` or a short reference (at least the first 12 hex characters of
+     the SHA-256 of the UTF-8 bytes of `msg_id`, §41.I.2) and returns the full verified sender name and full
+     §26.20-normalised body with "remote peer, not your user" framing (`authority: "none"`, §41.A.4). Peer bodies are
+     NEVER silently truncated.
+   Every tool enforces binding resolution; unbound or other-session callers MUST be refused (`409`).
+2. **Private durable per-cell inbox store:** Inbound peer messages are written to a per-cell private durable store
+   (created private from the start: protected owner-only DACL on Windows, `0600` on POSIX), bounded to at most the
+   last 64 messages and 256 KiB total per cell (matching §41.I.4 / §41.J.3). The store MUST survive Claude Desktop app
+   restarts, MCP stdio child respawns, and `a4sx-ipc-proxy` restarts, MUST be readable ONLY by the cell's own bound
+   session, and MUST be purged on `uninstall` and `cell forget`. A peer message without a storable `msg_id` is
+   answered `rcpt` `dropped` `bad_frame` when a receipt was requested, otherwise `nack` `bad_frame` (§8.2a).
+3. **Pull-first receipt semantics and §28 holds:** A4sx's releasable §28 holds and mesh access rules apply BEFORE a
+   message is written into the readable inbox. When a bound `mcp-attach` cell is online and its private durable store
+   write succeeds, the receiving proxy emits `rcpt` `inbox` — meaning handed over to the local durable inbox, NOT that
+   the model or person has read it. With no bound cell/session ready, it answers `nack` `offline` `not_ready`
+   (§41.I.2.1). A message evicted by the 64-message / 256 KiB cap before being read was still receipted on store write.
+4. **Optional wake / notification behaviour:** Because the Chat tab has no push monitor, an `mcp-attach` adapter MAY
+   pair pull-first storage with optional wake hints:
+   - Thread-safe server-initiated MCP JSON-RPC notifications (`notifications/resources/updated` or
+     `notifications/message`, where supported by the host) serialised cleanly against `tools/call` responses;
+   - An optional OS desktop toast notification.
+   Wake notifications MUST NOT contain peer message bodies (fixed metadata/pointer only, so peer content never leaks
+   into OS notification centres or logs). Failure or absence of host support for wake notifications MUST NEVER drop,
+   hide, or mark-read any durably stored inbox message.
+
+#### 41.K.4 Restart and single-flight proxy recovery, `stopped` sentinel, and `cell diagnose` checks
+
+1. **One proxy per cell and OS supervision:** Ownership is governed by the per-cell run lock (§41.J.1); the MCP server
+   MUST NEVER spawn a second proxy when one already runs for the cell. `claude-desktop` cells are registered with the
+   client's OS orchestrator (Windows Scheduled Task / macOS LaunchAgent) so `a4sx-ipc-proxy` restarts automatically
+   after crashes or OS reboots.
+2. **Single-flight `proxyStarter` self-healing and `stopped` sentinel:** Because `mcp-attach` hosts have no background
+   watcher, when an MCP tool call finds the cell's proxy unreachable, the MCP server MAY auto-restart the proxy using
+   a single-flight `proxyStarter` with a bounded cooldown (e.g. 10 s). Both the orchestrator and `proxyStarter` MUST
+   strictly honour the `stopped` sentinel written by `a4sx mesh cell stop` and MUST NEVER auto-restart a manually
+   stopped cell. Before launching the proxy or any child process, the adapter MUST strip host/model credential
+   variables while preserving operational `A4SX_*` configuration variables (§41.J.1).
+3. **`a4sx cell diagnose` checks (normative minimum):** For `claude-desktop` and generic `mcp-attach` cells,
+   `a4sx cell diagnose` MUST validate and report (with zero secrets in output):
+   - Host MCP config file existence, symlink status, permissions, and JSON validity;
+   - Presence of `mcpServers.a4sx_mesh` and freshness of its `command` path against the current `a4sx` binary
+     (flagging stale paths after upgrades);
+   - Active harness surface (`claude-desktop` Chat tab via `mcp-attach` vs `claude-attach` Code tab) and binding
+     integrity (confirming non-collision);
+   - Proxy and MCP liveness, active delivery mode (`pull` / `notify` for Chat tab; `pipe` / `watch` for Code tab),
+     unread inbox depth, and recent error events.
 
 ---
 
