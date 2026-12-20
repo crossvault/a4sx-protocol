@@ -6,6 +6,27 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.32 — (in preparation) §29.2 preset reserved cell code 60-minute TTL and `mesh.provisioning_token.spent` event
+
+Follow-up to v0.12.31 (§29.2) giving preset reserved cell codes an independent 60-minute TTL from provision and
+emitting a definer-visible spent event when a preset setup code is invalidated by a request-caused `4xx`.
+
+Added
+- §29.2: `mesh.provisioning_token.spent {token_id, reason_code}` emitted in the token's mesh (ids and error code only)
+  whenever a preset token or its cell code is invalidated by a request-caused `4xx` attempt (not emitted on `429`,
+  issuer/server-side refusals, or `5xx`).
+
+Changed
+- §29.2: a reserved cell code minted by `POST /meshes/cells/provision` for a preset token gets its own **60-minute TTL
+  (`3 600 s`) from provision** (or the explicitly requested `ttl_s` within `300..3 600`), independent of the setup
+  token's remaining lifetime. Non-preset tokens keep clamping cell code TTL to the token's remaining lifetime.
+- §29.2: aligned the request-caused vs server-state example lists (`launch_profile_not_found` and
+  `provisioning_token_mesh_ambiguous` are server-state refusals that spend nothing; `credential_detected` on redeem is
+  a request-caused `400` that invalidates the preset cell code).
+
+Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.32; `vectors/discovery-example-1.json`
+`protocol.version`: 0.12.32.
+
 ## v0.12.31 — (in preparation) erratum: §29.2 preset setup-code single-attempt invalidation and 15-minute reveal TTL
 
 Erratum to v0.12.11 / v0.12.14 clarifying single-attempt invalidation and post-reveal expiry for unattended setup codes
