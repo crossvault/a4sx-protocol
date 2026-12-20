@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.34 (public Draft)
+# a4sx mesh registry — v0.12.35 (public Draft)
 
-> **Status: DRAFT v0.12.34 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.35 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -12953,6 +12953,11 @@ Claude Desktop on Windows and macOS exposes two distinct agent surfaces that MUS
    restarts, MCP stdio child respawns, and `a4sx-ipc-proxy` restarts, MUST be readable ONLY by the cell's own bound
    session, and MUST be purged on `uninstall` and `cell forget`. A peer message without a storable `msg_id` is
    answered `rcpt` `dropped` `bad_frame` when a receipt was requested, otherwise `nack` `bad_frame` (§8.2a).
+   - **Inbox fairness (eviction order, `SHOULD`, v0.12.35):** When enforcing the 64-message or 256 KiB cap,
+     implementations SHOULD evict the oldest **read** messages first; among **unread** messages, implementations
+     SHOULD evict the oldest unread message of the sender currently holding the largest unread share (by message count
+     when enforcing the count cap, or by bytes when enforcing the byte cap), so that no single sender can monopolize
+     more than half of the unread slots or unread bytes or evict other peers' unread messages.
 3. **Pull-first receipt semantics and §28 holds:** A4sx's releasable §28 holds and mesh access rules apply BEFORE a
    message is written into the readable inbox. When a bound `mcp-attach` cell is online and its private durable store
    write succeeds, the receiving proxy emits `rcpt` `inbox` — meaning handed over to the local durable inbox, NOT that
@@ -13288,6 +13293,60 @@ origin serves a companion **binaries manifest** (`a4sx-cli-binaries.json`) and i
   unlinked in place (such as Windows), the client replaces the executable atomically via same-directory rename-aside
   (keeping the previous executable for rollback, running a clean-environment bounded self-check on the new
   executable, and restoring the previous executable if the self-check fails).
+
+### 43.3b Signed desktop release manifest (normative, draft, v0.12.35)
+
+When a release ships desktop application bundles (such as a universal macOS `.app` tarball, a macOS `.dmg` installer, or
+a Windows desktop bundle) alongside the base release manifest (§43.3) and CLI binaries manifest (§43.3a), the release
+origin serves a separate companion **desktop manifest** (`desktop.json`) and its detached signature
+(`desktop.json.sig`) under `/cli/<X.Y.Z>/`. The CLI binaries manifest (`a4sx-cli-binaries.json`, §43.3a) MUST remain
+strictly keyed by `(linux|macos|windows)-(x64|arm64)` so existing CLI clients never fail closed when desktop bundles
+are published.
+
+- **Canonical form and closed top-level schema:** `desktop.json` MUST be exact canonical ASCII JSON (`sort_keys=True`,
+  `separators=(",", ":")`, `ensure_ascii=True`, no trailing newline, bounded in size to at most 65 536 bytes) whose
+  top-level object carries the exact closed field set
+  `{"alg", "artifacts", "issued_at", "key_id", "release_manifest_sha256", "schema_version", "version"}`:
+  - `schema_version`: integer equal to `1`;
+  - `alg`: `"RS256"`;
+  - `key_id`: string naming a pinned production release key (the same pinned release key set as §43.3 and §43.3a; test
+    keys MUST NEVER be compiled into a release client or accepted);
+  - `version`: valid semantic version `<X.Y.Z>` (§43.1);
+  - `issued_at`: UTC ISO-8601 timestamp, checked against the same freshness bounds as §43.3 / §43.3a: MUST NOT be
+    older than 180 days nor more than 24 hours in the future relative to the client's clock;
+  - `release_manifest_sha256`: 64-character lowercase hex (`^[0-9a-f]{64}$`) SHA-256 of the exact verified base release
+    manifest bytes (§43.3);
+  - `artifacts`: non-empty object of closed desktop artefact descriptors (below).
+  Any missing field, unknown field, wrong type, or non-canonical encoding MUST be refused fail-closed.
+- **Domain-separated RS256 signature (verify before parse):** `desktop.json.sig` MUST carry an RS256 signature over
+  the exact domain prefix `a4sx-desktop-release/v1\n` followed by the exact `desktop.json` bytes (strictly distinct
+  from `a4sx-cli-release/v1\n` and `a4sx-cli-binaries/v1\n` so signatures cannot be replayed across manifest types).
+  The client MUST verify the signature against its pinned production trusted release keys **before** parsing any JSON
+  field of `desktop.json`. There is no unsigned fallback: a missing manifest, missing signature, or invalid signature
+  refuses the update (`manifest_unavailable` / `signature_invalid`).
+- **Cryptographic binding to the base release manifest:** After verifying both signatures, the client MUST confirm
+  that `desktop.json`'s `release_manifest_sha256` equals the 64-character lowercase hex SHA-256 of the exact verified
+  base release manifest bytes, and that `version` equals the base release manifest's `version` (and any requested
+  exact target version). Any mismatch refuses the update (`signature_invalid` / `file_mismatch`) before downloading any
+  artefact.
+- **Artifact keys, forward compatibility, and closed descriptor schema:** `artifacts` MUST contain between `1` and `8`
+  entries whose keys match the general shape `^[a-z0-9]+(-[a-z0-9]+){1,5}$`. The three artifact keys defined in
+  v0.12.35 are `macos-universal-app-tar`, `macos-universal-dmg`, and `windows-x64-app-zip`. Every entry in `artifacts`
+  MUST carry the exact closed field set `{"sha256", "size", "url_path"}` and pass all descriptor checks below:
+  - `sha256`: 64-character lowercase hex (`^[0-9a-f]{64}$`) SHA-256 of the artefact bytes;
+  - `size`: integer byte length in `1..536870912` (512 MiB maximum);
+  - `url_path`: strict same-origin path matching `^/cli/<X\.Y\.Z>/[A-Za-z0-9._-]+$` where `<X.Y.Z>` equals `version`;
+    MUST start with `/cli/<version>/` and MUST NOT contain `..` segments, backslashes, query strings, fragments, a URL
+    scheme (`http:` / `https:`), or an authority/host (`//...`).
+  For forward compatibility with future desktop targets (such as Linux AppImage or Windows ARM64), a client selects
+  only artifact keys it knows and MUST ignore well-formed unknown keys (and MUST NEVER download an ignored entry).
+  Malformed keys (failing `^[a-z0-9]+(-[a-z0-9]+){1,5}$`) or any malformed descriptor (missing/unknown field or
+  out-of-range/invalid value on any entry, including unknown keys) MUST still cause the client to reject the entire
+  `desktop.json` fail-closed.
+- **Download verification and floor/downgrade enforcement:** Before downloading any artefact, the client MUST enforce
+  its minimum version floor and downgrade policy (§43.3a). The client MUST fetch the artefact only over HTTPS from its
+  own configured release origin using `url_path`, verify both exact byte length (`size`) and `sha256` before staging
+  or installing, and fail closed (`file_mismatch`) on any discrepancy.
 
 ### 43.4 Who may trigger, and what (normative)
 

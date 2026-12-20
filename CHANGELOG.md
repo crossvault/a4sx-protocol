@@ -6,6 +6,29 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.35 — (in preparation) §43.3b signed desktop release manifest and §41.K.3 inbox fairness
+
+Adds the signed companion desktop release manifest (`§43.3b`) so universal macOS and Windows desktop bundles can be
+distributed without breaking existing CLI `binaries.json` parsers, and specifies per-sender inbox fairness (`SHOULD`)
+under the `§41.K.3` durable inbox cap.
+
+Added
+- §43.3b: signed desktop release manifest (`desktop.json` + `desktop.json.sig`) under `/cli/<X.Y.Z>/` with distinct
+  RS256 domain prefix `a4sx-desktop-release/v1\n`, pinned production release keys, `schema_version: 1`, `issued_at`
+  freshness bounds (180 d max age / 24 h future skew), cryptographic binding to `release_manifest_sha256` and
+  `version`, closed top-level and descriptor schemas, artifact key grammar `^[a-z0-9]+(-[a-z0-9]+){1,5}$` (1..8
+  entries; v0.12.35 defines `macos-universal-app-tar`, `macos-universal-dmg`, `windows-x64-app-zip`; well-formed
+  unknown keys ignored without download, malformed keys/descriptors fail-closed), strict same-origin `url_path` rules
+  (`/cli/<X.Y.Z>/...`, no `..`, no scheme/host), and `size` / 64-hex `sha256` verification. Keeps `binaries.json`
+  (§43.3a) strictly `(linux|macos|windows)-(x64|arm64)`.
+- §41.K.3: inbox fairness (`SHOULD`) when enforcing the 64-message / 256 KiB durable inbox cap — evict oldest read
+  messages first, and among unread messages evict the oldest unread message of the sender holding the largest unread
+  share (by count or bytes) so no single sender can monopolize more than half of the unread slots/bytes or evict other
+  peers' unread messages.
+
+Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.35; `vectors/discovery-example-1.json`
+`protocol.version`: 0.12.35.
+
 ## v0.12.34 — (in preparation) §41.K Claude Desktop host profile and generic `mcp-attach` proxy kind
 
 Adds the generic pull-style `mcp-attach` proxy kind (with explicit `harness` display field) and the normative `§41.K`
