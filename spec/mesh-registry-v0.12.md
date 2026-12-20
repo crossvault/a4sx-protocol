@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.29 (public Draft)
+# a4sx mesh registry — v0.12.30 (public Draft)
 
-> **Status: DRAFT v0.12.29 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.30 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -4470,9 +4470,9 @@ approval page can show the person which local session they are attaching.
 - **Request schema (`POST /meshes/cells/claim`, §20.3).** `target` is optional (`null` or omitted means no target). A
   non-object value answers `400 bad_field` (`details.field: "target"`). `target` is a **closed** object; any unknown
   key answers `400 bad_field` (`details.field: "target.<field>"`). Allowed fields:
-  - `harness` (string, required when `target` is present): MUST match `^[a-z0-9-]{1,32}$`. Unknown values matching the
-    pattern are accepted and shown as given, never trusted. Any other type or value answers `400 bad_field`
-    (`details.field: "target.harness"`).
+  - `harness` (string, required when `target` is present): MUST match `^[a-z0-9][a-z0-9-]{0,31}$` (matching §38.4).
+    Unknown values matching the pattern are accepted and shown as given, never trusted. Any other type or value answers
+    `400 bad_field` (`details.field: "target.harness"`).
   - `pid` (integer, required when `target` is present): integer in `1..4294967295` (`uint32`, covering Windows PIDs as
     well as Unix/Linux PIDs; booleans and non-integers are rejected). Out-of-range or wrong type answers `400 bad_field`
     (`details.field: "target.pid"`).

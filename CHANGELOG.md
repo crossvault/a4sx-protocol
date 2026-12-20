@@ -6,6 +6,17 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.30 — (in preparation) erratum: align §20.17 `target.harness` regex with §38.4
+
+Erratum to v0.12.28 / v0.12.29 aligning `target.harness` in §20.17 with §38.4's reported-harness identifier rule.
+
+Changed
+- §20.17: `target.harness` pattern tightened from `^[a-z0-9-]{1,32}$` to `^[a-z0-9][a-z0-9-]{0,31}$` (matching §38.4;
+  rejects a leading `-`).
+
+Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.30; `vectors/discovery-example-1.json`
+`protocol.version`: 0.12.30.
+
 ## v0.12.29 — (in preparation) erratum: `target_unavailable`, older-server `target` wording, and `bindings.json` `harness` (§20.17, §41.I.3)
 
 Erratum to v0.12.28 clarifying in-memory `target` loss on claim approval, older-server CLI compatibility wording, and
