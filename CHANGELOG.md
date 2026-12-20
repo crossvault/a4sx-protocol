@@ -6,6 +6,22 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.36 — OpenCode 2.x cells in the delivery tables (§26.20, §41.H)
+
+Added
+- §26.20 (the informative per-harness table): a row for `opencode` (OpenCode 2.x, an ACP cell through
+  `opencode acp`): the transform and the markup escape, as for `agy`. The prompt always starts with a4sx's own text
+  (the proxy's first line, or, on a new session's first turn, the runner's recap header), so a peer's body that
+  starts with `/` reaches OpenCode as quoted text, never as one of OpenCode's slash commands. The reference runner
+  also refuses a mesh prompt that would start with `/`; the sender then gets `nack` `bad_body` (§8.2a), which isn't
+  retried.
+- §41.H: the matching `opencode` row, read from the reference code.
+
+Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.36; `vectors/discovery-example-1.json`
+`protocol.version`: 0.12.36.
+
+Unchanged: the wire. No frame, field, code, route or flag is new; §38.1, §34.13 and §39.4 don't change.
+
 ## v0.12.35 — (in preparation) §43.3b signed desktop release manifest and §41.K.3 inbox fairness
 
 Adds the signed companion desktop release manifest (`§43.3b`) so universal macOS and Windows desktop bundles can be
