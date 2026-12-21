@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.37 (public Draft)
+# a4sx mesh registry — v0.12.38 (public Draft)
 
-> **Status: DRAFT v0.12.37 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.38 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -4462,8 +4462,9 @@ none of the fields below is accepted or served (`400 bad_field` on unknown appro
 ### 20.17 Claim target display metadata (normative, v0.12.28)
 
 When attaching an existing local agent session from an external terminal (for example via `--target-pid` or
-`--target-session`), a CLI MAY include an optional `target` object on `POST /meshes/cells/claim` (§20.3) so the browser
-approval page can show the person which local session they are attaching.
+`--target-session`) or attaching a specific Antigravity conversation (for example via `--conversation`, §41.J.4), a
+CLI MAY include an optional `target` object on `POST /meshes/cells/claim` (§20.3) so the browser approval page can
+show the person which local session or conversation they are attaching.
 
 - **Compatibility (normative for clients).** Older servers (spec `< 0.12.28`) reject unknown fields on
   `POST /meshes/cells/claim` with `400 bad_field` (§20.3). A CLI MUST send `target` **only** when the server advertises
@@ -4471,16 +4472,23 @@ approval page can show the person which local session they are attaching.
   the CLI MUST NOT send `target`; it MAY attach without it (the approval page shows no target line) or refuse.
   Likewise, because `target` is a closed object, a CLI MUST send `target.sandbox_mode` or `target.permission_mode`
   (v0.12.37) **only** when the server advertises protocol spec version `>= 0.12.37`; against older servers it MUST
-  omit those fields.
+  omit those fields. Similarly, a CLI MUST send `target.conversation_id` (v0.12.38) **only** when the server
+  advertises protocol spec version `>= 0.12.38` (failing closed to not sending it when discovery fails or is
+  unavailable); against servers `< 0.12.38` it MUST omit `target.conversation_id` (and omit `target` altogether if no
+  process `pid` / `started_at` target is present, falling back to a plain §20 claim or refusing). When
+  `target.conversation_id` is omitted or `null`, `target` keeps its exact v0.12.28–v0.12.37 schema and behaviour.
 - **Request schema (`POST /meshes/cells/claim`, §20.3).** `target` is optional (`null` or omitted means no target). A
   non-object value answers `400 bad_field` (`details.field: "target"`). `target` is a **closed** object; any unknown
   key answers `400 bad_field` (`details.field: "target.<field>"`). Allowed fields:
   - `harness` (string, required when `target` is present): MUST match `^[a-z0-9][a-z0-9-]{0,31}$` (matching §38.4's
     unified harness vocabulary, including `claude`, `claude-desktop`, `codex`, `codex-cli`, `codex-desktop`, `cursor`,
-    `grok`, `grok-build`, `agy`, `opencode`, `browser`). Unknown values matching the pattern are accepted and shown as
-    given, never trusted. Any other type or value answers `400 bad_field` (`details.field: "target.harness"`).
-  - `pid` (integer, required when `target` is present): integer in `1..4294967295` (`uint32`, covering Windows PIDs as
-    well as Unix/Linux PIDs; booleans and non-integers are rejected). Out-of-range or wrong type answers `400 bad_field`
+    `grok`, `grok-build`, `agy`, `agy-attach`, `antigravity`, `opencode`, `browser`). Unknown values matching the
+    pattern are accepted and shown as given, never trusted. Any other type or value answers `400 bad_field`
+    (`details.field: "target.harness"`).
+  - `pid` (integer, required when `target` is present and `conversation_id` is absent; optional, `null` or omitted
+    allowed, when `conversation_id` is present on an Antigravity harness target, v0.12.38): integer in
+    `1..4294967295` (`uint32`, covering Windows PIDs as well as Unix/Linux PIDs; booleans and non-integers are
+    rejected). Missing when required, out-of-range, or wrong type answers `400 bad_field`
     (`details.field: "target.pid"`).
   - `cwd` (string, optional; `null` or omitted allowed): at most `512` characters (Unicode scalar values) of valid
     UTF-8, in Unicode NFC. The server MUST reject C0 control characters (`U+0000–U+001F`), DEL (`U+007F`), C1 control
@@ -4488,9 +4496,19 @@ approval page can show the person which local session they are attaching.
     path cannot spoof the approval page). Invalid type, encoding, normalisation, length, or forbidden characters answer
     `400 bad_field` (`details.field: "target.cwd"`). The client MUST shorten the local home directory prefix to `~`
     before sending (so the local OS user name is not transmitted).
-  - `started_at` (string, required when `target` is present): RFC 3339 timestamp with UTC `Z` suffix only (no numeric
-    UTC offsets), at most `32` characters. Invalid type, length, or format answers `400 bad_field`
-    (`details.field: "target.started_at"`).
+  - `started_at` (string, required when `target` is present and `conversation_id` is absent; optional, `null` or
+    omitted allowed, when `conversation_id` is present on an Antigravity harness target, v0.12.38): RFC 3339 timestamp
+    with UTC `Z` suffix only (no numeric UTC offsets), at most `32` characters. Missing when required, invalid type,
+    length, or format answers `400 bad_field` (`details.field: "target.started_at"`).
+  - `conversation_id` (string, optional, v0.12.38; `null` or omitted allowed): opaque local Antigravity conversation
+    identifier (matching §41.J.2's strict conversation-ID grammar), MUST match `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`
+    (1 to 128 ASCII characters; begins with an ASCII letter or digit so it can never start with `-` or `.`, followed by
+    ASCII letters, digits, underscores, or hyphens — covering standard UUIDs and Antigravity conversation IDs while
+    rejecting whitespace, control/bidi characters, path separators, dots, markup, and non-ASCII). Harness-scoped
+    fail-closed rule: a non-null `conversation_id` is accepted **only** when `target.harness` is an Antigravity
+    harness identifier (`agy`, `agy-attach`, or `antigravity`). Sending a non-null `conversation_id` with any other
+    `target.harness`, or sending a wrong type, empty string, string longer than `128` characters, or value failing the
+    pattern, MUST fail closed with `400 bad_field` (`details.field: "target.conversation_id"`).
   - `sandbox_mode` (string, optional, v0.12.37; `null` or omitted allowed): display-only session sandbox mode (for
     example `"read-only"`, `"workspace-write"`), MUST match `^[a-z0-9][a-z0-9_-]{0,31}$` (at most `32` ASCII lowercase
     letters, digits, hyphens, or underscores). Invalid type, length, or characters answer `400 bad_field`
@@ -4500,24 +4518,44 @@ approval page can show the person which local session they are attaching.
     most `32` ASCII lowercase letters, digits, hyphens, or underscores). Invalid type, length, or characters answer
     `400 bad_field` (`details.field: "target.permission_mode"`).
 - **Semantics (normative).**
-  - **Display-only.** `target` (including `sandbox_mode` and `permission_mode`) is strictly display-only and MUST NEVER
-    be used for authorisation, access control, routing, or policy decisions.
+  - **Display-only on the server.** `target` (including `conversation_id`, `sandbox_mode`, and `permission_mode`) is
+    strictly display-only on the server and MUST NEVER be used by the server for authorisation, access control,
+    routing, or policy decisions.
   - **Labelled as reported by the device (not verified).** On `GET /me/mesh/claims/{claim_id}` (§20.4, `pending`),
     `self_reported` gains `target` (coming only from the claim record, never from the link, query string, or reader).
     The approval page MUST label the target line explicitly as reported by the requesting device, not verified by the
-    server (reference text: *"Target session (as reported by your computer): {harness}, PID {pid}, in {cwd}, started
-    {started_at}"*, omitting `in {cwd}` when `cwd` is absent). When `target.sandbox_mode` or `target.permission_mode`
-    is present, the approval page displays the session's reported sandbox/permission mode alongside the target details
-    so the person can verify it before approving. The server and page MUST HTML-escape `cwd` and render every `target`
-    field as plain text, never raw HTML.
-  - **Unconditional fresh browser confirmation.** Whenever `target` is present on a claim, approving
-    (`POST /me/mesh/claims/{claim_id}/approve`, §20.4) MUST require an unconditional fresh browser confirmation (**H**,
-    §1.5): no session reuse, confirmation exemption, or silent approval path may bypass it.
+    server (reference text for a process target: *"Target session (as reported by your computer): {harness}, PID {pid},
+    in {cwd}, started {started_at}"*, omitting `in {cwd}` when `cwd` is absent; when `target.conversation_id` is
+    present on an Antigravity claim, the page displays the reported conversation identifier alongside the harness and
+    optional `cwd`, omitting `PID {pid}` and `started {started_at}` when absent, and MAY display the identifier in
+    full or in an unambiguous abbreviated display form so the person can confirm which Antigravity conversation is
+    being attached). When `target.sandbox_mode` or `target.permission_mode` is present, the approval page displays the
+    session's reported sandbox/permission mode alongside the target details so the person can verify it before
+    approving. The server and page MUST HTML-escape `cwd` and render every `target` field (including
+    `conversation_id`) strictly as plain text, never raw HTML.
+  - **Unconditional fresh browser confirmation.** Whenever `target` is present on a claim (including an Antigravity
+    claim carrying `target.conversation_id`), approving (`POST /me/mesh/claims/{claim_id}/approve`, §20.4) MUST require
+    an unconditional fresh browser confirmation (**H**, §1.5): no session reuse, confirmation exemption, or silent
+    approval path may bypass it.
+  - **Exact local binding on claim approval (normative for clients, v0.12.38).** When a client starts a claim with a
+    specific `target.conversation_id`, the client/poller MUST record that exact `conversation_id` in its local private
+    claim job and, after browser approval and single-use collection (§20.5), MUST bind the approved cell in
+    `bindings.json` (§41.I.3, §41.J.4) to **that exact `conversation_id`** (stamped with the Antigravity attach
+    harness). Even when `target.pid` and `target.started_at` are omitted on the server side because
+    `target.conversation_id` is present, the local client MUST still verify the Antigravity host per §41.J.4 (the
+    verified ancestor walk checking both `pid` and process start time) before writing the binding; a `conversation_id`
+    alone never proves which window holds the conversation, and a client that cannot verify the host MUST refuse, not
+    bind. Before writing the binding, the client MUST re-validate `conversation_id` against
+    `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$` and MUST treat it strictly as an opaque JSON key (never deriving a raw
+    filesystem path directly from it). If the host cannot be verified, if the bound or verified target conversation
+    mismatches the pending claim job's `conversation_id`, or if `conversation_id` is invalid or cannot be bound as
+    expected, the client MUST fail closed (refusing to bind and reporting a failed attach — NEVER silently substituting
+    another open conversation).
 - **Privacy and lifecycle (normative).**
-  - **Claim-only lifetime; immediate deletion.** All `target` fields (including `sandbox_mode` and `permission_mode`)
-    live **only** with the pending claim record (held in memory only, never persisted) and MUST be **deleted
-    immediately** when the claim is approved, refused/denied, or expired. They MUST NOT be copied onto the resulting
-    cell/instance record and MUST NOT remain stored until the 24-hour claim-row sweep (§20.10).
+  - **Claim-only lifetime; immediate deletion.** All `target` fields (including `conversation_id`, `sandbox_mode`, and
+    `permission_mode`) live **only** with the pending claim record (held in memory only, never persisted) and MUST be
+    **deleted immediately** when the claim is approved, refused/denied, or expired. They MUST NOT be copied onto the
+    resulting cell/instance record and MUST NOT remain stored until the 24-hour claim-row sweep (§20.10).
   - **In-memory storage and `target_requested` / `target_unavailable` (v0.12.29).** When `target` is kept in memory
     only, the server persists **only** a boolean `target_requested: true` on the claim (never the `target` fields). If
     `target_requested` is `true` and the in-memory `target` is gone (for example after a server restart),
@@ -4526,11 +4564,12 @@ approval page can show the person which local session they are attaching.
     `POST /me/mesh/claims/{claim_id}/approve` MUST refuse with HTTP `409` (`error: "target_unavailable"`) and end the
     claim as `denied` with `deny_reason: "target_unavailable"` (event `mesh.cell.claim.denied {claim_ref, reason:
     "target_unavailable"}`) so the CLI poll sees a clean end.
-  - **No logs, analytics, events, or audit exports.** `target` fields MUST NEVER be written to access logs, application
-    logs, analytics, telemetry, events (§20.11), or account/audit exports (§20.9, §13.3).
-  - **Visibility.** `target` (including `cwd`) is served only on the pending claim read `GET /me/mesh/claims/{claim_id}`
-    to a signed-in reader who has the claim id, the same rule as `host` and `platform`, and never in any list, mesh,
-    admin or member view.
+  - **No logs, analytics, events, or audit exports.** `target` fields (including `conversation_id`) MUST NEVER be
+    written to access logs, application logs, analytics, telemetry, events (§20.11), or account/audit exports (§20.9,
+    §13.3).
+  - **Visibility.** `target` (including `cwd` and `conversation_id`) is served only on the pending claim read
+    `GET /me/mesh/claims/{claim_id}` to a signed-in reader who has the claim id, the same rule as `host` and
+    `platform`, and NEVER to other mesh peers or in any list, mesh, admin or member view.
 
 ---
 
