@@ -6,6 +6,39 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.37 — §43.3b desktop manifest `schema_version: 2` and §20.17 / §38.4 / §41.I.3 unified harnesses & client security rules
+
+Adds `schema_version: 2` (with signed `app_version` anti-downgrade) to the companion desktop release manifest
+(`§43.3b`), extends the unified harness vocabulary and `--harness <id>` naming (`§38.4`, `§20.17`, `§41.I.3`), adds
+optional display-only `target.sandbox_mode` / `target.permission_mode` on claim target metadata (`§20.17`), and
+documents normative client security rules for attached harnesses (`§41.I.3`).
+
+Added
+- §43.3b: `desktop.json` `schema_version: 2` adding REQUIRED top-level `"app_version"` (SemVer 2.0.0 including
+  pre-release, e.g. `"0.1.3-beta"`), covered by the RS256 `"desktop"` domain signature (`a4sx-desktop-release/v1\n`)
+  over canonical compact sorted-keys UTF-8 JSON with no trailing newline. Desktop application clients MUST parse and
+  compare `app_version` using SemVer precedence and refuse fail-closed any manifest where
+  `app_version <= installed_app_version` (in addition to verifying `version` and `release_manifest_sha256` against
+  `/cli/<version>/release.json`). Release servers MUST accept and serve both `schema_version: 1` (legacy 0.1.x) and
+  `schema_version: 2` under `/cli/<X.Y.Z>/desktop.json{.sig}` with identical RS256 verification.
+- §20.17: optional display-only `target.sandbox_mode` and `target.permission_mode` (`^[a-z0-9][a-z0-9_-]{0,31}$`, max
+  32 ASCII lowercase/digits/hyphen/underscore, held in memory only and deleted immediately with `target` on approval,
+  denial, or expiry) so the browser confirmation page can display the session's reported sandbox/permission mode.
+- §41.I.3: normative client security rules for attached harnesses — clients MUST NEVER pass peer message text in
+  process `argv` (stdin, authenticated local transport, or private file/store only); MUST refuse to adopt Codex
+  sessions running in bypass or full-access sandbox mode; experimental Grok Build (`grok-build`) attached sessions
+  MUST default to `"ask"` approval mode (narrow `send_message` allow rule ONLY via explicit user opt-in); and logon
+  recovery into the per-cell private durable MCP inbox (`MCPInbox`, §41.K.3) MUST occur ONLY when per-cell
+  `comes_back_after_restart` is `true`.
+
+Changed
+- §38.4 / §20.17 / §41.I.3: extended the unified harness vocabulary with `codex-cli`, `codex-desktop`, `grok-build`,
+  and `cursor` alongside existing harnesses, documenting unified `--harness <id>` CLI naming and optional
+  `comes_back_after_restart` on local `bindings.json` records.
+
+Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.37; `vectors/discovery-example-1.json`
+`protocol.version`: 0.12.37.
+
 ## v0.12.36 — OpenCode 2.x cells in the delivery tables (§26.20, §41.H)
 
 Added

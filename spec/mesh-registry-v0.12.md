@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.36 (public Draft)
+# a4sx mesh registry — v0.12.37 (public Draft)
 
-> **Status: DRAFT v0.12.36 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.37 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -4469,12 +4469,16 @@ approval page can show the person which local session they are attaching.
   `POST /meshes/cells/claim` with `400 bad_field` (§20.3). A CLI MUST send `target` **only** when the server advertises
   protocol spec version `>= 0.12.28` (for example via `protocol.version` in `/.well-known/a4sx.json`, §39). Otherwise
   the CLI MUST NOT send `target`; it MAY attach without it (the approval page shows no target line) or refuse.
+  Likewise, because `target` is a closed object, a CLI MUST send `target.sandbox_mode` or `target.permission_mode`
+  (v0.12.37) **only** when the server advertises protocol spec version `>= 0.12.37`; against older servers it MUST
+  omit those fields.
 - **Request schema (`POST /meshes/cells/claim`, §20.3).** `target` is optional (`null` or omitted means no target). A
   non-object value answers `400 bad_field` (`details.field: "target"`). `target` is a **closed** object; any unknown
   key answers `400 bad_field` (`details.field: "target.<field>"`). Allowed fields:
-  - `harness` (string, required when `target` is present): MUST match `^[a-z0-9][a-z0-9-]{0,31}$` (matching §38.4).
-    Unknown values matching the pattern are accepted and shown as given, never trusted. Any other type or value answers
-    `400 bad_field` (`details.field: "target.harness"`).
+  - `harness` (string, required when `target` is present): MUST match `^[a-z0-9][a-z0-9-]{0,31}$` (matching §38.4's
+    unified harness vocabulary, including `claude`, `claude-desktop`, `codex`, `codex-cli`, `codex-desktop`, `cursor`,
+    `grok`, `grok-build`, `agy`, `opencode`, `browser`). Unknown values matching the pattern are accepted and shown as
+    given, never trusted. Any other type or value answers `400 bad_field` (`details.field: "target.harness"`).
   - `pid` (integer, required when `target` is present): integer in `1..4294967295` (`uint32`, covering Windows PIDs as
     well as Unix/Linux PIDs; booleans and non-integers are rejected). Out-of-range or wrong type answers `400 bad_field`
     (`details.field: "target.pid"`).
@@ -4487,22 +4491,33 @@ approval page can show the person which local session they are attaching.
   - `started_at` (string, required when `target` is present): RFC 3339 timestamp with UTC `Z` suffix only (no numeric
     UTC offsets), at most `32` characters. Invalid type, length, or format answers `400 bad_field`
     (`details.field: "target.started_at"`).
+  - `sandbox_mode` (string, optional, v0.12.37; `null` or omitted allowed): display-only session sandbox mode (for
+    example `"read-only"`, `"workspace-write"`), MUST match `^[a-z0-9][a-z0-9_-]{0,31}$` (at most `32` ASCII lowercase
+    letters, digits, hyphens, or underscores). Invalid type, length, or characters answer `400 bad_field`
+    (`details.field: "target.sandbox_mode"`).
+  - `permission_mode` (string, optional, v0.12.37; `null` or omitted allowed): display-only session permission or
+    approval mode (for example `"ask"`, `"default"`, `"accept-edits"`), MUST match `^[a-z0-9][a-z0-9_-]{0,31}$` (at
+    most `32` ASCII lowercase letters, digits, hyphens, or underscores). Invalid type, length, or characters answer
+    `400 bad_field` (`details.field: "target.permission_mode"`).
 - **Semantics (normative).**
-  - **Display-only.** `target` is strictly display-only and MUST NEVER be used for authorisation, access control,
-    routing, or policy decisions.
+  - **Display-only.** `target` (including `sandbox_mode` and `permission_mode`) is strictly display-only and MUST NEVER
+    be used for authorisation, access control, routing, or policy decisions.
   - **Labelled as reported by the device (not verified).** On `GET /me/mesh/claims/{claim_id}` (§20.4, `pending`),
     `self_reported` gains `target` (coming only from the claim record, never from the link, query string, or reader).
     The approval page MUST label the target line explicitly as reported by the requesting device, not verified by the
     server (reference text: *"Target session (as reported by your computer): {harness}, PID {pid}, in {cwd}, started
-    {started_at}"*, omitting `in {cwd}` when `cwd` is absent). The server and page MUST HTML-escape `cwd` and
-    render every `target` field as plain text, never raw HTML.
+    {started_at}"*, omitting `in {cwd}` when `cwd` is absent). When `target.sandbox_mode` or `target.permission_mode`
+    is present, the approval page displays the session's reported sandbox/permission mode alongside the target details
+    so the person can verify it before approving. The server and page MUST HTML-escape `cwd` and render every `target`
+    field as plain text, never raw HTML.
   - **Unconditional fresh browser confirmation.** Whenever `target` is present on a claim, approving
     (`POST /me/mesh/claims/{claim_id}/approve`, §20.4) MUST require an unconditional fresh browser confirmation (**H**,
     §1.5): no session reuse, confirmation exemption, or silent approval path may bypass it.
 - **Privacy and lifecycle (normative).**
-  - **Claim-only lifetime; immediate deletion.** The `target` fields live **only** with the pending claim record and
-    MUST be **deleted immediately** when the claim is approved, refused/denied, or expired. They MUST NOT be copied onto
-    the resulting cell/instance record and MUST NOT remain stored until the 24-hour claim-row sweep (§20.10).
+  - **Claim-only lifetime; immediate deletion.** All `target` fields (including `sandbox_mode` and `permission_mode`)
+    live **only** with the pending claim record (held in memory only, never persisted) and MUST be **deleted
+    immediately** when the claim is approved, refused/denied, or expired. They MUST NOT be copied onto the resulting
+    cell/instance record and MUST NOT remain stored until the 24-hour claim-row sweep (§20.10).
   - **In-memory storage and `target_requested` / `target_unavailable` (v0.12.29).** When `target` is kept in memory
     only, the server persists **only** a boolean `target_requested: true` on the claim (never the `target` fields). If
     `target_requested` is `true` and the in-memory `target` is gone (for example after a server restart),
@@ -11519,10 +11534,15 @@ carries the harness until the switch of §38.2, and the overview's `activity`, w
   its attach to a running session, the same mint) serves. A launcher or attaching client that knows what it runs
   tells its proxy; one that doesn't sends nothing.
 - **The value**: a lowercase id, `^[a-z0-9][a-z0-9-]{0,31}$`. Known values: `claude`, `claude-desktop`, `codex`,
-  `cursor`, `grok`, `agy` (Antigravity, its CLI or its editor), `opencode`, `browser`; any other id is accepted and
-  shown as it is.
+  `codex-cli`, `codex-desktop`, `cursor`, `grok`, `grok-build`, `agy` (Antigravity, its CLI or its editor),
+  `opencode`, `browser`; any other id is accepted and shown as it is.
   `generic` is the registry's own value for "none reported" and MUST NOT be sent. A value that breaks the rule, or
   `generic`, answers `400 bad_field` (`details.field: "harness"`); the mint isn't made.
+- **Unified `--harness <id>` CLI naming (v0.12.37).** Clients selecting a harness on the command line (such as
+  `a4sx cell attach --harness <id>` or `a4sx plugin install <id>`) SHOULD accept these unified harness identifiers
+  (`claude`, `claude-desktop`, `codex`, `codex-cli`, `codex-desktop`, `cursor`, `grok`, `grok-build`, `agy`,
+  `opencode`) via `--harness <id>` and report the same identifier as `harness` on credential mints (§5.6), claim
+  target display metadata (§20.17), and local `bindings.json` records (§41.I.3).
 - **Stored per launch.** The registry keeps the reported harness with the cell's current `launch_id` (§26.7). A mint
   with a new `launch_id` replaces it with what that mint carries, so a launch that reports nothing shows `generic`,
   never an earlier launch's value. A later mint of the same launch that carries `harness` replaces it; one that
@@ -12629,11 +12649,14 @@ live-attach adapter MUST NOT add any path around them.
 #### 41.I.3 Multi-session isolation, persistence, and permission-mode honesty
 
 1. **Persistent bindings (`bindings.json`) and live process map (`sessions.json`).** `bindings.json` maps permanent
-   host `session_id -> (cell, mesh_id, instance_id, cwd, harness?, proxy_kind?)`, where the optional local `harness`
-   field identifies the attached harness or display harness (for example `"agy-attach"`, `"claude-attach"`,
-   `"claude-desktop"`, `"cursor"`, `"codex"`; omitted on legacy records) and `proxy_kind`, when present for generic
-   `mcp-attach` records (§41.K.1), records `"mcp-attach"` so delivery semantics and display identity stay distinct
-   (latest bind wins: a cell is bound to at most one session).
+   host `session_id -> (cell, mesh_id, instance_id, cwd, harness?, proxy_kind?, comes_back_after_restart?)`, where the
+   optional local `harness` field identifies the attached harness or display harness (for example `"agy-attach"`,
+   `"claude-attach"`, `"claude-desktop"`, `"codex"`, `"codex-cli"`, `"codex-desktop"`, `"cursor"`, `"grok-build"`,
+   aligned with the unified `--harness <id>` vocabulary of §38.4; omitted on legacy records), `proxy_kind`, when
+   present for generic `mcp-attach` records (§41.K.1), records `"mcp-attach"` so delivery semantics and display
+   identity stay distinct, and `comes_back_after_restart` (boolean, default `false` when omitted) records whether the
+   person opted that cell into automatic post-restart recovery (latest bind wins: a cell is bound to at most one
+   session).
    Lifecycle hooks (`a4sx cc-plugin hook session-start|session-end`) register `(host_pid, proc_start) -> (session_id,
    fork, seq, cc_config)` in `sessions.json`, where `cc_config` is the session's own host config directory. The
    session's permission mode, as its prompt and turn-end hooks last saw it, is kept apart in
@@ -12656,6 +12679,23 @@ live-attach adapter MUST NOT add any path around them.
 3. **Permission-mode honesty.** The adapter adds no guards around the harness's own permission model and MUST NEVER
    switch the person's permission mode. Boundary text MUST state plainly that inbound peer text can still lead to tool
    calls in a bypass-mode session.
+4. **Client security rules for attached harnesses (normative, v0.12.37).**
+   - **No peer message text in process `argv`:** Clients and host adapters MUST NEVER pass peer message text (bodies,
+     previews, or untrusted peer strings) in process `argv`; peer content MUST be handed off only over `stdin`, an
+     authenticated local transport (loopback HTTP/WebSocket, named pipe, or Unix socket), or a private file/store
+     created with owner-only permissions (matching §41.J.3's fixed pointer-only rule when a host CLI accepts only
+     positional `argv`).
+   - **Refusal to adopt bypass / full-access Codex sessions:** Before adopting a Codex session (`codex`, `codex-cli`,
+     or `codex-desktop`), clients MUST check the session's sandbox/permission mode and MUST refuse to adopt any Codex
+     session running in bypass or full-access sandbox mode.
+   - **Experimental Grok Build approval-mode default:** Experimental Grok Build (`grok-build`) attached sessions MUST
+     default to `"ask"` approval mode. Adding a narrow allow rule scoped solely to the a4sx MCP `send_message` tool
+     MUST happen ONLY via explicit user opt-in and MUST NEVER be enabled silently by default.
+   - **Per-cell `comes_back_after_restart` gate for logon recovery:** Automatic logon or post-restart recovery that
+     starts a cell's proxy and delivers inbound messages into the cell's per-cell private durable MCP inbox
+     (`MCPInbox`, §41.K.3) MUST occur ONLY when per-cell `comes_back_after_restart` is `true` (and the `stopped`
+     sentinel of §41.K.4 is absent). Cells where `comes_back_after_restart` is `false` or absent MUST NOT be
+     auto-started or recovered into durable inbox mode at logon.
 
 #### 41.I.4 Plugin bundle (`a4sx-mesh`) and 4-tool MCP surface (`a4sx_mesh`)
 
@@ -13296,7 +13336,7 @@ origin serves a companion **binaries manifest** (`a4sx-cli-binaries.json`) and i
   (keeping the previous executable for rollback, running a clean-environment bounded self-check on the new
   executable, and restoring the previous executable if the self-check fails).
 
-### 43.3b Signed desktop release manifest (normative, draft, v0.12.35)
+### 43.3b Signed desktop release manifest (normative, draft, v0.12.35; `schema_version: 2` in v0.12.37)
 
 When a release ships desktop application bundles (such as a universal macOS `.app` tarball, a macOS `.dmg` installer, or
 a Windows desktop bundle) alongside the base release manifest (§43.3) and CLI binaries manifest (§43.3a), the release
@@ -13305,32 +13345,47 @@ origin serves a separate companion **desktop manifest** (`desktop.json`) and its
 strictly keyed by `(linux|macos|windows)-(x64|arm64)` so existing CLI clients never fail closed when desktop bundles
 are published.
 
-- **Canonical form and closed top-level schema:** `desktop.json` MUST be exact canonical ASCII JSON (`sort_keys=True`,
-  `separators=(",", ":")`, `ensure_ascii=True`, no trailing newline, bounded in size to at most 65 536 bytes) whose
-  top-level object carries the exact closed field set
-  `{"alg", "artifacts", "issued_at", "key_id", "release_manifest_sha256", "schema_version", "version"}`:
-  - `schema_version`: integer equal to `1`;
+- **Canonical form and closed top-level schema (`schema_version: 1` and `schema_version: 2`):** `desktop.json` MUST be
+  exact canonical compact sorted-keys UTF-8 JSON (`sort_keys=True`, `separators=(",", ":")`, `ensure_ascii=True`, no
+  trailing newline, bounded in size to at most 65 536 bytes):
+  - For **`schema_version: 1`** (legacy 0.1.x): the top-level object carries the exact closed 7-key field set
+    `{"alg", "artifacts", "issued_at", "key_id", "release_manifest_sha256", "schema_version", "version"}`
+    (`app_version` MUST NOT appear).
+  - For **`schema_version: 2`** (v0.12.37): the top-level object carries the exact closed 8-key field set
+    `{"alg", "app_version", "artifacts", "issued_at", "key_id", "release_manifest_sha256", "schema_version", "version"}`,
+    adding REQUIRED top-level `"app_version"` covered by the RS256 `"desktop"` domain signature below.
+  Field definitions:
+  - `schema_version`: integer equal to `1` or `2`;
   - `alg`: `"RS256"`;
+  - `app_version` (REQUIRED when `schema_version` is `2`; MUST NOT be present when `schema_version` is `1`): valid
+    Semantic Versioning 2.0.0 string (§43.1, including optional `-` pre-release identifier, for example `"0.1.3-beta"`),
+    naming the desktop application release version;
   - `key_id`: string naming a pinned production release key (the same pinned release key set as §43.3 and §43.3a; test
     keys MUST NEVER be compiled into a release client or accepted);
-  - `version`: valid semantic version `<X.Y.Z>` (§43.1);
+  - `version`: valid semantic version `<X.Y.Z>` (§43.1) of the paired CLI/base release;
   - `issued_at`: UTC ISO-8601 timestamp, checked against the same freshness bounds as §43.3 / §43.3a: MUST NOT be
     older than 180 days nor more than 24 hours in the future relative to the client's clock;
   - `release_manifest_sha256`: 64-character lowercase hex (`^[0-9a-f]{64}$`) SHA-256 of the exact verified base release
-    manifest bytes (§43.3);
+    manifest bytes (`/cli/<version>/release.json`, §43.3);
   - `artifacts`: non-empty object of closed desktop artefact descriptors (below).
-  Any missing field, unknown field, wrong type, or non-canonical encoding MUST be refused fail-closed.
+  Any unsupported `schema_version`, missing field, unknown field, wrong type, or non-canonical encoding MUST be refused
+  fail-closed.
 - **Domain-separated RS256 signature (verify before parse):** `desktop.json.sig` MUST carry an RS256 signature over
-  the exact domain prefix `a4sx-desktop-release/v1\n` followed by the exact `desktop.json` bytes (strictly distinct
-  from `a4sx-cli-release/v1\n` and `a4sx-cli-binaries/v1\n` so signatures cannot be replayed across manifest types).
-  The client MUST verify the signature against its pinned production trusted release keys **before** parsing any JSON
-  field of `desktop.json`. There is no unsigned fallback: a missing manifest, missing signature, or invalid signature
-  refuses the update (`manifest_unavailable` / `signature_invalid`).
+  the exact `"desktop"` domain prefix `a4sx-desktop-release/v1\n` followed by the exact canonical `desktop.json` bytes
+  (strictly distinct from `a4sx-cli-release/v1\n` and `a4sx-cli-binaries/v1\n` so signatures cannot be replayed across
+  manifest types). For `schema_version: 2`, this signature covers `"app_version"` alongside every other field in the
+  canonical compact sorted-keys UTF-8 JSON with no trailing newline. The client MUST verify the signature against its
+  pinned production trusted release keys **before** parsing any JSON field of `desktop.json`. There is no unsigned
+  fallback: a missing manifest, missing signature, or invalid signature refuses the update (`manifest_unavailable` /
+  `signature_invalid`).
+- **Server dual-version acceptance and serving (v0.12.37):** Release servers MUST accept and serve both
+  `schema_version: 1` (legacy 0.1.x) and `schema_version: 2` under `/cli/<X.Y.Z>/desktop.json` and
+  `/cli/<X.Y.Z>/desktop.json.sig` with identical RS256 domain-separated verification (`a4sx-desktop-release/v1\n`).
 - **Cryptographic binding to the base release manifest:** After verifying both signatures, the client MUST confirm
   that `desktop.json`'s `release_manifest_sha256` equals the 64-character lowercase hex SHA-256 of the exact verified
-  base release manifest bytes, and that `version` equals the base release manifest's `version` (and any requested
-  exact target version). Any mismatch refuses the update (`signature_invalid` / `file_mismatch`) before downloading any
-  artefact.
+  base release manifest bytes (`/cli/<version>/release.json`, §43.3), and that `version` equals the base release
+  manifest's `version` (and any requested exact target version). Any mismatch refuses the update (`signature_invalid` /
+  `file_mismatch`) before downloading any artefact.
 - **Artifact keys, forward compatibility, and closed descriptor schema:** `artifacts` MUST contain between `1` and `8`
   entries whose keys match the general shape `^[a-z0-9]+(-[a-z0-9]+){1,5}$`. The three artifact keys defined in
   v0.12.35 are `macos-universal-app-tar`, `macos-universal-dmg`, and `windows-x64-app-zip`. Every entry in `artifacts`
@@ -13345,10 +13400,15 @@ are published.
   Malformed keys (failing `^[a-z0-9]+(-[a-z0-9]+){1,5}$`) or any malformed descriptor (missing/unknown field or
   out-of-range/invalid value on any entry, including unknown keys) MUST still cause the client to reject the entire
   `desktop.json` fail-closed.
-- **Download verification and floor/downgrade enforcement:** Before downloading any artefact, the client MUST enforce
-  its minimum version floor and downgrade policy (§43.3a). The client MUST fetch the artefact only over HTTPS from its
-  own configured release origin using `url_path`, verify both exact byte length (`size`) and `sha256` before staging
-  or installing, and fail closed (`file_mismatch`) on any discrepancy.
+- **Download verification, `app_version` anti-downgrade, and floor enforcement:** Before downloading any artefact, the
+  client MUST enforce its minimum version floor and downgrade policy (§43.3a). For `schema_version: 2`, desktop
+  application clients MUST parse and compare `app_version` against `installed_app_version` using Semantic Versioning
+  2.0.0 precedence (§43.1, including pre-release ordering; build metadata ignored) and MUST refuse fail-closed any
+  manifest where `app_version <= installed_app_version` (equal is `up_to_date`, lower is `downgrade_refused`,
+  unparseable fails closed), in addition to verifying `version` and `release_manifest_sha256` against
+  `/cli/<version>/release.json`. The client MUST fetch the artefact only over HTTPS from its own configured release
+  origin using `url_path`, verify both exact byte length (`size`) and `sha256` before staging or installing, and fail
+  closed (`file_mismatch`) on any discrepancy.
 
 ### 43.4 Who may trigger, and what (normative)
 
