@@ -6,6 +6,31 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed".
 
+## v0.12.38 — §20.17 Antigravity claim target `conversation_id`
+
+Extends §20.17 claim target display metadata with an optional Antigravity-scoped `target.conversation_id` field so an
+Antigravity attach claim can identify the local conversation being attached on the browser confirmation page and bind
+the approved cell strictly to that exact conversation.
+
+Added
+- §20.17: optional `target.conversation_id` (`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`, 1–128 ASCII characters matching
+  §41.J.2; opaque local conversation identifier) for Antigravity claim targets (`target.harness` in `agy`,
+  `agy-attach`, or `antigravity`). Non-Antigravity harnesses or malformed values fail closed with `400 bad_field`
+  (`details.field: "target.conversation_id"`). When a valid `conversation_id` is supplied on an Antigravity target,
+  `target.pid` and `target.started_at` MAY be omitted (remaining required whenever `conversation_id` is absent).
+- §20.17: `>= 0.12.38` client compatibility gate (clients MUST omit `target.conversation_id` against older servers or
+  when discovery is unavailable, keeping full backward compatibility when omitted), safe plain-text browser
+  confirmation rendering (explicitly labelled as device-reported, HTML-escaped, requiring unconditional fresh browser
+  confirmation **H**), strict claim-only in-memory retention (immediate deletion on approval, denial, or expiry;
+  covered by `target_requested` / `409 target_unavailable`; never logged, exported, or exposed to mesh peers), and
+  exact client-side binding on approval (requiring local Antigravity host verification per §41.J.4 — verified ancestor
+  walk checking `pid` and start time — even when `target.pid` / `target.started_at` are omitted on the server side,
+  binding the approved cell to that exact `conversation_id`, and failing closed without silently substituting another
+  conversation).
+
+Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.38; `vectors/discovery-example-1.json`
+`protocol.version`: 0.12.38.
+
 ## v0.12.37 — §43.3b desktop manifest `schema_version: 2` and §20.17 / §38.4 / §41.I.3 unified harnesses & client security rules
 
 Adds `schema_version: 2` (with signed `app_version` anti-downgrade) to the companion desktop release manifest
