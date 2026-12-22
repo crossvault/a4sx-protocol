@@ -12,6 +12,7 @@ This repository is licensed per path:
   KNOWN-ISSUES.md                   CC BY 4.0, see LICENSE-SPEC
   CHANGELOG.md                      CC BY 4.0, see LICENSE-SPEC
   SECURITY.md                       CC BY 4.0, see LICENSE-SPEC
+  THREAT-MODEL.md                   CC BY 4.0, see LICENSE-SPEC
   vectors/                          Apache License 2.0, see LICENSE
     (test vectors *.json, reference layouts *_ref.py, generators make_*.py, vector tests test_*.py)
   conformance/                      Apache License 2.0, see LICENSE

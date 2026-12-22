@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.43
+# Known issues — a4sx mesh registry DRAFT v0.12.44
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
-are known and open; each names the section it affects.
+are known and open; each names the section it affects. [`THREAT-MODEL.md`](THREAT-MODEL.md) says what the human cell protects
+against and what not.
 
 ## Review status of the cryptography
 
@@ -59,34 +60,30 @@ keys, tokens and sign-ins holds only in tiers (a) and (b).
 **Separate-user isolation on macOS** is specified (§8.8 (b), launchd) but not yet verified on a live host. Its
 platform row stays closed until a run with two OS users passes there.
 
-In the reference deployment, in reduced isolation a cell's agent can read the cell's model-access credential (§21),
-and with it its workspace's provider keys (KI-30).
+In the reference deployment, in reduced isolation a cell's agent can read the cell's model-access credential (§21) and send
+model requests with it, at the workspace's expense. The credential no longer reads the workspace's provider keys (KI-30).
 
 ### KI-2 — The reference implementation doesn't yet follow every rule of this version
 
-The reference registry, proxy and client are not part of this repository. At the time of writing they don't follow
-these rules of the specification:
+The reference registry, proxy and client are not part of this repository. **The human cell (§34), and with it the chat
+and signed decisions, is switched off in the public service, so nobody can use it there yet.** Where this list says that
+a part of it is built, that means the code only. At the time of writing they don't follow these rules of the
+specification:
 
-- **The wake sender's share** (§37.4 rule 3): the reference registry enforces only the daily total, not each sender's
-  share, and doesn't answer `sender_cap`.
-- **`409 email_required` and the queued add-notice email** (§34.17.6, §34.14): in review in the reference registry and
-  not yet released; until then a GitHub-only account can add a touch-only approver without the mandatory, queued
-  add-notice email.
-- **Removing one's own You cell** (`POST /me/mesh/human/remove`, §34.1): the reference registry's removal route is in
-  review and not yet released.
-- **Other paths that end a You cell** (§34.1): a link detach that removes the link's members, a merge's exclusion, a
-  merged-away mesh and the account's erasure revoke the You cell but don't yet retire its id, delete its chain or send
-  the removal email (in review, not released). A mesh's deletion (an owner's delete, or an erased owner without an
-  heir) sends no removal email to the other members and doesn't delete their You cells' chains yet.
-- **The `chain_full` refusal text** tells the person to make a new You cell without saying first to remove the full
-  one, as the text of §34.14 does.
+- **`409 email_required` and the queued add-notice email** (§34.17.6, §34.14): built in the reference registry, and
+  switched off with the human cell.
+- **Removing one's own You cell** (`POST /me/mesh/human/remove`, §34.1): the reference registry has the route, switched
+  off with the human cell; no page offers it yet.
+- **Other paths that end a You cell** (§34.1): a link detach, a merge and the account's erasure now also delete the You
+  cell's chain and send the removal email, and the first two retire its id (switched off with the human cell). A mesh's
+  deletion (an owner's delete, or an erased owner without an heir) sends no removal email to the other members and
+  doesn't delete their You cells' chains yet.
+- **The `chain_full` refusal text** of the registry tells the person to make a new You cell without saying first to
+  remove the full one, as the text of §34.14 does. The You tab shows the right text.
 - **The person-scoped reach routes** (`POST /me/mesh/human/reach`, `DELETE /me/mesh/human/reach/{instance_id}`, §34.1)
   are not served.
-- Not confirmed as implemented: the person check of §34.3 as written (all eight words, the committed root, `pin_id`
-  and the hashed confirmed mark, `forget-pin`), eight words for cell keys and devices (§34.5, §34.17.2), approval
-  requests to credentialed level-2 devices on a same-user keystore (§34.9), the instance list's rule for human cells
-  (§34.1), the c1 device's own removal in a mixed chain (§34.18), and the refusal of a wake-hook setup for a human
-  cell (§34.18).
+- Not confirmed as implemented: the instance list's rule for human cells (§34.1). The person check of §34.3 with all
+  eight words is built, on Linux only.
 
 - **Presence registration checks** (§34.16.1, §34.17.1): the reference registry checks attestation certificates at
   its own clock rather than at the registering record's signed `at`, and still re-runs the creation and attestation
@@ -95,17 +92,14 @@ these rules of the specification:
   `attestation_format`; for a U2F batch on both `allow_acki` and `compromised_acki` (PQ-N67) the reference proxy's
   first-sight check answers its own `aaguid_compromised` where §34.16.1 names `aaguid_not_allowed`.
 
-- **The person's chat** (v0.12.6, §34.19) is not implemented in the reference proxy and tab yet: neither takes
-  `msg` or `ack`, the proxy runs the human-cell client only with the hold and publishes its keys only then (the
-  `human_chat` capability), the device route `GET /meshes/{mesh_id}/human/{instance_id}/peers` is not served, and
-  `forget-pin --person` doesn't exist. Both still pad `withdrawn` and `decision_result` to 512 bytes, not to the
-  shared steps of §34.6.5, and send no `presence.pad`; the per-sender replay quotas and the fixed intake order of
-  §34.19.5 are not implemented. The frame layer's body rules of v0.12.8 (§34.6.5: canonical bytes, the kind's `v`,
-  closed field sets, `presence` only on a decision, closed `reason` codes, the field formats and the chat-cap bound)
-  are not all implemented in the reference proxy and tab yet; the reference layouts in `vectors/` follow them.
+- **The person's chat** (v0.12.6, §34.19) has a first version in the reference proxy, registry and tab, for a person and
+  their own cells. It is switched off in the public service, and in the client it is experimental, off by default and
+  for Linux only. Still missing: the chat with another person's cell, `forget-pin --person`, and the closed field sets
+  of §34.6.5 for `msg` and `ack` (the proxy ignores a field it doesn't know instead of dropping the body).
 
-Also, in the reference registry an add notice still pending when its You cell is removed is dropped; only the removal
-email goes out. The specification has no rule for that case.
+Also, in the reference registry an add notice still pending when its You cell is removed is dropped. The removal email
+then names the devices that could approve and were added in the last 24 hours, at most five. The specification has no
+rule for that case.
 
 The reference implementation doesn't implement the §35.4a local pause hook or the §8.8 (b) split for cells yet.
 
@@ -114,15 +108,15 @@ The reference implementation implements none of §40 (the registry-optional mesh
 The additions of v0.12.12 (the preamble's `mesh_id`, §29.2; the refused handshake, §8.6; the pause that survives a
 restart, §35.4b; a cell's condition, §42) are not confirmed as implemented in the reference registry and client yet.
 
-The registration challenge of v0.12.15 (§4.3a) is not implemented in the reference registry, proxies and client
-yet: they register in the timestamp form only, so a proxy whose clock is more than 120 s off the registry's can't
-register with them.
+The registration challenge of v0.12.15 (§4.3a) is implemented in the reference registry and proxies. An older proxy
+still registers in the timestamp form, which fails when its clock is too far off.
 
 The additions and corrections of v0.12.39 are not confirmed as implemented in the reference registry, proxies and client
 yet: connect offers (§20.18), the yes on the computer (§20.19), invites with access rules (§26.21), the rule that a grant
-must name both sides of a pair with a personal cell (§33.5), the revocation rules of §4.7 (the entry in the same
-transaction, the check of the list number at the store, one shared counter, a restore from a backup, a clock set back), and the expiry rule of
-§4.8 (no message after a token's `exp` on a link let in within the 30 s).
+must name both sides of a pair with a personal cell (§33.5), the revocation rules of §4.7 for one shared
+counter, a restore from a backup and a clock set back, and the expiry rule of
+§4.8 (no message after a token's `exp` on a link let in within the 30 s). The entry in the same transaction and the check of the
+list number at the store (§4.7) are implemented, the latter since a4sx CLI 1.0.1.
 
 Account passkeys (§44, v0.12.40) are not implemented in the reference registry, console and clients yet. The reference registry has
 no way yet for a person to change a verified address, with the notice to the old one and the 72 hours to stop it (§44.9).
@@ -136,19 +130,13 @@ don't have the field `re` and the separate 30 minutes yet. No registry sends `co
 follows this version shows no link of §34.22.1. The review gate of §34.11 holds for
 §34.21: experimental and opt-in, never on by default before an independent review.
 
-The reference relay doesn't yet re-check §24.4 rule 6 on already-spliced links (v0.12.17, closing them with
-`4003 not_granted` within 10 s of a grant tightening or when grants evaluation is off); new dials are refused
-immediately (`404 peer_not_found`) and honest proxies drop frames on policy update, while server-side splice close
-is tracked for the next reference release.
+The additions and changes of v0.12.44 are not confirmed as implemented in the reference registry, proxies and client yet: replacing
+a cell (§20.4a), `claim_accepts` (§39.3), the end of a message without `exp` or `ts` (§28.8), the end of a wait at the computer
+(§34.21.3), and the ticket's time, the session epoch, the record's hash and the last 5 minutes of a key-origin session (§34.4).
 
-The reference registry still drops `policy_mode` back to `preset` when a policy save clears the last override (an
-empty override document, v0.12.18 §26.4), bypassing the confirmed mode change and stopping §24.4 rule 6 and §26.6
-relay filtering until the fix ships.
-
-The reference client doesn't implement §43 (updating and restarting a cell on request, v0.12.16) yet: it neither
-announces `update` nor answers `update_req`, and it has no local update hook. It already checks a signed release
-manifest, but only as a warning, and its releases are not yet served with a signed manifest that a client can
-require, so until they are, a client following §43 refuses every request `manifest_unavailable`.
+The reference client doesn't offer §43 (updating and restarting a cell on request, v0.12.16) yet: it neither announces
+`update` nor answers `update_req`, and its local update hook is switched off. Since a4sx CLI 1.0.0 its releases come
+with a signed manifest, and `a4sx update` refuses a release whose signature is missing or wrong.
 
 ### KI-3 — What the vectors don't cover
 
@@ -172,8 +160,9 @@ hashed mark and `pin_id`, the cell-key word hash with its label and ids
 (§34.5), or a `fido-u2f` registration whose `x5c` isn't exactly one certificate; `email_required` is registry-only and
 has none by design. The cross-origin negative vectors the spec requires are not yet in this tree (§34.16.3).
 
-**There are none yet for §34.21 and §34.22** (v0.12.42): the seven new bodies, the signed `msg` of `v: 2`, the hashes of an
-answer, a rule and a writing, the MAC of a link and the check value of a command. §34.21.14 lists the cases. The word list of
+**There are none yet for §34.21** (v0.12.42): the seven new bodies, the signed `msg` of `v: 2`, and the hashes of an
+answer, a rule and a writing. For §34.22, `human-cell-connect.json` covers the two MACs of a link and the check value of a command;
+the order of events between page, client and registry has no vector. §34.21.14 lists the cases. The word list of
 §34.21.4 is to become part of the shared vectors.
 
 **The vectors can't be regenerated clean-room.** HPKE sealing, ML-DSA signing and ECDSA attestation are randomized, so
@@ -411,32 +400,34 @@ Who may instruct an unattended cell is told to the agent in its instructions and
 enforced by the registry: any cell the mesh's traffic policy lets through can send it text. Limit who reaches the cell
 with the mesh's policy.
 
-### KI-30 — An agent in a cell can read its workspace's provider keys (reference deployment)
+### KI-30 — Keys made by hand can read provider keys they were granted (reference deployment)
 
-A cell's model-access credential, and any model-access credential that a workspace owner or admin creates, can read
-that workspace's routing table and the provider credentials its route uses (API keys and sign-ins), in plain text.
-That includes keys another owner or admin of the same workspace configured. Each read is logged. A fix is in progress:
-the router will read provider credentials with its own credential, and model-access credentials will read no secrets.
+A cell's model-access credential, and a router key that a workspace owner or admin creates, no longer read the workspace's
+routing table or its provider credentials (API keys and sign-ins). The server refuses such a read. Earlier they could read
+them in plain text. If a key or sign-in may have been read then, replace it at the provider.
 
-A shared identity widens the exposure: every key bound to one identity can read the same secrets, so where a
-workspace's automation (for example its continuous integration) shares one identity across many keys, each of those
-keys exposes them. In one workspace of the reference deployment, several active keys on one such identity could read
-its provider secret. Until the fix, bind as few keys as you can to one identity, and revoke the ones you no longer use.
+A key that an owner or admin makes by hand for an identity still reads, in plain text, every secret that identity was
+granted, whoever stored it. All such keys of one identity can read the same secrets. So where automation (for example
+continuous integration) shares one identity across many keys, each of those keys exposes them. Grant an identity only the
+secrets it needs, bind as few keys as you can to it, and revoke the ones you no longer use. Reads are logged, but in rare
+cases an entry can be missing.
 
 ### KI-31 — For an unattended cell, "delivered" means the turn was taken (§28.1, §42)
 
 Delivered (`released`) means the receiving cell took the turn, not that the turn succeeded: a deployed cell whose
 turns fail still confirms delivery, and the sender is not told of the failure. The cell's condition (`failing`,
-`mesh_tools_down`, §42) shows such a cell to its person and its definer, but not to the sender.
+`mesh_tools_down`, §42) is meant to show such a cell to its person and its definer, but not to the sender. The reference registry
+and client don't have it yet (KI-2).
 
 ### KI-32 — With the self-guard off, a sandboxed cell can leave its sandbox (§8.8 (a))
 
-A client's self-guard (§8.8 (a)) is off by default. While it is off, a cell, even one in the sandbox tier, can
+A client's self-guard (§8.8 (a)), where it has one, is off by default. While it is off or missing, a cell, even one in the sandbox tier, can
 change the client's own settings and launch profiles: what the client runs at the cell's next start, which files it
 reads as credentials and which servers or proxies it uses. Through these a cell can leave its sandbox at its next
 start, make its next start send a file the sandbox keeps from it to a server of its choosing, or route its
 sign-in to a server of its choosing. The credentials, the saved key and the mesh state stay unreadable in tier (a)
-whatever the self-guard says. To keep a cell in its sandbox, turn the self-guard on. Even with
+whatever the self-guard says. To keep a cell in its sandbox, the self-guard has to be on. The reference
+client has neither the self-guard nor tier (a) yet (KI-1). Even with
 the self-guard on, its refusals are advisory outside tiers (a) and (b), where a cell running as the person can edit
 the files directly. Cells already running keep their old setting until they restart.
 
@@ -446,15 +437,16 @@ the files directly. Cells already running keep their old setting until they rest
 that cell **and** the receiving cell's own person named it in the cell's update grant, which is empty by default. Whether
 one of the two conditions should be enough, whether the grant should live at the registry, and whether it may name
 another person's cell at all, is open (§43, open point 1). The grant is a client setting: while the self-guard is off
-(the default, KI-32), a cell's agent can add an entry to its own grant (in tier (a) through the writable settings
-files, in tier (c) directly). The release manifest's format is not specified (§43, open point 2).
+or missing (KI-32), a cell's agent can add an entry to its own grant (in tier (a) through the writable settings
+files, in tier (c) directly). The format of the client's basic release manifest is not specified (§43.3;
+§43, open point 2); those of the binaries (§43.3a) and of the desktop program (§43.3b) are, as drafts.
 
 ### KI-34 — The yes on the computer is asked by the client (§20.19)
 
 The registry makes no key before the client says that the person said yes, but it can't check that anybody was asked. An
 agent that runs as the same user and controls the desktop, or can open a terminal of its own, can answer the question. An older client, and every client on a
-registry without the flag, collects the key first; a current client then asks before it uses the key and revokes it on a
-No.
+registry without the flag, collects the key first; a client that follows §20.19 then asks before it uses the key and
+revokes it on a No.
 
 ### KI-35 — Asking a person to open their personal cell is not specified (§33.5)
 
@@ -491,7 +483,7 @@ recoveries; after the second such cancel within 30 days no new one starts for 30
 ### KI-40 — A saved command-line sign-in can still move a cell to another computer (§30, §44.9)
 
 Whoever can read a saved `a4sx login` can start one of the person's cells that isn't running on another computer and get its key,
-without a passkey, although adding a cell now needs one. Closing this gap is planned for the next version.
+without a passkey, although §44 asks for one when a cell is added. Closing this gap is planned for a later version.
 
 ### KI-41 — An email accepted for sending isn't a read one (§44.6)
 
@@ -577,7 +569,7 @@ opens the page again, the data stays on its disk.
 
 Signing out of the console asks the key origin's page in that browser to delete its session. A closed page, a changed one or a
 copied session isn't reached by that. Such a session works for 15 minutes at most; whoever also has the device's key can renew it
-until 12 hours after the first one, and use an open connection as long. It ends at the registry at once (within 10 seconds at a
+until 12 hours after the ticket it began with, and use an open connection as long. It ends at the registry at once (within 10 seconds at a
 relay that runs as a process of its own), and an open connection within 10 seconds, when the device or the human cell is removed,
 when the membership ends or is suspended, and with every step that ends all key-origin sessions of the person (§34.4), such as
 suspending a passkey or signing out everywhere. A cell notices a removed device when it fetches the chain again: for a chat line

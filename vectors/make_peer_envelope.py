@@ -1,5 +1,5 @@
-"""Spec mesh-registry v0.12.10 §8.2a: the proxy message envelope. Writes `vectors/peer-envelope.json` (ENV-1…4,
-ENV-N1…N7) from fixed test values, and holds the receiver's checks as §8.2a states them (`receive`), which the tests run
+"""Spec mesh-registry v0.12.10 §8.2a: the proxy message envelope. Writes `vectors/peer-envelope.json` (ENV-1…6,
+ENV-N1…N9) from fixed test values, and holds the receiver's checks as §8.2a states them (`receive`), which the tests run
 on every vector. Ids and aids are synthetic: these vectors don't check §2.5's aid derivation. The `via` signature
 (ENV-2) is Ed25519 by a key made from a fixed seed, over §8.4's input, with the message's ASCII JSON (§1.5).
 
@@ -87,9 +87,26 @@ def context() -> dict:
             "own_limit_ms": 900_000, "caps": ["rcpt", "ttl", "duprcpt", "rcpt_person"]}
 
 
-def receive(m, ctx: dict, seen: set | None = None):
+def usable(x) -> bool:
+    """§28.8: a time a receiver counts with. Anything else is treated as missing."""
+    return type(x) is int and 1 <= x <= 2**53 - 1
+
+
+def end_ms(m: dict, arrived: int, limit: int) -> int:
+    """§28.8: the end of a message at the receiver. `arrived` is its first arrival, `limit` the receiver's own limit."""
+    ts, exp = m.get("ts"), m.get("exp")
+    end = (min(ts, arrived) if usable(ts) else arrived) + limit
+    return min(exp, end) if usable(exp) else end
+
+
+def late(m: dict, arrived: int, limit: int, now: int) -> bool:
+    """§28.8: past the end by more than 60 s. Asked on arrival and again right before the hand-over."""
+    return now > end_ms(m, arrived, limit) + SKEW_MS
+
+
+def receive(m, ctx: dict, seen: set | None = None, arrivals: dict | None = None):
     """§8.2a's receiver checks 1–7 on one proxy message: None (taken on to the gate, step 8), `ignored`, or the `nack`
-    reason. A duplicate is `duplicate` (dropped, §28.8)."""
+    reason. A duplicate is `duplicate` (dropped, §28.8). `arrivals` keeps the first arrival of each message id."""
     if not isinstance(m, dict) or m.get("v") != 1:
         return "ignored"
     op = m.get("op")
@@ -113,15 +130,14 @@ def receive(m, ctx: dict, seen: set | None = None):
     if not isinstance(body, str) or ENV_TAG in body or len(body) > BODY_MAX:
         return "bad_body"
     mid = m.get("msg_id")
+    # the first arrival: the checks of the link, the sender and the rate limit (not modelled here) are passed (§28.8)
+    first = (arrivals if arrivals is not None else {}).setdefault((src["aid"], mid), ctx["now"])
     if seen is not None:
         if mid in seen:
             return "duplicate"
         seen.add(mid)
-    if "exp" in m and "ttl" in ctx["caps"]:
-        ts, exp = m.get("ts"), m.get("exp")
-        limit = min(exp, ts + ctx["own_limit_ms"]) if isinstance(ts, int) else exp
-        if ctx["now"] > limit + SKEW_MS:
-            return "expired"
+    if "ttl" in ctx["caps"] and late(m, first, ctx["own_limit_ms"], ctx["now"]):
+        return "expired"
     return None
 
 
@@ -169,7 +185,13 @@ def build() -> dict:
         neg("ENV-N6", "past its exp by more than 60 s",
             lambda x: x.update(exp=TS - 120_000, ts=TS - 1_020_000), "expired"),
         neg("ENV-N7", "v 2", lambda x: x.update(v=2), "ignored"),
+        neg("ENV-N8", "no exp, and ts is past the receiver's own limit by more than 60 s",
+            lambda x: (x.pop("exp"), x.update(ts=TS - 1_020_000)), "expired"),
+        neg("ENV-N9", "exp far in the future, and ts is past the receiver's own limit by more than 60 s",
+            lambda x: x.update(exp=TS + 86_400_000, ts=TS - 1_020_000), "expired"),
     ]
+    no_exp = {k: v for k, v in m.items() if k != "exp"}
+    no_times = {k: v for k, v in no_exp.items() if k != "ts"}
     return {
         "v": 1, "what": "the proxy message envelope (§8.2a)", "context": context(),
         "ENV-1": {"what": "a msg on a direct link", "frame": {"t": "msg", "m": m},
@@ -178,6 +200,10 @@ def build() -> dict:
         "ENV-3": {"what": "the same msg with unknown fields at three levels: MUST be accepted",
                   "frame": {"t": "msg", "m": extra}, "expected": None},
         "ENV-4": {"what": "an announce frame", "frame": ann_frame, "announcement": ann},
+        "ENV-5": {"what": "the same msg without exp: MUST be accepted at its first arrival (§28.8)",
+                  "frame": {"t": "msg", "m": no_exp}, "expected": None},
+        "ENV-6": {"what": "the same msg without exp and ts: MUST be accepted at its first arrival (§28.8)",
+                  "frame": {"t": "msg", "m": no_times}, "expected": None},
         "negatives": negatives,
     }
 

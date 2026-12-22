@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.43 (public Draft)
+# a4sx mesh registry — v0.12.44 (public Draft)
 
-> **Status: DRAFT v0.12.43 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.44 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, and `REGISTRY_ACCOUNT_*` for §44 and §45; §15)
 > name the optional parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour
@@ -1410,7 +1410,7 @@ Rules:
 | 429 | `relay_mesh_link_limit` | §24.6: the mesh already has as many relay links open at once as the links-per-mesh cap allows. Not a day: it clears as soon as one ends. `details.limit` = `mesh_links`. | "This mesh has too many relay connections open right now, so the a4sx relay didn't open another one. This limit counts connections open at the same time, not traffic. Close a session in this mesh that you no longer need, or wait until one ends; this session tries again on its own. Direct and LAN connections still work." |
 | 429 | `too_many_tokens` | §17.12, §19.4, §20.5, §30.3: the account already holds as many active keys as it may (the platform's cap); checked before a code, claim or cell is spent. | "You already have {max} active library tokens; revoke one first" |
 | 400 | `launch_profile_not_found` | §20.14: a launch profile id that isn't one of the caller's own profiles (`details.field: "launch_profile_id"`). | "That launch profile isn't one of yours. Pick one of your profiles." |
-| 503 | `warming` | The registry is starting and can't serve this route yet. A `Retry-After` header (seconds) says when to try again. The routes a running cell needs (`POST …/credential`, `GET …/revocations`, `GET …/link-tokens`, `GET`/`POST …/instances`, `PUT`/`DELETE …/peers/self`, `GET …/peers`, `GET`/`POST …/rendezvous`, `POST …/rendezvous/{rdv_id}/answer`, `POST …/peers/{instance_id}/wake`, `GET`/`PUT …/policy/local`, `POST /meshes/cells/self/revoke`, `PUT /me/mesh/cells/{instance_id}/pause`, and the relay WebSocket) may answer before the others; until then they answer this same `503 warming` (close code 1013 where no denial response can be sent). A proxy retries after `Retry-After` and keeps its peer links meanwhile. | "a4sx is restarting. Try again in a few seconds." |
+| 503 | `warming` | The registry is starting and can't serve this route yet, or this server process doesn't serve it (§34.4). A `Retry-After` header (seconds) says when to try again. The routes a running cell needs (`POST …/credential`, `GET …/revocations`, `GET …/link-tokens`, `GET`/`POST …/instances`, `PUT`/`DELETE …/peers/self`, `GET …/peers`, `GET`/`POST …/rendezvous`, `POST …/rendezvous/{rdv_id}/answer`, `POST …/peers/{instance_id}/wake`, `GET`/`PUT …/policy/local`, `POST /meshes/cells/self/revoke`, `PUT /me/mesh/cells/{instance_id}/pause`, and the relay WebSocket) may answer before the others; until then they answer this same `503 warming` (close code 1013 where no denial response can be sent). A proxy retries after `Retry-After` and keeps its peer links meanwhile. | "a4sx is restarting. Try again in a few seconds." |
 | 409 | `merge_stale` | Either mesh changed since the preview. | "One of the meshes changed since the preview. Review the new preview and confirm again." |
 | 409 | `already_confirmed` | | "You've already confirmed this merge." |
 | 409 | `intent_used` | | "This was already confirmed or declined." |
@@ -1906,8 +1906,8 @@ present. Anything else a sender writes is listed at the end as observed, not nor
 4. **The announcement as a string.** `ann` is the announcement's JSON written as a string inside the proxy message.
    Whether it becomes a plain object is open.
 5. **One hop only.** `hop` admits exactly one hop. Forwarding over more than one proxy is not specified.
-6. **`ts`.** The reference sender always writes it, and §28.8 uses it to cap `exp`. Whether a receiver may refuse a
-   message without it is open.
+6. **`ts`.** The reference sender always writes it, and §28.8 counts the delivery time limit from it. Whether it becomes required
+   is open. Until then a receiver doesn't refuse a message for a missing `ts`; it counts from the first arrival (§28.8).
 7. **The permission mode a message claims** (`perm`, §28.4) is a sender claim the receiver can't verify. Whether it
    stays on the wire, and with which values, is open; it is listed as observed below.
 
@@ -1954,8 +1954,8 @@ A receiver keeps one route per aid. A message from an aid it holds no announceme
 | `from` | object with `aid` and `name` | the sending cell | receiver: `aid` is the link's verified aid and `name` the name bound to it on the link (as for an announcement), else `wrong_link`; both match an announcement on this link, else `unknown_sender` |
 | `to` | object with `aid` | the receiving cell | receiver: its own aid, else `gone` |
 | `body` | string | the message text | receiver: at most 262 144 characters (open point 3) and without the exact envelope tag (§26.20a), else `bad_body`; sender: refuses the exact tag itself (§26.20a) |
-| `ts` | integer, Unix milliseconds | the sender's clock when it sent | receiver: caps `exp` (§28.8); never used to order or to expire on its own |
-| `exp` | integer, Unix milliseconds, optional | the delivery time limit (§28.8) | receiver whose announcement lists `ttl`: refuses after the earlier of `exp` and `ts` + its own limit, plus 60 s (`expired`, or `rcpt expired ttl`) |
+| `ts` | integer, Unix milliseconds | the sender's clock when it sent | receiver: the delivery time limit counts from it, or from the first arrival if that is earlier (§28.8); never used to order |
+| `exp` | integer, Unix milliseconds, optional | the delivery time limit (§28.8) | receiver whose announcement lists `ttl`: refuses after the end of §28.8, plus 60 s, on arrival and right before the hand-over (`expired`, or `rcpt expired ttl`); a missing `exp` doesn't mean "no limit" |
 | `conv` | string, a ULID (§1.5), optional | the conversation (§26.8); every message of a grants-mode cell carries it | receiver: §26.8 |
 | `reply` | `true`, optional | a reply inside a conversation the other side started (§26.8) | receiver: §26.8 |
 | `rcpt` | `true`, optional | the sender wants receipts (§28.1) | receiver: sends receipts only then |
@@ -1968,7 +1968,7 @@ in on, and the message goes no further:
 4. `body` (`bad_body`);
 5. the per-link rate (`rate_limited`; §28.10: a refused reconnect burst is not final for the sender);
 6. duplicates: an id already taken is dropped, with the receipt replay of §28.8 for a sender that lists `duprcpt`;
-7. the delivery time limit (`expired`, §28.8);
+7. the delivery time limit (`expired`, §28.8), checked again right before check 9;
 8. the gate and the access rules: refused with a `notice` `gate_refused`, not a `nack` (§8.5, §26.6);
 9. the hand-over to the harness: `offline` with `detail: not_ready` when it can't be handed over yet (the sender may
    send the same message again), `rate_limited`, or (v0.12.20) `bad_body` when the harness would take the text as a
@@ -2004,9 +2004,13 @@ A message the receiver can't read is answered `rcpt` `dropped` `bad_frame` when 
   input of §8.4 and the Ed25519 signature, from a fixed test key.
 - ENV-3: the same message with unknown fields at the top level and inside `from` and `to`: it MUST be accepted.
 - ENV-4: an `announce` frame and its announcement.
+- ENV-5 and ENV-6 (v0.12.44): the message of ENV-1 without `exp`, and without `exp` and `ts`: both MUST be accepted at their first
+  arrival (§28.8).
 - ENV-N1…ENV-N7: refused messages (two hops, another origin, another `from.aid`, another `to.aid`, the exact envelope
   tag in the body, past its `exp`, and a `v` of 2), each with the reason expected, or `ignored` (ENV-N7, a `v` other
   than 1).
+- ENV-N8 and ENV-N9 (v0.12.44): refused as `expired` because `ts` alone is past the receiver's limit: without `exp`, and with an
+  `exp` far in the future.
 
 **Observed in the reference implementation (informative).** A receiver MUST ignore these fields. They are listed so
 that an implementer recognises them, not so that anyone relies on them.
@@ -3098,7 +3102,7 @@ implementation MUST NOT keep an object longer than its row says.
 | PoP nonce cache | 5 minutes. |
 | Peer records, rendezvous offers, observed addresses, probe results | Their TTL (≤1 h; offers 30 s; observed addresses 120 s; probes 10 min), not persisted. |
 | Relay state (§24.6): listen connections, pending and spliced links, byte counters | Not persisted; kept while the connection lives, byte counters for the current and the previous UTC day. Relayed bytes are never stored. |
-| The time that ends all key-origin sessions of a person (§34.4) | One per person, replaced by a later one; 12 hours after it was set, then dropped, because no older session can exist any more. With the account's erasure. |
+| The session epoch of a person (§34.4) | One counter per person, until the account is deleted, also when the person leaves every mesh. The time of a restore: 12 hours, because no older session can exist any more. |
 | Tickets and phone tickets (§34.4, §34.17.2); the count of new key-origin sessions | As SHA-256, not persisted, until used or run out (60 s, 300 s); the count: 1 hour. A key-origin session itself is never stored. |
 | Connecting a computer to its person, and the conversation with a cell (§34.21, §34.22) | §34.21.13; at the registry in memory only, each object and each answer 30 minutes at most. |
 | Console presence and `last_seen` (§17.5) | Never stored: derived on each read from the live peer records. |
@@ -3283,6 +3287,7 @@ away).
 | condition: `REGISTRY_MESH_CELL_CONDITION` (§42) | A cell's condition: the optional `condition` field of `PUT …/peers/self`, its `accepts` entry, and the field on the rows of §42.4. | `REGISTRY_MESH_DASHBOARD` | `condition` is an unknown field (`400 bad_field`), `accepts` doesn't list it and no answer carries it. Conditions already kept stop being read and are removed within their 7 days (§42.5). |
 | cell-instructors: `REGISTRY_MESH_CELL_INSTRUCTORS` (§20.16, §34.20, v0.12.28) | Generalised `instructors` on any cell (`PUT /me/mesh/cells/{instance_id}/instructors`), top-level `instructors` in `/peers` for non-provisioned cells, and claim-time `own_cells`, `run_on_its_own`, `instructors` and `bootstrap_nonce` (§20.4, §20.5). **Default off.** | `REGISTRY_MESH_CONSOLE` (and `REGISTRY_MESH_CELL_CLAIM` for §20 claim fields) | `PUT /me/mesh/cells/{instance_id}/instructors` keeps its v0.12.27 scope (provisioned unattended cells only, §29.2); `run_on_its_own` and `instructors` on `POST /me/mesh/claims/{claim_id}/approve` answer `400 bad_field`; no `own_cells` or `bootstrap_nonce` is served. |
 | claim-local-yes: `REGISTRY_MESH_CLAIM_LOCAL_YES` (§20.19, v0.12.39) | The question on the computer for the attach of a running session: `local_yes` on `POST /meshes/cells/claim`, the claim state `awaiting_local_yes`, `POST /meshes/cells/claim/{claim_id}/collect`, and the additions to `landing`. **Default off.** | `REGISTRY_MESH_CELL_CLAIM` | `local_yes` is an unknown field (`400 bad_field`, `details.field: "local_yes"`) and the collect route answers the unknown-path `404` before anything is read. A claim started while the flag was on can't be collected while it is off (its poll answers `pending` or `awaiting_local_yes`, never a key) and runs out as usual. Every other claim behaves exactly as in v0.12.38. |
+| cell-replace: `REGISTRY_MESH_CELL_REPLACE` (§20.4a, v0.12.44) | Replacing a cell of the same name: `replace_instance_id` on the approval of a claim and `can_replace_cell` in the claim page's read. **Default off.** | `REGISTRY_MESH_CELL_CLAIM` | `replace_instance_id` is an unknown field (`400 bad_field`) and a taken name answers `409 cell_name_taken`. A claim that was approved with it while the flag was on ends `denied` at its collection, a new cell that isn't `active` yet is revoked when it would become so, and the old cell stays. |
 | connect-offers: `REGISTRY_MESH_CONNECT_OFFERS` (§20.18, v0.12.39) | Connect offers: `POST /me/mesh/connect-offers`, `…/{offer_id}/match`, `offer_id` on `POST /meshes/cells/claim`, and `connect_offers` in the cell list (§20.7). **Default off.** | `REGISTRY_MESH_CLAIM_LOCAL_YES` | Both routes answer the unknown-path `404` before any credential is read; `offer_id` is an unknown field (`400 bad_field`, `details.field: "offer_id"`); no answer carries an offer field. A waiting claim that carries an offer can't be approved (`410 claim_expired`). Every other claim is unchanged. |
 | invite-grants: `REGISTRY_MESH_INVITE_GRANTS` (§26.21, v0.12.39) | Invites that carry access rules: `grants` on `POST /meshes/{mesh_id}/invites`, the additions to the invite list, preview and join, `…/release-grants`, `GET` and `POST /me/mesh/cells/{instance_id}/first-contact`, and `first_contact` on the claim page and its approve. **Default off.** | `REGISTRY_MESH_GRANTS` | `grants` on an invite and `first_contact` are unknown fields (`400 bad_field`); the three routes answer the unknown-path `404`; no answer carries the fields. An invite made with grants while the flag was on still admits its person, but adds no rule: its grants wait (`on_hold`, `flag_off`) until the flag is on again and an admin releases them. Grants already added are ordinary grants and stay. |
 | hub: `REGISTRY_MESH_HUB` (§26.22, v0.12.39) | The hub extension: `hub` and `introductions` in the grants document, `role:hub` and `role:member`, the hub layer, and the introduction routes. **Default off.** | `REGISTRY_MESH_GRANTS` | A document with `hub` or `introductions` is refused (`400 bad_policy`, `unknown_field`), one with `role:` too (`unknown_identity`); the introduction routes answer the unknown-path `404`. A stored document keeps them and is read closed: no hub layer, no introduction, `role:` in a grant matches nothing and in a deny every live cell. |
@@ -3347,7 +3352,7 @@ stays controlled by the mesh and rendezvous flags alone. Where a deployment appl
     to `rules` (§26.5); a client that ignores the new card fields of §26 is unaffected; preset meshes are unchanged;
   - proxies that don't know human cells ignore human records and the receipt details `person` and `person_stop`; a
     paused cell's proxy is refused like any other (`403 cell_paused`, and the revocation entry, §35);
-  - a client sends `local_yes` and `offer_id` (§20.18, §20.19) only to a registry that advertises v0.12.39 or later; a
+  - a client sends `local_yes` and `offer_id` (§20.18, §20.19) only to a registry whose `claim_accepts` lists them (§39.3); a
     client that sends neither gets §20 unchanged, and a registry that doesn't know them, or has their flags off, refuses
     them with `400 bad_field`, so neither side ever believes in a question that isn't asked;
   - a client that ignores `grants` on an invite's preview (§26.21) shows the join text without the rules and joins as
@@ -3626,7 +3631,8 @@ intent for **every** caller (§17.1): an S(admin) gets `202 {intent_id, confirm_
 re-checks, in one synchronous step: the mesh is active (`409 mesh_archived`), the confirmer is still an admin
 (`403 mesh_role_required`), the instance is still `pending` (`409 instance_not_pending`), its member is still
 active (`403 member_inactive`) and its registering key is still live (otherwise the instance is revoked like any
-instance of a dead key and the approval fails with `403 instance_revoked`). Then it becomes `active`:
+instance of a dead key and the approval fails with `403 instance_revoked`). For a cell that replaces another one it also runs the
+checks of §20.4a (`409 cell_not_replaceable`, `409 cell_name_taken`), and the old cell ends in the same write. Then it becomes `active`:
 `mesh.instance.approved`. It doesn't bump `rev`.
 
 **Deny.** `POST /meshes/{mesh_id}/instances/{instance_id}/deny` (no body), S(admin) · A: the instance becomes
@@ -3887,7 +3893,8 @@ off as well (§19.6).
   at 48), unique **per member per mesh** among that member's live cells (`reserved`, `pending`, `active`). A name
   that breaks the mesh-name pattern answers `400 bad_mesh_name`; one that is only too long, `400 bad_mesh_name`
   with `details: {field: "name", reason: "cell_name_too_long", max: 48}` and the cell text of §19.11; a taken one
-  `409 cell_name_taken`. While the flag is on, a rename (§17.6) checks the same rules. (The §11.4 merge suffix can
+  `409 cell_name_taken` (the one exception: a claim that replaces the old cell, §20.4a). While the flag is on, a rename (§17.6)
+  checks the same rules. (The §11.4 merge suffix can
   still lengthen a carried name; it stays within 64.)
 - Internal fields on the instance record: `cell_expires_ts` (§19.2), `created_by_admin` (the creator's role at
   creation was `owner` or `admin`, §19.7). A reserved record has no key: `aid`, `key_alg`, `pop_spki`,
@@ -4210,7 +4217,7 @@ Body (every field optional): `{"name": "<cell name>", "os": "linux" | "wsl" | "w
 field `400 bad_field`. An `Authorization` header is ignored.
 
 - Two more optional fields, each behind its own flag: `local_yes` (`true`, §20.19) and `offer_id` (§20.18). While its
-  flag is off a field is unknown (`400 bad_field`).
+  flag is off a field is unknown (`400 bad_field`). The discovery document lists the ones that are taken (`claim_accepts`, §39.3).
 - **Order:** the flag → the per-IP limit (`429`; every start counts, refused ones too; a network that already has
   its cap of pending claims gets `429 claim_ip_limit`) → the body (`400`) → the connect offer, if named (§20.18: `404
   connect_offer_not_found` · `410 connect_offer_expired` · `409 connect_offer_used` · `429 connect_offer_claim_limit`)
@@ -4265,7 +4272,8 @@ and `ABCD-EFGH` are the same code). `mesh_id` is required with `existing` and re
 otherwise; `new_mesh` (`{name, description?, protocol?, protocol_version?}`) is required with `new` and refused
 otherwise; any other field `400 bad_field` (`details.field`, `new_mesh.<field>` inside `new_mesh`). `cell_name`
 overrides the self-reported name (§19.1 rules, `details.field: "cell_name"`); with neither, `400 bad_field`
-(`field: cell_name`). While the cell-model-access flag is on the body also takes `launch_profile_id` (§20.14).
+(`field: cell_name`). While the cell-model-access flag is on the body also takes `launch_profile_id` (§20.14), and while the
+cell-replace flag is on `replace_instance_id` (§20.4a).
 
 - **Order:** the flag → the credential → the console write limit (`429`) → the body (`400`) → the mesh-creation
   limit for `new` (`429`, §5.1) → the claim (`404 claim_not_found` · `410 claim_expired` · `409 claim_used`) →
@@ -4300,6 +4308,55 @@ overrides the self-reported name (§19.1 rules, `details.field: "cell_name"`); w
 claim (`404` · `410` · `409` as above) becomes `denied`; nothing is created. Answer `200 {"claim_id", "status":
 "denied"}`. Event `mesh.cell.claim.denied {claim_ref, reason: "denied"}`.
 
+### 20.4a Replacing a cell of the same name (normative where implemented, v0.12.44)
+
+Gated by `REGISTRY_MESH_CELL_REPLACE` (default **off**, §15). While it is on, the pending read of §20.4 carries
+`can_replace_cell: true`, and the approve body takes `replace_instance_id`: a cell of the approver that ends when the new one is connected. The new cell takes
+its name.
+
+- **Which cell.** `choice` is `existing`, and the named cell is a live cell of the **approver's own** in that same mesh, with
+  exactly the new cell's name. Another choice, or a text that isn't an instance id: `400 bad_field` (`details.field:
+  "replace_instance_id"`). No such cell, another person's included: `404 instance_not_found`. A cell of the approver with another
+  name: `409 cell_not_replaceable`, `details.reason: "name"`.
+- **One at a time.** Any other live cell of the person with that name, a reserved one from another claim included, still answers
+  `409 cell_name_taken`. The registry checks this again at the collection; the claim then ends `denied`.
+- **Never replaced:** a personal cell (§26.1), a cell that `hub` names (§26.22), and a cell from a provisioning token (§29).
+  `409 cell_not_replaceable`, `details.reason` `personal` · `hub` · `provisioned`.
+- These checks stand where `409 cell_name_taken` stands in the order of §20.4. Everything else of the approval stays, the typed code
+  and H included.
+- **The page** offers it only at a taken name, next to typing another one, and never ticked beforehand. It shows the old cell's
+  computer (its key label, labelled as reported by that computer) and when it was last seen, and says: "Replace the old cell. It
+  ends when this one is connected. Access rules, blocks and tags for the old cell don't carry over."
+- **The old cell ends at the collection of the new key, not at the approval of the claim** (where the claim has no `local_yes`, or an admin has to approve: below). The registry ends it as §19.8 says, in the same write
+  that binds the new key to the new cell (§20.5, after the yes on the computer, §20.19). **For a claim started without `local_yes`,
+  the old cell ends in the write that makes the new cell `active`,** with the same checks as where an admin has to approve. If the
+  new cell ends before that, the old one stays.
+- **Until then the old cell works as before.** If the claim is denied or runs out, or that write doesn't happen, nothing has happened
+  to it.
+- **Its credentials.** Its cell-pinned key (never a key that other cells share, §19.8) and its router credential are revoked right
+  after; until then they can do nothing, because the cell has ended. The registry repeats the revoking until it is done, also after
+  a restart.
+- **At the collection** the registry checks again that the old cell is the approver's and may be replaced. If not, the claim ends
+  `denied` (`reason: "cell_gone"`) and the old cell stays. An old cell that has ended meanwhile is no obstacle.
+- **Where an admin has to approve the new cell** (§19.7, as it stands at the collection), the old cell ends in the same write that
+  makes the new one `active`, not at the collection.
+  - Until then both hold the name, the new one as `reserved` and, once it is registered, as `pending`.
+  - At that moment the registry checks again that the old cell may be replaced. If it may not, the new cell doesn't become `active`:
+    it is revoked (`revoked_reason: "cell_gone"`), and the old one stays. The admin's approval (§17.11) then answers
+    `409 cell_not_replaceable`.
+  - The check for any other live cell of that name also runs at the admin's approval: `409 cell_name_taken`, and the new cell stays
+    `pending`.
+  - Without `local_yes` and without an admin's approval, that moment is the new cell's registration (§19.7). It answers with the same
+    codes; after `409 cell_name_taken` the new cell stays `reserved`.
+  - If the admin refuses, the new cell ends in any other way, or its time to be approved runs out, the old cell stays.
+- **From the approval to the collection** two live cells of the person have this name. When such a claim ends without a collection,
+  the registry revokes the new, reserved cell in the same write (`revoked_reason: "expired"`, `"local_no"` or
+  `"cell_gone"`), without the 24 hours of §19.2.
+- **Nothing carries over** (§25.9): no tags, no grants, no waiting messages. The old cell has `revoked_reason: "replaced"`, and
+  its `mesh.instance.revoked` event `reason: "replaced"`.
+- With `local_yes`, and where no admin has to approve: when the new key was minted and the client couldn't store it, the old cell has
+  ended all the same. The person claims again.
+
 ### 20.5 `GET /meshes/cells/claim/{claim_id}` (no credential; the poll)
 
 The poll secret goes in the **`X-A4sx-Claim-Secret`** header; a query string is never read. An unknown claim id, a
@@ -4320,7 +4377,9 @@ count as failures for the per-IP failure limit. An `Authorization` header is ign
   {claim_ref, reason: "cell_gone"}`) and the answer is `200 {"status": "denied"}`. A merge pending on the mesh
   answers `409 merge_pending` (collect after it; nothing is spent); the per-account key cap `429 too_many_tokens`
   (checked before anything is spent). Then the claim is durably `collected`, the key is minted (the default key
-  expiry, label = the claim's `label` or "a4sx cell key") and bound to the cell (`registered_by`), and the answer is
+  expiry, label = the claim's `label` or "a4sx cell key") and bound to the cell (`registered_by`; a cell that this claim replaces
+  ends in the same write only for a claim with `local_yes` whose new cell needs no admin's approval, else in the write that makes the
+  new cell `active`, §20.4a), and the answer is
 
   `200 {"status": "approved", "token", "token_type": "library", "token_id", "scopes": ["mesh:join"], "meshes":
   [mesh_id] | [], "cells": [instance_id], "mesh_id" | null, "mesh_name" | null, "instance_id", "cell_name",
@@ -4377,7 +4436,7 @@ admitted cell on another computer is the stated exception that needs no H, §4.1
   key that can't be re-pinned is revoked with the cell (fail closed). The confirm answer's `result` is
   `{"instance_id", "mesh_id", "mesh_name", "name", "status", "needs_approval"}` and `result_ref` the instance id.
 - Once attached the cell is a mesh cell like any other: it can't be attached again or elsewhere (`409
-  cell_not_standalone`); using another mesh means removing it and adding a new cell.
+  cell_not_standalone`); using another mesh means adding a new cell there and ending this one (§25.9).
 - Event `mesh.cell.attached {instance_id, member_id}` (`mesh_id` the target).
 - An intent confirmed after the flag went off fails with `404 instance_not_found` and changes nothing.
 
@@ -4502,7 +4561,8 @@ SHA-256(`"a4sx-mesh-connect-offer/1\n" + offer_id`), for the same reason.
 | 410 | `claim_expired` | Approving or denying a claim past its 10 minutes. | "This cell request has expired. Start it again from your terminal." |
 | 409 | `claim_used` | Approving or denying a claim that was already answered. | "This cell request has already been answered." |
 | 403 | `claim_code_mismatch` | Approving with a user code that isn't the claim's (`details.attempts_left`; the 5th ends the claim `denied`). | "That code doesn't match. Type the code your terminal shows." |
-| 409 | `cell_not_standalone` | Attaching or removing (here) the caller's own cell that is already in a mesh. | "This cell is already in a mesh. To use it in another mesh, remove it and add a new cell." |
+| 409 | `cell_not_standalone` | Attaching or removing (here) the caller's own cell that is already in a mesh. | "This cell is already in a mesh. To use it in another mesh, add a new cell there, then remove this one." |
+| 409 | `cell_not_replaceable` | §20.4a: the named cell can't be replaced; `details.reason`: `name` · `personal` · `hub` · `provisioned`. | "This cell can't be replaced. Type another name for the new one." |
 | 409 | `target_unavailable` | §20.17: approving a claim with `target_requested: true` whose in-memory `target` is gone (also ends the claim `denied` with `deny_reason: "target_unavailable"`). | "The target session details for this cell request are no longer available. Start it again from your terminal." |
 | 429 | `claim_ip_limit` | §20.3: the client's network already has its cap of pending claims (§6.2). | The §6.2 text. |
 | 404 | `connect_offer_not_found` | §20.18: an unknown or dropped offer; on the match route also an offer of another account. | "That connection offer isn't valid. Start again on the mesh page." |
@@ -4515,8 +4575,8 @@ On the match route (§20.18) `403 claim_code_mismatch` means that none of the of
 ran out or was already answered.
 
 Confirm page (§4.9, action `attach_cell`): title "Add the cell «{name}» to «{mesh}»?"; text "The computer that runs
-this cell can then connect to the other sessions of «{mesh}». Its details are self-reported. This can't be undone:
-to move the cell later, remove it and add a new one."
+this cell can then connect to the other sessions of «{mesh}». Its details are self-reported. This can't be undone.
+To use it in another mesh, add a new cell there, then remove this one."
 
 ### 20.13 Security notes
 
@@ -4877,8 +4937,8 @@ gets `404 claim_not_found` on the read, on the approve and on the deny, whatever
 nearest ancestor process of the command that a4sx recognises as an agent tool, checked by process id and start time
 (§41.I.3). When that isn't clear, a4sx lists the sessions it found and the person chooses. It never picks one by itself.
 
-**How each side knows (normative).** A client MUST send `offer_id` only to a registry that advertises `protocol.version`
-≥ 0.12.39 (§39). When the version is older or can't be read, it stops with the text above instead of starting a claim.
+**How each side knows (normative).** A client MUST send `offer_id` only to a registry whose `claim_accepts` lists `offer_id` and
+`local_yes` (§39.3). Where one is missing or the list can't be read, it stops with the text above instead of starting a claim.
 The registry knows that a client supports offers because its start names one; a page only offers "Add a running session"
 where its own registry serves offers (`connect_offers`, §20.7). An older a4sx that is handed the prompt or the command
 doesn't know the offer and starts nothing with it; the page SHOULD say which a4sx version is needed.
@@ -4964,10 +5024,10 @@ it messages it may act on. Say yes only if you started this yourself just now."
   doesn't know.
 
 **How each side knows, and older registries (normative).** A client that attaches a running session by link MUST send
-`local_yes: true` to a registry that advertises `protocol.version` ≥ 0.12.39 (§39), and MUST NOT send it to an older one
-or when the version can't be read. A `400 bad_field` with `details.field: "local_yes"` means that the registry has the
-flag off: nothing was started, and the client MAY start the claim once more without the field. This holds for a claim by
-link only; with an offer it stops (§20.18). In both cases the question is still asked: the poll then hands out the key
+`local_yes: true` to a registry whose `claim_accepts` lists `local_yes` (§39.3), and MUST NOT send it where the list doesn't have it
+or can't be read. A `400 bad_field` with `details.field: "local_yes"` means that the registry has turned the
+flag off meanwhile: nothing was started, and the client MAY start the claim once more without the field. This holds for a claim by
+link only; with an offer it stops (§20.18). Whenever a claim was started without the field, the question is still asked: the poll then hands out the key
 together with the `landing`, and the client MUST ask before it stores the key or binds the session, and on a No, or on
 no answer within 2 minutes, MUST revoke the key with that key (§20.6a). `landing` then has neither `approved_by_handle`
 nor `registry`: the question names the approver by `approved_by_label` and the registry by the address the client itself
@@ -5786,10 +5846,19 @@ which opens `policy.url`.
 
 The grants document, `policy_mode`, the `rules` claim and the policy routes (§26.2–§26.5, §26.10), `attended`
 (§26.7), the frame field `conv` and its constraints (§26.8), groups of cells (§26.1) and path constraints and
-cross-mesh grants (§26.16) are specified in §26. "Move to mesh…" (a cell moved to another mesh gets a new
-`instance_id`; its tags and grants don't follow it) stays reserved and unspecified. **One mesh per cell** stays the
-model. How a registry answers a reserved field in a registry request is in §2.1 and §2.5 (`400 reserved_field` while
+cross-mesh grants (§26.16) are specified in §26. "Move to mesh…" as one step of the registry stays reserved. **One mesh per
+cell** stays the model. How a registry answers a reserved field in a registry request is in §2.1 and §2.5 (`400 reserved_field` while
 the tags flag is on); reserved frame fields are a matter for the proxies, never the registry (§16).
+
+**Moving a session to another mesh (normative for clients, v0.12.44).** A move is a **new cell** in the other mesh, and then the end
+of the old one. The client adds the new cell by a claim (§20) like any other, with its approval and the yes on the computer
+(§20.19). Only when the new cell's key is stored, the session is bound to it and its proxy has published its peer record does the
+client end the old cell, with the old cell's own key (§20.6a). It MUST NOT end the old cell earlier: a failure on the way would
+leave the session in no mesh. When the last step fails, both cells exist; the client says so and names the command that ends the old
+one. Where an admin has to approve the new cell, the session stays bound to
+the old one until the new cell is `active`. The person MAY keep the old cell; it is offline then. **Nothing carries over:** the new cell has a new `instance_id` and a new
+key; tags, grants, groups, marks and approvals stay with the old one. Messages that wait for the old cell fail at their senders
+with a notice (§8.7). The new cell may have the old one's name, because a name is unique per member and mesh (§19.1).
 
 Direct and LAN traffic is enforced only at the two endpoints, with or without access rules: the registry and the relay don't see
 those messages, and relayed links reach the relay only as TLS ciphertext (§9.5, §24.3). A proxy someone modified can
@@ -7526,16 +7595,40 @@ bad value: the default (900 s, drop).
 **On the wire.** Every mesh `msg` carries **`exp`** = `ts` + the sender's limit, in ms. A proxy whose announcement
 lists the capability **`ttl`** (`caps: ["rcpt", "ttl"]`) enforces it:
 
-- the receiver takes the earlier of `exp` and `ts` + its own mesh's limit (for a cell of its own mesh; a partner
-  mesh's cell at most `ts` + 24 h), and refuses a message that arrives more than 60 s (clock allowance) after that:
-  it is not delivered, and the receiver answers `rcpt` `{status: "expired", detail: "ttl"}` (a sender that didn't ask
+- the receiver works out the message's **end** (below) and refuses a message that arrives more than 60 s (clock allowance) after
+  it: it is not delivered, and the receiver answers `rcpt` `{status: "expired", detail: "ttl"}` (a sender that didn't ask
   for receipts: nack `expired`). This check runs after the per-link rate limit and the duplicate check, before the
-  flows and access checks.
+  flows and access checks, and once more right before the hand-over (below).
 - the sender, for a peer that lists `ttl`, waits `ttl_s` + 60 s for a receipt; without one, the message is
   "expired" (`a4sx mesh deliveries`: status `expired`, reason `ttl`).
-- **Older peers.** A message without `exp` (an older sender) is delivered as before. A peer that confirms deliveries
+- **Older peers.** A message without `exp` (an older sender) gets the receiver's own limit (below). A peer that confirms deliveries
   but doesn't list `ttl` keeps the 120 s "not confirmed" wait of §28.5; a peer that doesn't
   confirm at all gets the "delivery not confirmed" notice of §28.2. An older receiver ignores `exp`.
+
+**The end of a message at the receiver (normative, v0.12.44).** A receiver whose announcement lists `ttl` never takes a message as one
+without a limit.
+- **Its own limit** is the limit of its own mesh for a cell of that mesh, and 24 hours for a cell of a partner mesh.
+- **The start** is the earlier of `ts` and the message's first arrival. Without a usable `ts` it is the first arrival.
+- **The end** is the start plus its own limit, or `exp` if that is earlier. Without a usable `exp` it is the start plus its own limit.
+- *Usable* is an integer from 1 to 2^53 − 1. Anything else (missing, `null`, a text, a boolean, a fraction, 0 or less) isn't, and is
+  no reason to refuse the message.
+- **The first arrival** is the receiver's own time when this sender's message with this `msg_id` first passes the checks of the link,
+  the sender and the per-link rate limit (§8.2a checks 1 to 5). If it is refused after that, the time is kept; a message that these
+  checks refuse leaves none. The receiver keeps the time as long as it recognises duplicates (at least 3600 s, "Reconnect races"
+  below). A repeat within that time gets no new start.
+- **A receiver MAY cap the memory of first arrivals, for each sender separately,** and then drops that sender's oldest entry. That
+  counts as lost memory (next item). It never shortens the memory of ids already taken.
+- **After that time,** or when the receiver has lost that memory (a restart, for example), the message counts as arriving for the
+  first time. A `ts` that is past the limit by itself still gets it refused; one without a usable `ts` counts as new.
+
+**Checked again.** Right before the hand-over the receiver checks the end again, with the same 60 s, and refuses a late message as
+above. Time during which the computer slept counts. After the hand-over the limit no longer applies. A message that is held
+for its person's decision (§34.8) isn't checked again: from the start of the hold its `hold_exp` alone counts,
+measured by two clocks as §34.8 says.
+
+So a sender whose clock runs ahead gains nothing: the receiver counts from the arrival. One whose clock runs behind loses that time.
+**What remains:** a message that is sent again within its limit, but after the receiver has stopped recognising duplicates (its hour
+is over, or it lost that memory), can be delivered twice.
 
 **Reconnect bursts.** A refusal with `rate_limited` before the hand-over is not final for the sender (§28.10,
 "Reconnect bursts").
@@ -8726,53 +8819,75 @@ console:
 - A session alone never acts as a device, and a device signature alone never acts as the person.
 
 **The session is a signed token (v0.12.42).** Every server process of a registry can check it by itself; the registry keeps no
-list of sessions, only one time per person (below). To the device it is opaque, so a device sees no difference.
-- It is signed with the mesh keyring (§4.6). It has a type and an audience of its own (`typ` `a4sx-mesh-human-session+jwt`, `aud`
-  `a4sx-human-session`) that no other token has. No proxy accepts it for anything, and a registry accepts no other token in its
+list of sessions, only one counter per person (below). To the device it is opaque, so a device sees no difference.
+- It is signed with the mesh keyring (§4.6). It has a type and an audience of its own that no other token has: `typ`
+  `a4sx-mesh-human-session+jwt`, and `aud` is the host name of the key origin (§34.10). No proxy accepts it for anything, and a registry accepts no other token in its
   place.
-- It names the person's member, the mesh, the human cell, the device, the SHA-256 of the device's current `sign_pk`, the time of
-  the original sign-in, **the time of the first session**, its issue time and its end (900 s). It never holds a uid, an address or
-  a label.
+- It names the person's member, the mesh, the human cell, the device, **the hash of the chain record that gave the device its
+  current keys** (its root, its `add` or its latest `upgrade`, hashed as `prev` is, §34.2), the time of
+  the original sign-in, **the time of the ticket** it began with (when the registry issued that ticket), that ticket's session epoch (below), its issue time and its end
+  (900 s, or less at the outer limit). Its header names the signing key (`kid`, §4.6). It never holds a uid, an address or
+  a label. The token MAY also carry the member's `uid_h` (§2.2); the registry then refuses the session if it no longer
+  matches.
+- **Required claims.** A registry MUST refuse a session that lacks the ticket's time, the record's hash, the session epoch or any other
+  required claim of this section. The page then gets a new ticket.
 - **Renewal** takes the current session, which hasn't run out, and a fresh device signature (the PoP). The new token copies the
-  time of the original sign-in and that of the first session. **The outer limit is 12 hours** after the first session: no token
-  ends later, and a renewal after it is refused. The key origin then gets a new ticket from the console, and both times start
-  anew.
-- **What ends a session:** its 15 minutes; the device was removed from the chain, or its keys changed; the member left, or is
-  suspended, removed or erased; the human cell is gone; the key that signed it was revoked (§4.6); all sessions of the person were
+  time of the original sign-in, that of the ticket, the session epoch and the record's hash. **The outer limit is 12 hours** after the ticket: no token
+  ends later.
+- **The last 5 minutes.** From 11 hours and 55 minutes after the ticket on, a renewal is refused. The key origin then gets a new
+  ticket from the console at once, and all times start anew. It opens the new connection (§34.7) with the new session while the old
+  one is still open, so the person sees no gap. The hub closes the old one with `4000 replaced` (§34.7). The page ignores this close
+  for a connection it has replaced itself, and shows no message.
+- **What ends a session:** its 15 minutes; the device was removed from the chain, or the chain's latest record that gave it keys has
+  another hash than the session names; the member left, or is
+  suspended, removed or erased; the mesh isn't active (the answer is then `403 mesh_inactive`, not `401`); the human cell is gone; the key that signed it was revoked (§4.6); all sessions of the person were
   ended (next item). The registry checks all of this at every request and every renewal, on every server process. **A single
   session can't be ended on its own before that.** While the human cell is paused, a session does nothing (§35.3).
-- **Ending all of a person's sessions.** The registry keeps **one time per person**. A session whose **first session** isn't later
-  than that time is refused everywhere, at every request and every renewal, however often it was renewed since, and so is a ticket
-  or a phone ticket that was issued by then. The registry issues none dated at or before that time; it waits, or answers `429`
-  with `Retry-After`. A server process that can't read the time refuses.
-  - **What sets it:** the steps that sign out sessions of the person: undoing a passkey (§44.7), the end of a recovery (§44.10), a
+- **Ending all of a person's sessions.** The registry keeps **one counter per person**, the **session epoch**.
+  Every ticket and every phone ticket carries the value it has when the ticket is issued, and a session carries that of
+  its ticket. **Each step that ends all sessions raises it by one**, saved before the step reports success. A ticket or a session
+  with a lower value is refused everywhere, at every request and every renewal, whatever the clocks say and however often the
+  session was renewed. A new ticket counts at once. A server process that can't read the counter refuses. The registry keeps the
+  counter until the account is deleted, also when the person leaves every mesh.
+  - **What raises it:** the steps that sign out sessions of the person: undoing a passkey (§44.7), the end of a recovery (§44.10), a
     reset of the password (§45.6), a sign-in change (§45.7; where the page only offers to end the others, when the person takes
     the offer), an undo (§45.8), suspending or removing a passkey (§44.6), and a deployment's own way of signing out everywhere.
     Suspending a passkey ends only those sessions of the account that were opened with it, but every key-origin session, because
     such a session doesn't say with which sign-in it began. **Freezing a passkey** (§44.7) isn't in the list: it signs nobody out.
-    The time belongs to the same record as the step (§44.4). **It spares no key-origin session, that of the browser included in
+    The raise belongs to the same record as the step (§44.4). **It spares no key-origin session, that of the browser included in
     which the person did it:** where the console's own session goes on there, the key origin gets a new ticket from the console
     without the person doing anything; after an undo of §45.8 the person signs in first. Devices, their keys and the chain stay as
     they are.
   - **An open connection** (`op=human`, §34.7) ends with it: the hub closes it (`4003 revoked`) at the next frame or the next
     periodic re-check (every 10 s) when the session it was opened with would be refused for any reason above but its 15 minutes,
-    and at the latest 12 hours after that session's first one. The device connects again with a new session. Where the relay runs
-    as a process of its own, the time must reach every process that checks sessions or holds connections, and the 10 seconds
-    include that delay.
-  - **After a restore from a backup** (§4.7) every session and ticket from before it is refused, because the registry may have
-    forgotten a later time.
+    and at the latest 12 hours after the ticket that session began with. The device connects again with a new session. Where the relay runs
+    as a process of its own, the counter must reach every process that checks sessions or holds connections, and the 10 seconds
+    include that delay. A relay that keeps a copy of its own accepts a value higher than the one it knows, because its copy may lag
+    behind; only a lower one is refused.
+  - **After a restore from a backup** (§4.7) every session and ticket from before it is refused, because the counter may have
+    gone back. For this, and only for this, the registry saves the time of the restore. It refuses every ticket, and every session
+    whose ticket, isn't later than that time. A registry that can't rule out at its start that its data was restored from a backup
+    treats that start as a restore.
+- **One process for what is kept in memory.** Tickets, hand-off codes and the memory of used device signatures may live in one server
+  process. Every other process answers the routes that need them with `503 warming` and `Retry-After`. A process that takes over
+  refuses device signatures dated before that.
+- **Dated ahead.** A ticket or a session dated more than 60 s ahead of the registry's clock is refused, whatever its session epoch.
 - **Signing out of the console** doesn't end the key-origin session at the registry. The console then asks the key origin's page
   to delete its session and its ticket from this browser, and the page does so and closes its connection. This is housekeeping,
   not a guarantee: a page that is closed, or a session that somebody copied, isn't reached by it.
 - **New sessions are limited per person and hour** (`429 rate_limited` with `Retry-After`). A session made with a ticket counts, a
-  renewal doesn't. The number of live sessions isn't capped.
+  renewal doesn't. The number of live sessions isn't capped. A registry MAY also limit all new sessions per device.
 - **To check:** this token is refused wherever a member, link or list token is expected, and they are refused here; after an
   `upgrade` or the removal of the device, and while the member is suspended, it is refused at once, on every server process; a
-  renewal is refused with a session that ran out 1 s ago, and 12 hours and 1 s after the first session, however often it was
-  renewed before; after each of the steps that set the time, an older session, one renewed from it, and a ticket from before are
+  renewal is refused with a session that ran out 1 s ago; 11 hours, 54 minutes and 59 s after the ticket a renewal works, and its
+  token ends 12 hours after the ticket; at 11 hours and 55 minutes it is refused, however often the session was renewed before; after each of the steps that raise the counter, an older session, one renewed from it, and a ticket from before are
   refused on every server process, also those of the browser that acted, and an open connection closes, within 10 s at the latest
-  where a process of its own is concerned, while a session made with a new ticket works; a ticket or a session asked for at the
-  moment of that time is dated after it or answered `429`; freezing a passkey ends no session; the sign-in time read at an append
+  where a process of its own is concerned, while a session made with a new ticket works, at once; a ticket that was issued before such
+  a step and is used after it is refused; **a ticket dated 5 minutes ahead, then all sessions are ended, then that ticket, and a
+  session made from it, again after 6 minutes: refused**; a relay whose copy is one behind takes a new session and still refuses
+  one with a lower value than its copy; after a restore, a ticket and a session from before it are refused, also
+  when their session epoch fits; a session without one of the required claims is refused; in an archived mesh the answer is
+  `403 mesh_inactive`; freezing a passkey ends no session; the sign-in time read at an append
   is the original one.
 
 **Recent sign-in.** H (§1.5: a browser sign-in within 12 h) is not enough where a step could give
@@ -8840,22 +8955,23 @@ then try again."
   for a creation ticket** when they have none yet. A creation ticket is bound to the person and the mesh and needs a **recent
   sign-in** (below): any other session gets `409 needs_signin`. A ticket for an existing human cell needs only the account
   session. The mesh must be active (and not archived for a creation ticket); the caller an active member. Live tickets per person
-  are capped (`429 rate_limited` with `Retry-After`), and so are tickets per account (§34.18). The same answer can come, here and
-  for a phone ticket, for a moment after all sessions of the person were ended (above).
+  are capped (`429 rate_limited` with `Retry-After`), and so are tickets per account (§34.18).
 - **Who posts the root:** the key origin, never the console. `POST /meshes/{mesh_id}/human` carries the creation
   ticket in the header **`A4sx-Mesh-Human-Ticket`** (and no other credential) and the body `{"root": <record>}`. A
   missing, used, expired or other-mesh ticket answers `401 auth_invalid`; the answer is `201 {instance_id, kind:
   "human", name, suite, suite_label}`.
 - `POST /meshes/{mesh_id}/human/{instance_id}/session` takes either the body `{"ticket"}` (the first session of a
   device, with its device PoP) or, to **renew**, the current key-origin session in the header
-  **`A4sx-Mesh-Human-Session`** with an empty body and the device PoP. It answers `201 {session, expires_in_s: 900}`;
-  over the limit on new sessions, or for a moment after all sessions of the person were ended (both above), `429 rate_limited`
-  with `Retry-After`. Any other failure is `401 device_pop_invalid`, a renewal after
-  the 12 hours included; a paused human cell `403 cell_paused`.
+  **`A4sx-Mesh-Human-Session`** with an empty body and the device PoP. It answers `201 {session, expires_in_s}`, 900, or the seconds
+  that are left until the outer limit;
+  over the limit on new sessions (above), `429 rate_limited`
+  with `Retry-After`. Any other failure is `401 device_pop_invalid`, a renewal from
+  11 hours and 55 minutes after the ticket on included; a paused human cell `403 cell_paused`, a mesh that isn't active
+  `403 mesh_inactive`.
 - Every device request carries the session in **`A4sx-Mesh-Human-Session`** and the PoP in
   **`A4sx-Mesh-Device-PoP`** (`v1.` or `v2.<suite>.` as above). Tickets and sessions are bearer secrets. The registry keeps
   a ticket as SHA-256 only and doesn't persist it (it may end early; the key origin then gets a new one from the console),
-  and of sessions it keeps only the one time per person and the count for the limit (above). Neither goes into a log.
+  and of sessions it keeps only the one counter per person and the count for the limit (above). Neither goes into a log.
 
 ### 34.5 A cell's keys, signed and pinned
 
@@ -9200,10 +9316,13 @@ changes for a sender.
 - **A chat line** (the `text` of a `msg` and of a `line`): a page shows it as text, or it MAY show a small safe part of Markdown:
   lists, bold, and code (in a line and as a block). Nothing else: no HTML, no link that can be clicked and no link detection, no
   image, no heading, table or quote, and nothing that loads anything. The page builds these from elements of its own, never by
-  handing the text to an HTML parser. It hides no character of the text but the marks of these three forms, and whoever copies the
-  line gets the text as it was sent. A page that does none of this conforms.
+  handing the text to an HTML parser. It hides no character of the text but the marks of these three forms. A page that does none
+  of this conforms.
 - **What is approved is always shown as raw text**, every character of it as it was sent: `item.text`, every text of a question's
   item (§34.21.5) and what an unlock covers. That holds in the entry and in the ceremony window.
+- **Copying (v0.12.44).** A text that is copied from the page has the same marks as the text that is shown: a character that is shown
+  as a mark is copied as that mark. This holds for the chat, for held messages and for the window with the passkey; formatting signs
+  of the text itself (asterisks, back quotes) are copied as they were sent.
 
 ### 34.7 The relay: `op=human` and `op=post`
 
@@ -9303,9 +9422,10 @@ the hold, the same way for every harness it supports:
 A harness for which a4sx has no isolated tier (§8.8) runs every cell in reduced isolation, so its launch always
 prints that caveat: the hold protects against mistakes, not against the agent.
 
-**Hold time limit (normative).** A person hold lasts at most **15 minutes** (900 s), or the mesh's delivery time
-limit if that is shorter (§28.8). Its `hold_exp` is the arrival time plus that. Undecided at `hold_exp`, it ends
-`expired` (detail `person`).
+**Hold time limit (normative).** `hold_exp` is fixed at the start of the hold: **15 minutes** (900 s) later, or the message's
+end plus the 60 s (§28.8) if that is earlier, rounded down to a whole second. From then on it alone counts; a yes before it is
+delivered. Time during which the computer slept counts. The receiver also measures the hold by a clock that can't be set and that
+counts sleep; whichever is over first ends the hold. Undecided at `hold_exp`, the hold ends `expired` (detail `person`).
 
 **Without the terminal path (v0.12.42).** With `person_chat` (§34.21) the hold may run without the terminal path where the caller
 check below can't run (Windows, macOS). Held messages are then decided in the conversation only, and the launch says so.
@@ -9647,8 +9767,10 @@ action (URL, element, text, a screenshot's hash), and the decision binds to that
 - **Review gate.** This is the one review rule for signed
   decisions; nothing else in this document replaces or narrows it. Signed decisions are **experimental and opt-in**:
   they MUST NOT be on by default in any client or proxy, and no version that offers them may be called stable,
-  before an independent review of this section's use of HPKE and Ed25519, of §34.15's use of X-Wing and Composite
-  ML-DSA, and of the browser paths of §34.15.8. They count only at a proxy started with `--hold-for-approval` or, for an
+  before an independent review of this section's use of HPKE and Ed25519, of §34.15's use of X-Wing, and of the browser
+  paths of §34.15.8. **A suite or a signature method that wasn't part of that review isn't enabled by it; it stays off** until a
+  review has covered it. This concerns the Composite ML-DSA signatures of `a4sx-hc-pq1`, which is specified and not enabled
+  (§34.15.1): a review may leave them out, and the registry then goes on refusing `pq1` records (`suite_pq1_not_yet`). Signed decisions count only at a proxy started with `--hold-for-approval` or, for an
   `answer`, a `rule` and a `writing` (§34.21), with `person_chat`, and with a confirmed pin (§34.13, §34.3). Independently of the
   review, nothing that offers them may be released before:
   - the vectors of §34.12 passing in both implementations, Python and JavaScript;
@@ -10245,7 +10367,7 @@ only when `keys_ref` changes, and refuses a document whose hash or `kseq` differ
   §34.15.4 is the authors' own code over the primitives (pyca `cryptography` doesn't ship RFC 10073); any JavaScript side of it must pass the
   same RFC 10073 vector.
 - **The review rule** for signed decisions on every path is the review gate of §34.11; "pq1 stays off" (above) is a
-  separate rule about the suite.
+  separate rule about the suite. `pq1` needs both: a browser that passes here, and a review that covered its signatures (§34.11).
 - **Keys and `decide`.** A non-extractable key is not a basis for `decide` on its own (§34.2): a browser device
   decides only with a registered presence credential and a fresh assertion per decision (§34.16), like every other
   device. Browser keys are still WebCrypto keys with `extractable: false` wherever WebCrypto offers the algorithm.
@@ -11119,7 +11241,7 @@ also after every deciding device is removed again. A person who loses every deci
 | The person's other devices, when a device was removed | "«label» was removed from your You cell («time»)." |
 | The removed device itself | "This browser is no longer a device of your You cell." |
 | Every device of a paused human cell, with a **Resume** button (the resume of §35.2) | "Your You cell is paused: messages held for your approval stay held, and no device can approve until you resume it." |
-| A tab closed with `4000 replaced` (§34.7) | "This device is open in another tab, so this one stopped. Use the other tab, or reload here to use this one." |
+| A tab closed with `4000 replaced` (§34.7), unless the page replaced the connection itself (§34.4) | "This device is open in another tab, so this one stopped. Use the other tab, or reload here to use this one." |
 | A browser that holds no device of the person's human cell | On a computer: "Adding a phone with its own keys, or a browser by a code, is switched off for now. Use "Use a passkey on your phone" instead." On a phone: "Adding this phone with its own keys is switched off for now. On your computer, open the You tab and choose "Use a passkey on your phone"." |
 
 The paused text replaces nothing: §35's held items still expire at `hold_exp` (§35.4), and "stay held" means until
@@ -11895,7 +12017,7 @@ as §34.19 says.
 
 - A device sends it to each of its person's own cells that has published keys: after `ready`, when the person opens or closes that
   conversation, and every 5 minutes while it is open. It counts toward the pacing of §34.19.4.
-- `kinds`: 1 to 8 different strings `[a-z_]{1,24}`. A receiver ignores the ones it doesn't know. **A proxy sends a `line`, a
+- `kinds`: 1 to 8 different strings `[a-z_]{1,24}`: `line`, `question`, `state`, and `wait_over` (v0.12.44, §34.21.3). A receiver ignores the ones it doesn't know. **A proxy sends a `line`, a
   `question` or a `state` only to a device whose last `hello` names that kind.** It forgets a `hello` after 24 hours and when the
   relay answers `offline` for the device.
 - `watch`: the conversation is open on that device. It counts for 10 minutes. `since`: the last line the device has.
@@ -11928,7 +12050,7 @@ as §34.19 says.
 ```
 
 - `sess`: 22 base64url characters, new for each start of the harness's session or of the proxy. `seq`: from 1, one more for each
-  line of that `sess`.
+  line of that `sess`, except `wait_over` (below).
 - `from`:
   - `cell`: a finished reply of the cell's agent to its user;
   - `computer`: a prompt that was entered in the harness at the computer. It MUST NOT be shown as written by the person, because a
@@ -11937,7 +12059,18 @@ as §34.19 says.
     kind carries `of`, the `msg_id` of that `msg`, `by`, the `dev` that sent it, and `conf`, `true` or `false`: whether the cell
     took it as confirmed (§34.21.12); it always carries all three. It goes to that device, too: a device that is named in `by` and
     never sent `of` shows the line with a warning, because something else used its key;
-  - `status`: `text` is exactly one of `session_started`, `session_ended`, `waits_at_computer`, `cut_off`.
+  - `status`: `text` is exactly one of `session_started`, `session_ended`, `waits_at_computer`, `cut_off` and `wait_over` (below).
+- **The end of a wait (v0.12.44).** `wait_over` says that no question waits at the computer any more. The proxy sends it as soon as it
+  learns that the last question for which it sent `waits_at_computer` was answered there, or ended in another way.
+  - It goes only to a device whose last `hello` names `line` and `wait_over`.
+  - It has **no number of its own**: its `seq` is that of the latest line. So a device that doesn't get it sees no gap, and one that
+    gets it doesn't treat it as a repeat.
+  - It isn't kept among the 200 lines. After every `hello` with `watch: true` the proxy sends it, after the other lines, when
+    it has sent a `waits_at_computer` in this `sess` and nothing waits now.
+  - A page ignores a `wait_over` of another `sess`, or with a `seq` lower than that of the latest `waits_at_computer`.
+  - It doesn't say what was answered. Where the harness doesn't report the end of a question, the proxy sends no `wait_over`.
+  - The page shows that a question waits at the computer until it gets `wait_over`, `session_ended` or `session_started`. When another
+    line of the cell arrives first, it MAY say that the question **may** have been answered, never that it was.
 - **Never copied:** the output of tools, contents of files, the model's thinking, the turns of subagents, messages from other
   cells or people, a4sx's own notices, and lines the proxy itself delivered. Where a harness reports such text as a prompt, the
   proxy leaves it out. When it can't tell, it leaves it out too.
@@ -12396,6 +12529,8 @@ An export (§13.3) holds none of this. An erasure removes what the registry hold
 - *An older page* announces nothing, so it gets only `approval_request`, `msg`, `ack`, `decision_result` and the old outcomes of
   `withdrawn`. It answers held messages by a `decision`, from a level-1 or level-2 device. Its lines are not signed, so a proxy
   with `person_chat` takes them as not confirmed.
+- *A proxy or a page of v0.12.42 or v0.12.43* doesn't know `wait_over`: such a proxy ignores it in a `hello` and never sends it, and
+  such a page doesn't ask for it and gets none. The page then goes on as before.
 - *An older registry, or the flag off:* `accepts` doesn't list `asks`, so no proxy asks; the claim start names no `key_origin`, so
   the client prints the plain link; the connect routes answer the unknown-path `404`. A computer can then be connected by the
   words or by a check value (§34.22.2), which needs no route.
@@ -12420,8 +12555,13 @@ An implementation is checked against at least the rows below, and besides them:
   version holds a newer measurement;
 - an object for a paused agent cell answers `204` and reaches the cell after its resume; one for a cell that is `reserved`,
   `pending`, removed or revoked answers `404 peer_not_found`;
-- while the human cell is paused, the browser's routes answer `403 cell_paused`;
-- an object and its answer that are sent again after 20 minutes are each gone 30 minutes after their own first arrival;
+- while the human cell is paused, the browser's two connect routes answer `403 cell_paused`;
+- an object that is sent again after 20 minutes is gone 30 minutes after its own first arrival. The same holds for an answer, but only
+  while no object for that `id` arrives in between: an arriving object drops the answer, and one that is sent again after it counts
+  as new, with 30 minutes of its own;
+- while the human cell is paused, an answer of the cell is still taken, and an object that the registry already holds isn't handed
+  over; after the resume it is, while its own 30 minutes last, and the browser can read the answer;
+- an object whose `dev` was removed from the chain before the hand-over never reaches the cell;
 - `connect_version` is in the two answers of §34.21.13 with the flag on, and in none with it off; a client shows no link of §34.22.1
   when it is absent, `1`, `"2"` or `true`;
 - a page takes `strong` from a cell once and names it; after the person has set `any`, the same cell's `strong` is shown and not
@@ -12431,9 +12571,12 @@ An implementation is checked against at least the rows below, and besides them:
 - a copied line and the item of a question are gone 24 hours after they arrived, also when the browser was closed meanwhile,
   before the page shows anything.
 
-**No vector exists yet for these sections.** They belong into `vectors/human-cell-pq1.json` (additive, suite `a4sx-hc-pqk1`, on
-the setting of PQ-12 and PQ-16; f1 and f2 decide, f3 is level 3); ids are assigned when they are made. Both implementations MUST
-pass them before `person_chat` is offered to anyone outside a test.
+**What has vectors (v0.12.44).** `vectors/human-cell-connect.json` covers the two MACs of §34.22.1 and the check value of §34.22.2: fixed
+values, one changed field at a time, the other label, and the times of a check value. It also has links that a page refuses.
+
+**No vector exists yet for the rest of these sections.** They belong into `vectors/human-cell-pq1.json` (additive, suite
+`a4sx-hc-pqk1`, on the setting of PQ-12 and PQ-16; f1 and f2 decide, f3 is level 3); ids are assigned when they are made. Both
+implementations MUST pass them, and the vectors above, before `person_chat` is offered to anyone outside a test.
 
 | What | Expected |
 |---|---|
@@ -12443,6 +12586,8 @@ pass them before `person_chat` is offered to anyone outside a test.
 | A `state` with a `rev` 121 s ahead of the page; the page's next `rev` | ignored, the cell is shown as faulty; from its own clock |
 | A `state` with a `rev` 120 s ahead; the page's next `rev` | taken; 60 s ahead of its clock at most |
 | Before the name was typed: a `hello`, an `answer` `[[1]]`, a `writing` and a signed line | nothing sent; not taken; not taken; not confirmed |
+| `waits_at_computer`, then an answer at the computer: at a device that named `wait_over`; at one that didn't; at a new device that asks after it | `wait_over` with the `seq` of the latest line; nothing, and no gap; the kept lines, then `wait_over` |
+| Two questions wait at the computer, and one is answered; then the other | nothing; `wait_over` |
 | A `line` from `cell`; one with `cut`; one with `cut: false`; one from `you` with `of`, `by` and `conf`, and without them | opens; opens; `bad_frame`; opens; `bad_frame` |
 | A `question` of each sort; a `tool` item with the longest `exact` that fits, and one byte more | opens; opens; the sender sends no `question` |
 | A `tool` item whose `exact` holds a direction control; 312 empty lines; 5 000 spaces; U+2800 | opens; shown as a visible mark; the hash is that of the unchanged text |
@@ -12518,9 +12663,10 @@ minutes: it deletes K and says that the link has run out.
 | The cell is still `reserved` or `pending` (not collected yet, no yes on the computer yet, no approval by an admin) | sends every 5 s, until K's end | — | `404` |
 | The cell is paused | sends every 30 s, until K's end | is handed the object after the resume, and answers while its own 30 minutes last | `204` |
 | The cell is removed or revoked | an existing cell, or one whose object was taken: stops at the next `404` and says so; else K's end | stops, as after every revocation | drops what it held; `404` |
-| The human cell is paused, or the mesh isn't active | stops and says so; sends again when the person clicks, until K's end | — | `403` |
+| The human cell is paused | stops and says so; sends again when the person clicks, until K's end | gets no object before the resume; its answer to an earlier one is taken | `403` to the browser; keeps an object it holds, and the cell's answer, while their 30 minutes last |
+| The mesh isn't active | stops and says so; sends again when the person clicks, until K's end | — | `403` |
 | The session ran out | renews it or gets a new one (§34.4) and goes on | — | `401` |
-| The browser's device was removed, before or after the link was confirmed | stops and says so: it has no session any more (§34.4) | `ok: false` for its object | `401` |
+| The browser's device was removed, before or after the link was confirmed | stops and says so: it has no session any more (§34.4) | `ok: false` for an object that it was handed before the removal; it gets no other | `401`; hands over no object of that device |
 | `429`, a server error, no connection | waits, as `Retry-After` says where there is one, and goes on until K's end | the same, until its own 30 minutes are over | — |
 | The registry restarts | sends its object again after 30 s at the latest | answers again | has forgotten object and answer |
 | The page is closed or loaded again | goes on with the K it kept; after K's end it only says so | — | — |
@@ -12597,12 +12743,16 @@ named is never passed on.
   `connect` (§5.7). It learns the rule from it, and can change nothing in it.
 - **30 minutes each.** The registry keeps an object, and the answer to it, for 30 minutes from its own first arrival. Sending the
   same one again gives it no more time, and neither prolongs the other. Another object for the same `id` replaces the earlier one.
+  For an answer this holds only while no object for that `id` arrives in between: an arriving object drops the answer (next item), and
+  an answer that is sent after it counts as new, also when it is the same.
 - **An arriving object drops the kept answer.** Whenever an object for an `id` arrives, a new one or the same one again, the registry
   drops the answer it keeps for that `id`, whatever it says. So nobody reads an answer from before a click or a forgotten pin. The
   object is handed over again, and the client answers again.
 - **Handed over once per sending.** The registry puts an object into one answer of `GET …/peers`. An unchanged one is handed over
   again only after the page has sent it again, not in every answer. An object that the cell can't get yet, because it is paused for
   example, waits for the first answer that can carry it.
+- **No object of a removed device.** The registry MUST NOT hand over an object whose `dev` isn't live any more in the chain it holds,
+  and drops it. The client sees such an object only when the device was removed after the hand-over; it then answers `ok: false`.
 - **Only an active cell.** *Active* is the status `active` of §2.5; a pause (§35) doesn't change it. After the approval of a claim
   the cell is still `reserved` (or `pending`, where an admin has to approve it, §17.11), and the registry answers `404
   peer_not_found`. The page then sends the same object again every 5 seconds until it is taken or K's 30 minutes are over. For an
@@ -12611,9 +12761,11 @@ named is never passed on.
 - **A paused cell can be connected.** The registry takes the object, but the cell gets it only after it is resumed (§35.3). The
   console can tell from the overview (§32, §35.3) that the cell is paused, and say so as a hint; the key origin's page can't, and
   its sentence for an answer that doesn't come (below) covers a pause too. The 30 minutes of the object and of K go on meanwhile,
-  and nothing of §34.21 is sent while the cell is paused (§34.21.1). A paused **human** cell connects nothing (`403 cell_paused`).
-  For this, and for `403 mesh_inactive`, the page stops and says: "This can't be connected right now: your You cell is paused, or the
-  mesh isn't active. Try again when that has changed." It sends the object again when the person clicks.
+  and nothing of §34.21 is sent while the cell is paused (§34.21.1). A paused **human** cell connects nothing new
+  (`403 cell_paused` for the browser). An object that the registry already holds waits for the resume, and an answer that the cell
+  sends meanwhile is still taken and kept; the 30 minutes of both go on.
+  For a paused human cell, and for `403 mesh_inactive`, the page stops and says: "This can't be connected right now: your You cell is
+  paused, or the mesh isn't active. Try again when that has changed." It sends the object again when the person clicks.
 - The proxy ignores an object whose `id` isn't the one of a link that this client made itself. For the others it fetches the chain
   (§34.2), takes the root from there, `key_origin` from the client, `approve`, `rev`, `dev` and `here` from the object, computes
   the MAC and compares in constant time. `dev` must be live in that chain and `rev` at most 120 s ahead of now (else as
@@ -12679,7 +12831,7 @@ named is never passed on.
 |---|---|---|---|
 | `PUT /meshes/{mesh_id}/human/{instance_id}/connect` | a live device of that human cell (session + PoP, §34.4) | as above, exactly these fields | `204`; `400 bad_field` · `body_too_large`; `401 device_pop_invalid`; `403 cell_paused` (the human cell is paused) · `mesh_inactive`; `404 peer_not_found` (not the caller's own active agent cell in that mesh, so also one that is still `reserved` or `pending`; or an `id` that isn't its) |
 | `GET /meshes/{mesh_id}/human/{instance_id}/connect?id=<id>` | the same | — | `200 {"answer": {"id", "ok", "re"?, "waits"?, "mac"?} \| null}`: the answer the registry keeps for that `id`; errors as above, without `body_too_large` |
-| `POST /meshes/{mesh_id}/cells/self/connect` | the cell: member token + PoP | as above, exactly these fields | `204`, also when nothing was kept; `400 bad_field` · `body_too_large`; `403 cell_paused` (the cell itself is paused) · `mesh_inactive` · `scope_denied` (a browser cell); `404 peer_not_found` (no human cell of its person, or an `id` that isn't the cell's) |
+| `POST /meshes/{mesh_id}/cells/self/connect` | the cell: member token + PoP | as above, exactly these fields | `204`, also when nothing was kept; `400 bad_field` · `body_too_large`; `403 cell_paused` (the cell itself is paused; not for a paused human cell) · `mesh_inactive` · `scope_denied` (a browser cell); `404 peer_not_found` (no human cell of its person, or an `id` that isn't the cell's) |
 
 A body has at most 2 KiB. All are rate-limited per account and per cell (`429 rate_limited`, §14.1). While the flag is off they answer the unknown-path
 `404`.
@@ -12840,7 +12992,8 @@ without `via` records `cell-local`.
 
 - **A human cell** (§34) can be paused the same way, by its person. While it is paused, `op=human` refuses its
   devices (`403 cell_paused`), a `post` to it answers `404 peer_not_found`, and the revocation entry makes every proxy
-  drop it. **A proxy accepts no decision from a paused human cell.** It treats a human cell missing from its fresh
+  drop it. No connect object is handed to a cell for it, and its cells' answers to a connection are still taken (§34.22.1).
+  **A proxy accepts no decision from a paused human cell.** It treats a human cell missing from its fresh
   peer view, or revoked in its fresh list, as gone.
 - **The rule for a human cell's revocation entry.** A human cell has no member tokens, so the entry's `at` is compared
   with a time the registry serves instead. The human cell's peer view and its chain answer carry `resumed_at`: epoch
@@ -13436,7 +13589,7 @@ carries the harness until the switch of §38.2, and the overview's `activity`, w
 
 ### 39.1 Purpose
 
-A deployment MAY publish a discovery document at `https://<host>/.well-known/a4sx.json`, so that an agent or an
+A deployment MAY publish (for some flags it MUST, §39.3) a discovery document at `https://<host>/.well-known/a4sx.json`, so that an agent or an
 implementer can find the protocol text, the agent onboarding and the deployment's capabilities without reading the
 site. The document is informational. It is never a trust signal: nothing in it grants, proves or changes authority,
 identity or isolation, and a reader MUST NOT use it for a trust decision.
@@ -13451,11 +13604,16 @@ if it isn't valid JSON or lacks a required field.
 Required:
 - `schema`: the string `"a4sx.discovery/1"`. A reader that doesn't know the schema id MUST ignore the document.
 - `name`: the deployment's short name.
-- `protocol`: an object with `spec` (the URL of the protocol text), `version` (the protocol version the deployment
-  implements, for example `"0.12.9"`) and `status` (`"draft"` | `"stable"`).
+- `protocol`: an object with `spec` (the URL of the protocol text), `version` (the newest published version of this text that the
+  deployment follows, for example `"0.12.9"`) and `status` (`"draft"` | `"stable"`). The number doesn't say that every part of that
+  version is there: parts are optional and sit behind flags (§15). **A client learns that a feature is there from the feature's own
+  field or answer, never from this number.** The one exception is `target` (§20.17), whose rule still names versions.
 - `harnesses`: an array of harness entries (§39.4).
 
 Optional: `account_passkeys`, an object with `origin` (the passkey origin, §44.3; only while passkeys are on);
+`claim_accepts` (v0.12.44), an array of strings: the optional fields that the start of a claim (§20.3) takes at this moment, of
+`local_yes` (§20.19) and `offer_id` (§20.18); a name is listed only while its flag is on, and a reader ignores names it doesn't know. A registry
+that turns on either flag MUST serve this document with `claim_accepts`;
 `summary` (text); `protocol.vectors` and `protocol.conformance` (the URLs of the test vectors and of the
 conformance suite); `agents`, an object with `page`, `orient_mesh` and `capabilities` (URLs) and `authority` (a
 sentence); `security_contact` (an e-mail address or a URL for security reports).
