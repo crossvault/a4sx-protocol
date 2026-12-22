@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.40
+# Known issues — a4sx mesh registry DRAFT v0.12.41
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
 are known and open; each names the section it affects.
@@ -127,6 +127,8 @@ transaction, the check of the list number at the store, one shared counter, a re
 Account passkeys (§44, v0.12.40) are not implemented in the reference registry, console and clients yet. The reference registry has
 no way yet for a person to change a verified address, with the notice to the old one and the 72 hours to stop it (§44.9).
 
+Passwords, authenticator apps and creating an account with an address (§45, v0.12.41) are not implemented there either.
+
 The reference relay doesn't yet re-check §24.4 rule 6 on already-spliced links (v0.12.17, closing them with
 `4003 not_granted` within 10 s of a grant tightening or when grants evaluation is off); new dials are refused
 immediately (`404 peer_not_found`) and honest proxies drop frames on policy update, while server-side splice close
@@ -232,7 +234,8 @@ public registry to test against, and the online part of the suite needs credenti
 a revocation entry up to 5 s after the change; since v0.12.39 it is written in the same transaction (§4.7).
 
 `conformance/` doesn't check §44 (account passkeys, v0.12.40) yet, and `vectors/` has no vector for its statement and hash
-(§44.4). §44.19 lists what a check has to cover.
+(§44.4). §44.19 lists what a check has to cover. The same goes for §45 (password and authenticator app, v0.12.41; §45.17); for the
+codes themselves RFC 6238 has test vectors.
 
 `conformance/` doesn't check §43 (updating and restarting a cell on request, v0.12.16) yet; most of it is proxy
 behaviour, which the suite can't drive (below).
@@ -478,10 +481,44 @@ without a passkey, although adding a cell now needs one. Closing this gap is pla
 
 ### KI-41 — An email accepted for sending isn't a read one (§44.6)
 
-The 72 hours of a waiting change, a recovery and a change of address begin when the registry's mail service has accepted the email
+The 72 hours of a waiting change (24 for a reset without a second thing, §45.6), a recovery and a change of address begin when the registry's mail service has accepted the email
 about it, and stop when the registry learns that it couldn't be delivered. Many mail services report that late or never, and
 nobody reports that an email lies unread. Where an old address no longer exists, a change of address that waits stays on hold
 until support decides.
+
+### KI-42 — A stranger who knows an address can delay a password (§44.4, §45.5, §45.6)
+
+Codes for someone who can show only an address have a budget per address, and anybody who knows the address can use it up. The person
+then can't set a new password from a new device that day, and after many wrong tries can't sign in with the password there either. A
+browser the account knows, a passkey and a sign-in provider keep working. Without any of them only waiting or support helps.
+
+### KI-43 — A password and its code can be passed on (§45.16)
+
+A false sign-in page can pass on a password and a code while the person types them. On an account without passkeys that gives a full
+session. The undo of §45.8 brings the account back within 72 hours, not what was read or sent. An agent on the person's computer with
+an open password manager and an open mailbox needs no trick at all. Only a passkey helps in both cases.
+
+### KI-44 — The undo of a sign-in change works for the other side too (§45.8)
+
+Whoever has the mailbox and one more thing from before (the earlier password, an earlier browser or a linked provider) can undo a change
+that the person made to lock them out. Where the mailbox and the provider are one account elsewhere, that account is enough. The registry
+can't tell the two sides apart. After the second undo within 30 days neither side can change how one signs in for 30 days, unless an
+established passkey confirms it, and support decides. A change confirmed by an established passkey
+isn't affected.
+
+### KI-45 — Password managers fill in on neighbouring hosts (§45.16)
+
+Many password managers go by the registrable domain, not by the exact host. A page of somebody else on a neighbouring host can then be
+offered the password. The passkey origin can't prevent that. §45.16 names the steps for a deployment that runs other people's programs
+under its domain. Whether they are enough with common browsers and password managers hasn't been tested; until it was, the password
+flag should stay off there.
+
+### KI-46 — What a password from a reset by email alone can still do (§45.6)
+
+Whoever can only read the mailbox of an account without an app or a passkey is in after 24 hours. For 72 hours more, what can't be taken
+back is refused (§45.6). They can still read, take things away (class A), and ask the person's cells to do something: a cell acts with
+rights of its own from before the reset, and what it did stays. An undo takes back only what was made. An app closes this way in;
+on an account with a passkey only class A is left.
 
 ## Residual risks that are by design
 

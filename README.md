@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # a4sx mesh protocol
 
-**Status: DRAFT v0.12.40 — not independently reviewed; the cryptography and its use have not had an outside review;
+**Status: DRAFT v0.12.41 — not independently reviewed; the cryptography and its use have not had an outside review;
 no date is set for a stable v1.** Anything here may change before v1. Do not rely on it for security-critical use yet. The open
 items are listed in [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md), the version history in [`CHANGELOG.md`](CHANGELOG.md), and how
 to report a security issue in [`SECURITY.md`](SECURITY.md).
@@ -53,6 +53,9 @@ unlock for each one that opens something and a second passkey or 72 hours for th
 verifies such a passkey is open ([`KNOWN-ISSUES.md`](KNOWN-ISSUES.md), KI-36), so an approval of a held message still takes the
 presence credential of the person's device.
 
+Since v0.12.41 a person can also sign in with **an email address and a password, and an authenticator app** (spec §45). They sign in
+only: on an account with passkeys neither confirms anything. A password and its code can be tricked out of a person, a passkey can't.
+
 This repository holds the protocol only: the specification, the shared test vectors and a black-box conformance
 suite. It does not contain any implementation of a registry, a proxy or a client. Where the specification says "the
 reference implementation" or "the reference registry", it means the authors' own registry, proxy and CLI, which are
@@ -93,7 +96,7 @@ python -m conformance --base-url https://registry.example.com --results results.
 [`conformance/README.md`](conformance/README.md) lists every setting, how results map to spec sections, and what is
 not covered yet. A test whose credential or feature is missing is skipped with the reason, never failed.
 
-The vector files and their reference layouts follow v0.12.40; what they don't cover is listed in
+The vector files and their reference layouts follow v0.12.41; what they don't cover is listed in
 [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) (KI-3; KI-8 for the conformance suite), and where they differ the specification
 wins. The generators are kept so the derivation can be checked. HPKE sealing and ML-DSA and ECDSA signing are
 randomized, so a new run gives new ciphertexts and signatures that verify the same way, not the checked-in bytes. The
