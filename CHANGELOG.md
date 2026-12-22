@@ -6,6 +6,48 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed" or "Removed".
 
+## v0.12.43 — connecting a computer, made exact
+
+Makes the way back of a connection by link exact (§34.22.1): which object an answer belongs to, how long both are kept, and what
+happens with a second click and with a paused cell.
+
+Changed, with effect only while the person-chat flag is on
+- §34.22.1: an answer names the object it answers, in the new field `re`, the object's `mac`. The registry takes an answer only for
+  the latest object. An answer after a connection by a command has no `re` (§34.22.2). `re` proves nothing: an answer whose own MAC
+  fits counts at the page whatever `re` says, any other only for the object the page sent last.
+- §34.22.1: the page sends its object again, every 5 seconds until it is taken and every 30 until an answer counts, and stops with a
+  sentence of its own when the link's 30 minutes are over. The registry hands an unchanged object to the cell again only after the
+  page has sent it again. The client handles an object each time it is handed it, at most once in 10 seconds, and tells the person on
+  the computer at most once per link that one didn't fit.
+- §34.22.1: an arriving object drops the kept answer, whatever it says, and at the page no answer counts that it asked for before the
+  registry had taken its latest object. After "didn't match" a click starts the sending every 30 seconds anew.
+- §34.22.1: the MAC of the cell's answer also covers `human_iid`, so it says which human cell was connected.
+- §34.22.1: once a link is confirmed, the client sends its last successful answer for every object of that link, takes nothing from
+  a later one, and answers `ok: false` when the chain doesn't have the pinned root or the browser's device any more, and for good
+  once the pin was forgotten. A new link starts anew. A link that isn't confirmed yet outlives a forgotten pin.
+- §34.21.13, §20.3, §5.7: a registry that works like this sends `connect_version: 2` in the claim start's answer and in the answer to
+  a peer record. A client shows such a link only then. The successful answer of an older client is refused.
+- §34.22.1, §34.21.13: an object and its answer live 30 minutes each, from their own first arrival; sending the same again gives no
+  more time.
+- §1.5, §6.2, §14: a body of the connect routes has at most 2 KiB. §14.1: their limits leave room for two open links at once.
+
+Changed
+- §27.2, §26.4: a first saved rule, which brings a mesh into grants mode, doesn't end the default: the join of a second account MUST
+  still tighten `open` to `own`, as the base layer. The notice has an ending of its own for that case.
+- §34.19.8: the registry leaves out a `harness`, and sends a `host` as `null`, that contains an IP address, a `/` or `\`, a
+  credential or the person's own account id.
+
+Made exact
+- §34.22.1: *active* is the status `active`; right after the approval of a claim the cell isn't yet, and the page sends again.
+- §34.22.1, §35.3: a paused agent cell can be connected; it gets the object after it is resumed. A paused human cell connects
+  nothing.
+- §34.22.1: the table of the routes also names `body_too_large`, `mesh_inactive` and `scope_denied` (a browser cell).
+- §34.21.14: the cases for all of this, and a table of what each side does while a link is open, so that every wait ends.
+- §27.2: other members lose pairs at the switch to `own` too; only the owner and the admins get the notice.
+
+Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.43; `vectors/discovery-example-1.json` `protocol.version`: 0.12.43.
+`KNOWN-ISSUES.md` (KI-2) also says how far §34.22 is implemented.
+
 ## v0.12.42 — one conversation with each cell, with approvals in it
 
 A person's conversation with a cell shows what the cell writes at its computer and lets the person answer its approvals there,
