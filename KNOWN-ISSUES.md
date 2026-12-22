@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.41
+# Known issues — a4sx mesh registry DRAFT v0.12.42
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
 are known and open; each names the section it affects.
@@ -129,6 +129,10 @@ no way yet for a person to change a verified address, with the notice to the old
 
 Passwords, authenticator apps and creating an account with an address (§45, v0.12.41) are not implemented there either.
 
+The conversation with a cell and its approvals (§34.21), connecting a computer by a link or a command (§34.22) and the signed
+key-origin session (§34.4), all v0.12.42, are not implemented in any reference component yet. The review gate of §34.11 holds for
+§34.21: experimental and opt-in, never on by default before an independent review.
+
 The reference relay doesn't yet re-check §24.4 rule 6 on already-spliced links (v0.12.17, closing them with
 `4003 not_granted` within 10 s of a grant tightening or when grants evaluation is off); new dials are refused
 immediately (`404 peer_not_found`) and honest proxies drop frames on policy update, while server-side splice close
@@ -164,6 +168,10 @@ attestation validity at the signed `at` (PQ-15 is valid at both times), `record_
 hashed mark and `pin_id`, the cell-key word hash with its label and ids
 (§34.5), or a `fido-u2f` registration whose `x5c` isn't exactly one certificate; `email_required` is registry-only and
 has none by design. The cross-origin negative vectors the spec requires are not yet in this tree (§34.16.3).
+
+**There are none yet for §34.21 and §34.22** (v0.12.42): the seven new bodies, the signed `msg` of `v: 2`, the hashes of an
+answer, a rule and a writing, the MAC of a link and the check value of a command. §34.21.14 lists the cases. The word list of
+§34.21.4 is to become part of the shared vectors.
 
 **The vectors can't be regenerated clean-room.** HPKE sealing, ML-DSA signing and ECDSA attestation are randomized, so
 a new run of the generators gives new ciphertexts and signatures that verify the same way, not the checked-in bytes,
@@ -235,7 +243,8 @@ a revocation entry up to 5 s after the change; since v0.12.39 it is written in t
 
 `conformance/` doesn't check §44 (account passkeys, v0.12.40) yet, and `vectors/` has no vector for its statement and hash
 (§44.4). §44.19 lists what a check has to cover. The same goes for §45 (password and authenticator app, v0.12.41; §45.17); for the
-codes themselves RFC 6238 has test vectors.
+codes themselves RFC 6238 has test vectors. It doesn't check §34.21 and §34.22 (v0.12.42; §34.21.14) either; most of them is
+behaviour of a proxy and a page.
 
 `conformance/` doesn't check §43 (updating and restarting a cell on request, v0.12.16) yet; most of it is proxy
 behaviour, which the suite can't drive (below).
@@ -293,6 +302,9 @@ a device's key from a same-user keystore or drive the signed-in tab, and so writ
 device (a level-3 passkey of the computer, which a local program could have made, or the CLI's read key) may send
 chat lines too; they carry no user authority and are labelled as from the person's read-only device.
 
+At a proxy with `person_chat` (§34.21, v0.12.42, off by default) the level doesn't count for this: a line has the person's
+authority only when it is signed with a writing key that one unlock opened, for 12 hours at most (KI-48).
+
 ### KI-16 — A just-removed device can still chat for up to 60 s (§34.19.5, §34.19.6)
 
 A proxy opens chat lines on a chain fetched up to 60 s earlier, so a device removed in that window can still have a
@@ -309,18 +321,16 @@ For chat, a proxy pins another person's You cell at first sight; a confirmation 
 it is seen. A person who re-creates their You cell must run `a4sx mesh me forget-pin --person` at every other
 person's cell that chatted with it, or ask that cell's person to: the old pin refuses the new root.
 
-**The eight-word check becomes optional.** Planned for a later draft: a cell works with its own person's You cell
-without the typed eight words. Until the person has compared them once, the cell shows "your person (not verified)",
-and chat lines arrive without user authority, like a read-only device's, since an unconfirmed pin could be a root the
-server substituted. After one comparison, lines carry user authority. In this version the person's own You cell
-still needs a confirmed pin (§34.3).
+**The eight words are one of three ways.** The person's own You cell always needs a confirmed pin (§34.3). Since v0.12.42 a link
+or a pasted command can confirm it too, with `person_chat` only (§34.22).
 
 ### KI-18 — The chat's limits in this version (§34.19.2, §34.19.4, §34.19.9)
 
 - **The chat cap is below the frame caps.** A body at the body caps of §34.6.4 and §34.15.6 (46 987 bytes for pqk1 at
   `frame_max` 65 536) doesn't fit the `frame_max − 1280` a device may send, so the chat cap is computed at that value:
   46 027 bytes for pqk1. Decisions and approval requests are far below either cap.
-- **Local to each device.** A line written on one device isn't shown on the person's other devices.
+- **Local to each device.** A line written on one device isn't shown on the person's other devices, except by a cell with the live
+  copy of §34.21.3 (v0.12.42).
 - **No wake from the tab.** A person can't wake a sleeping cell; the line waits in the tab until its time limit.
 
 ### KI-19 — The outer frame's encoding is not canonical (§34.6.4)
@@ -455,7 +465,8 @@ passkey behind an approval by itself, with a public key it pinned, and one publi
 two chains recognise the same person. §44.12 compares the options and names
 the one the authors prefer, a hash per mesh whose values only the person's own cells get; it is not worked out or reviewed yet.
 Until then the aim of one passkey for everything isn't met: a human cell keeps a passkey of its own per
-device, a passkey of the computer still only reads there, and a decline of a held message needs a passkey like an approval.
+device. There a passkey of the computer signs no decision; only at a proxy with `person_chat` may it answer (§34.21.7,
+v0.12.42), where a no needs no unlock. A signed decline (§34.9) needs a passkey like an approval.
 
 ### KI-37 — Account passkeys are not tested in Safari or on an iPhone (§44.5, §34.15.8)
 
@@ -519,6 +530,55 @@ Whoever can only read the mailbox of an account without an app or a passkey is i
 back is refused (§45.6). They can still read, take things away (class A), and ask the person's cells to do something: a cell acts with
 rights of its own from before the reset, and what it did stays. An undo takes back only what was made. An app closes this way in;
 on an account with a passkey only class A is left.
+
+### KI-47 — Permission prompts were measured with one version on one system (§34.21.8)
+
+The two rules that the chat's answers rest on (the prompt at the computer stays answerable, and a no there beats a later yes) were
+measured with Claude Code 2.1.355 on Linux only, in sessions that a4sx started, with waits of up to about 11 minutes. Not measured
+are Windows and macOS, sessions that are attached while running, a No in a subagent's prompt, and the hook when the harness itself
+is closed. A newer version can break them until a run of the test finds it and the switch reaches the client; a registry or a
+network that holds the switch back delays that. The harness doesn't mark critical removals, and only one form of them was
+measured. The proxy has to recognise them itself; one it misses is shown in full like any other command, and a yes to it counts.
+The texts for the live copy come from events of the harness that may change, and the prompt event doesn't say who entered the
+text. Session rules given through a harness's hook can't be taken back by a4sx before the session ends.
+
+A question ends when its proxy restarts, and the copied lines the proxy kept in memory are gone then.
+
+### KI-48 — An open writing is worth a yes to everything at a cell without prompts (§34.21.11, §34.21.12)
+
+At a cell that runs without asking its person, that holds for up to 1 hour after the unlock. At one whose own settings allow
+almost everything it holds for up to 12 hours, because such a cell looks like one with prompts, and a changed mode counts only
+once the harness reports it. A program that gets hold of one unlock of a computer's passkey can open writing for a key of its own;
+the rule `strong` prevents that at the price of a second device.
+
+### KI-49 — A copied check value can carry an old rule (§34.22.2)
+
+A value that was copied less than 24 hours before the person tightened the rule still carries the old one, until the page's own
+`rule` arrives. A registry can hold that back.
+
+### KI-50 — A stranger with the person's own name (§34.21.11, §34.22.4)
+
+On a computer that isn't connected to anybody in a mesh yet, an approver who uses the person's own name isn't noticed when the
+name is typed. The handle stands next to it, but few people know theirs. Where nobody can type a name on a computer, a deployed
+cell for example, the person has no conversation with that cell until somebody can.
+
+### KI-51 — The key origin's page in browsers (§34.22.1, §34.15.8)
+
+The storage of the key origin must be the same in its top-level page and in the console's frame, because `/connect` keeps the
+link's key there. Browsers that separate the two need the ceremony window for that step. This isn't tested. Neither the level-1
+path with a real phone nor any page of the key origin on an iPhone has been run, and a phone can't be a device of its own yet
+(§34.17.2). The 24 hours of the live copy are kept by the page: while a browser stays closed, or on a removed device that never
+opens the page again, the data stays on its disk.
+
+### KI-52 — One browser alone can't be signed out at the registry (§34.4)
+
+Signing out of the console asks the key origin's page in that browser to delete its session. A closed page, a changed one or a
+copied session isn't reached by that. Such a session works for 15 minutes at most; whoever also has the device's key can renew it
+until 12 hours after the first one, and use an open connection as long. It ends at the registry at once (within 10 seconds at a
+relay that runs as a process of its own), and an open connection within 10 seconds, when the device or the human cell is removed,
+when the membership ends or is suspended, and with every step that ends all key-origin sessions of the person (§34.4), such as
+suspending a passkey or signing out everywhere. A cell notices a removed device when it fetches the chain again: for a chat line
+within 60 seconds (KI-16), for an answer at once.
 
 ## Residual risks that are by design
 

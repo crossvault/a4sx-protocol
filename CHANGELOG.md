@@ -6,6 +6,64 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed" or "Removed".
 
+## v0.12.42 — one conversation with each cell, with approvals in it
+
+A person's conversation with a cell shows what the cell writes at its computer and lets the person answer its approvals there,
+with any passkey of their human cell (§34.21). A computer is connected to its person by a link or a pasted command, without typing
+words (§34.22). Whoever connects a computer to a person for the first time types that person's name there. One flag, default
+**off**. Also makes the session of a person's device a signed token, and makes several points of account passkeys and passwords
+exact.
+
+Added
+- §34.21: when it runs (§34.21.1); what a device can show and what a cell holds for the person (§34.21.2); the live copy
+  (§34.21.3); an approval, what the person sees, the answer (§34.21.4 to §34.21.6); which device may approve, and the person's
+  rule for it (§34.21.7); permission prompts of a harness (§34.21.8); the tools `ask_person` and `person_answer` (§34.21.9);
+  limits, security notes (§34.21.10, §34.21.11); opening writing with one unlock (§34.21.12); codes, events, retention, older
+  sides, conformance notes and the vectors that are missing (§34.21.13, §34.21.14).
+- The bodies `hello`, `state`, `line`, `question`, `answer`, `rule` and `writing`, and `msg` `v: 2` (§34.6.5); new outcomes of
+  `withdrawn` (`answered`, `no`, `elsewhere`, `moved`, `not_taken`, `cancelled`), for questions only.
+- §34.22: the key in the link, the check value in a command, one pin per computer; the routes `PUT` and
+  `GET /meshes/{mesh_id}/human/{instance_id}/connect` and `POST /meshes/{mesh_id}/cells/self/connect`; `connect` in a cell's own
+  answer of `GET …/peers` (§5.7); `key_origin` in the claim start's answer (§20.3).
+- `asks` on the peer record (§32.6). The capabilities `person_chat` and `person_chat_kinds` (§34.13).
+- §34.19.8: for one's **own** cells also `online`, `harness`, `host` and `since`. Never for another person's cell. No flag of its
+  own.
+- Flag `REGISTRY_MESH_PERSON_CHAT` (§15).
+
+Changed, with effect only while that flag is on, at a proxy with `person_chat`
+- §34.17, §34.9: a computer's passkey may answer questions, held messages included, unless the person asks for a phone or a
+  security key. It still signs no `decision` and, beyond the bootstrap, no record. Adding one is announced on every device and by
+  email.
+- §34.19.6: a chat line carries the person's authority only after an unlock that opened writing, for a device of every level.
+- §20.19, §20.5, §29.1: the question on the computer says what the approver can do there; a new approver's name is typed.
+- §34.8: the hold can run without the terminal path where the caller check can't run.
+
+Changed
+- §34.4: the key-origin session is a signed token that every server process can check, instead of a stored one: a type and an
+  audience of its own, 15 minutes, renewal as before with the original sign-in time, 12 hours at most after the first session. A
+  limit on new sessions per person and hour takes the place of the cap on live ones. A single session can't be ended on its own
+  before that; all of a person's end together, with one time per person: when a passkey is suspended, removed or undone, at the
+  end of a recovery, with a reset, a sign-in change or an undo (§44.6, §44.7, §44.10, §45.6 to §45.8), with a deployment's own way
+  of signing out everywhere, and after a restore. Signing out of the console asks the page to delete its session. A device sees no
+  difference.
+- §34.6.5, §34.19.2: a page MAY show lists, bold and code in a chat line. On the wire a text stays plain, and what is approved is
+  always shown as raw text.
+
+Corrected and made exact in v0.12.40 and v0.12.41
+- §44.4: `code_challenge` is that of RFC 7636 (`S256` over the characters of the verifier); the statement of a creation has no
+  `target` and, for the first passkey, no `account`; `params` is at most 32 levels deep; the members of `target` for
+  `decide_dispute`. §44.7, §45.8: what `list_sha256` is.
+- §44.5, §44.11: a removed passkey that can still object is told so after a correct signature, like a suspended one.
+- §44.7, §45.8: an undo doesn't bring back a right that was taken away; it is listed with what can't be undone.
+- §45.6: after a reset **with** a second thing that follows one without, the time that is left goes on.
+- §44.12: what a passkey of a computer may answer, and the one permission that lasts for a session.
+- §34.8: a half sentence that stood there twice.
+
+Older proxies refuse a computer's passkey as before. Older pages get only what they know (§34.21.13).
+
+Title, status line, `README.md` and `KNOWN-ISSUES.md` (KI-47 to KI-52): v0.12.42; `vectors/discovery-example-1.json`
+`protocol.version`: 0.12.42.
+
 ## v0.12.41 — password and authenticator app
 
 Adds signing in with an email address and a password, authenticator apps (RFC 6238) with recovery codes, and creating an account

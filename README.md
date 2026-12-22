@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # a4sx mesh protocol
 
-**Status: DRAFT v0.12.41 — not independently reviewed; the cryptography and its use have not had an outside review;
+**Status: DRAFT v0.12.42 — not independently reviewed; the cryptography and its use have not had an outside review;
 no date is set for a stable v1.** Anything here may change before v1. Do not rely on it for security-critical use yet. The open
 items are listed in [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md), the version history in [`CHANGELOG.md`](CHANGELOG.md), and how
 to report a security issue in [`SECURITY.md`](SECURITY.md).
@@ -56,6 +56,11 @@ presence credential of the person's device.
 Since v0.12.41 a person can also sign in with **an email address and a password, and an authenticator app** (spec §45). They sign in
 only: on an account with passkeys neither confirms anything. A password and its code can be tricked out of a person, a passkey can't.
 
+Since v0.12.42 a person can have **one conversation with each of their own cells, with its approvals in it** (spec §34.21), and
+answer there with any passkey of their human cell, one of the computer included, unless they ask for a phone or a security key. A
+computer is connected to its person by a link or a pasted command (spec §34.22). It is experimental, opt-in and off by default;
+[`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) (KI-47 to KI-52) lists what it doesn't protect against.
+
 This repository holds the protocol only: the specification, the shared test vectors and a black-box conformance
 suite. It does not contain any implementation of a registry, a proxy or a client. Where the specification says "the
 reference implementation" or "the reference registry", it means the authors' own registry, proxy and CLI, which are
@@ -65,7 +70,7 @@ not part of this repository and are not open source; sections marked *Informativ
 
 | Path | What | Licence |
 |---|---|---|
-| [`spec/mesh-registry-v0.12.md`](spec/mesh-registry-v0.12.md) | The mesh registry specification, v0.12.39, as one current text. Normative text, security considerations and residual risks. | CC BY 4.0 |
+| [`spec/mesh-registry-v0.12.md`](spec/mesh-registry-v0.12.md) | The mesh registry specification, v0.12.42, as one current text. Normative text, security considerations and residual risks. | CC BY 4.0 |
 | [`CHANGELOG.md`](CHANGELOG.md) | The version history of the specification. | CC BY 4.0 |
 | [`SECURITY.md`](SECURITY.md) | How to report a security issue. | CC BY 4.0 |
 | [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) | Open items in this draft, the review status of the cryptography, and the browser crypto paths. | CC BY 4.0 |
@@ -96,7 +101,7 @@ python -m conformance --base-url https://registry.example.com --results results.
 [`conformance/README.md`](conformance/README.md) lists every setting, how results map to spec sections, and what is
 not covered yet. A test whose credential or feature is missing is skipped with the reason, never failed.
 
-The vector files and their reference layouts follow v0.12.41; what they don't cover is listed in
+The vector files and their reference layouts follow v0.12.42; what they don't cover is listed in
 [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) (KI-3; KI-8 for the conformance suite), and where they differ the specification
 wins. The generators are kept so the derivation can be checked. HPKE sealing and ML-DSA and ECDSA signing are
 randomized, so a new run gives new ciphertexts and signatures that verify the same way, not the checked-in bytes. The

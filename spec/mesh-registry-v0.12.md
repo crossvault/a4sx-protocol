@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.41 (public Draft)
+# a4sx mesh registry — v0.12.42 (public Draft)
 
-> **Status: DRAFT v0.12.41 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.42 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, and `REGISTRY_ACCOUNT_*` for §44 and §45; §15)
 > name the optional parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour
@@ -1194,11 +1194,14 @@ exported.
 
 | Route | Auth | Body / query | Response | Errors |
 |---|---|---|---|---|
-| `PUT /meshes/{mesh_id}/peers/self` | MT | `{presence, candidates, relay_for_mesh, seq, ttl_s?, lan_share?, held?, condition?}` (unknown fields: `400 bad_field`) (`ttl_s` 60–3600, default 600; `lan_share`: `account` (default) or `mesh`, §8.1a (d); `held`: `{n, oldest_ts}`, only while the dashboard flag is on, §32; `condition`: `{code, …}`, only while the condition flag is on, §42) | `200 {record, expires_at, unverified: [candidate index], claimed: [candidate index], accepts?}` (§8.1; `claimed`: the `site` candidates stored as claims, §8.1a; `accepts`: `["held"]` while the server takes `held`, §32.2, plus `"condition"` while it takes `condition`, §42.3) | `400 bad_endpoint` · `too_many_candidates` · `record_too_large`; `409 stale_seq`; `403 member_revoked` · `mesh_inactive` |
+| `PUT /meshes/{mesh_id}/peers/self` | MT | `{presence, candidates, relay_for_mesh, seq, ttl_s?, lan_share?, held?, asks?, condition?}` (unknown fields: `400 bad_field`) (`ttl_s` 60–3600, default 600; `lan_share`: `account` (default) or `mesh`, §8.1a (d); `held`: `{n, oldest_ts}`, only while the dashboard flag is on, §32; `asks`: `{n, oldest_ts}`, only while the person-chat flag is on, §32.6; `condition`: `{code, …}`, only while the condition flag is on, §42) | `200 {record, expires_at, unverified: [candidate index], claimed: [candidate index], accepts?}` (§8.1; `claimed`: the `site` candidates stored as claims, §8.1a; `accepts`: `["held"]` while the server takes `held`, §32.2, plus `"asks"` while it takes `asks`, §32.6, and `"condition"` while it takes `condition`, §42.3) | `400 bad_endpoint` · `too_many_candidates` · `record_too_large`; `409 stale_seq`; `403 member_revoked` · `mesh_inactive` |
 | `DELETE /meshes/{mesh_id}/peers/self` | MT | — | `204` | |
 | `GET /meshes/{mesh_id}/peers` | MT | `federated=1`, `since=<cursor>`, `wait=0–25`; header `A4sx-Mesh-Link-Tokens` (comma-separated link tokens, at most 8 read) | `200 {peers: [record], removed: [{mesh_id, instance_id}], cursor}` — `federated=1` adds, for each ACTIVE federation whose current link token the header carries, the partner mesh's registered, active sessions as `{mesh_id, instance_id, aid, name, pop_spki_s256}`: every such session, published or not, and never `presence`, `role`, candidates, addresses, `relay_for_mesh`, `seq` or `expires_at`; in full and diff answers alike. Without a valid token, or for a paused or ended link, nothing (§10.7 (1) and (9)) | `400 bad_query` |
 
 A long-poll (`wait`) returns as soon as any visible record changes, or after `wait` seconds with an empty diff.
+While the person-chat flag is on, a cell's own answer of `GET …/peers` may also carry the top-level list `connect` (§34.22.1): the
+latest object per `id` that its person's browser sent to it. It is in no other cell's answer, and a new entry ends the cell's
+long-poll.
 These are signalling data only; no cell message is ever accepted or served here.
 
 ### 5.8 Link tokens and revocation lists (member token)
@@ -3094,6 +3097,9 @@ implementation MUST NOT keep an object longer than its row says.
 | PoP nonce cache | 5 minutes. |
 | Peer records, rendezvous offers, observed addresses, probe results | Their TTL (≤1 h; offers 30 s; observed addresses 120 s; probes 10 min), not persisted. |
 | Relay state (§24.6): listen connections, pending and spliced links, byte counters | Not persisted; kept while the connection lives, byte counters for the current and the previous UTC day. Relayed bytes are never stored. |
+| The time that ends all key-origin sessions of a person (§34.4) | One per person, replaced by a later one; 12 hours after it was set, then dropped, because no older session can exist any more. With the account's erasure. |
+| Tickets and phone tickets (§34.4, §34.17.2); the count of new key-origin sessions | As SHA-256, not persisted, until used or run out (60 s, 300 s); the count: 1 hour. A key-origin session itself is never stored. |
+| Connecting a computer to its person, and the conversation with a cell (§34.21, §34.22) | §34.21.13; at the registry in memory only, 30 minutes at most. |
 | Console presence and `last_seen` (§17.5) | Never stored: derived on each read from the live peer records. |
 | An instance's `os` and `client_version` | With the instance row (its own retention). |
 | `pending` instances | While pending. One nobody approves or denies is dropped 30 days after it registered (it never held a token). A denied one follows the revoked-instance row. |
@@ -3265,6 +3271,7 @@ away).
 | dashboard: `REGISTRY_MESH_DASHBOARD` (§32) | The mesh dashboard: the optional `held` field of `PUT …/peers/self` and the `accepts` advertisement in its answer (the person's own overview reads the count). | `REGISTRY_MESH_CONSOLE` | `held` is an unknown field (`400 bad_field`) and no answer carries `accepts`; nothing is kept. Counts already kept stop being read and go with their records' TTL. |
 | browser-cells: `REGISTRY_MESH_BROWSER_CELLS` (§33) | Managed browser cells: the `kind` field of `POST /meshes/{mesh_id}/cells` (and of its `create_cell` intent), the `kind` in its answer, and the kind check of launch profiles (create, `PATCH /me/mesh/cells/{instance_id}`). | `REGISTRY_MESH_DASHBOARD` and `REGISTRY_MESH_CELL_ROUTER` | `kind` is an unknown field (`400 bad_field`), also at the confirm of an intent opened while it was on; answers carry no `kind` for agent cells; a profile's harness is not checked against the kind. **A browser cell created while it was on keeps its pin** (§33.1): its kind, `training`, reach (§33.5) and the mint refusal (§33.3) stay; nothing is migrated. |
 | human-cell: `REGISTRY_MESH_HUMAN_CELL` (§34) | The human cell: `POST /meshes/{mesh_id}/human`, its chain, ticket and key-origin session routes, `kind: "human"`, the device PoP and device auth, the relay operations `op=human` and `op=post`, and the cells' keys documents (`PUT …/cells/self/keys`, `GET …/cells/{instance_id}/keys`) with the record's `keys_ref`. | `REGISTRY_MESH_DASHBOARD` and `REGISTRY_MESH_RELAY` | The human routes answer the unknown-path `404`; `op=human` / `op=post` answer `400 bad_query` (`details.field: "op"`) like any unknown operation; the keys-document routes answer the unknown-path `404` and no record carries `keys_ref`. Human cells made while it was on keep their kind and chain; their devices can't connect. |
+| person-chat: `REGISTRY_MESH_PERSON_CHAT` (§34.21, §34.22, v0.12.42) | One conversation with each cell: `asks` on the peer record (§32.6) and in the overview, `key_origin` in the claim start's answer (§20.3), the connect routes and the list `connect` (§34.22.1), and the notice, the email and the label for a computer's passkey (§34.17). **Default off.** | `REGISTRY_MESH_HUMAN_CELL` | `asks` is an unknown field (`400 bad_field`, `details.field: "asks"`) and isn't in `accepts`, so no proxy asks; the claim start names no `key_origin`; the connect routes answer the unknown-path `404` and no answer carries `connect`. |
 | wake: `REGISTRY_MESH_WAKE` (§37) | Wake hooks: `PUT`/`PATCH`/`DELETE /me/mesh/cells/{instance_id}/wake`, its test, `GET`/`PUT /meshes/{mesh_id}/wake`, the wake request `POST /meshes/{mesh_id}/peers/{instance_id}/wake`, `wakeable` and `dormant`. | `REGISTRY_MESH` | Every wake route answers the unknown-path `404` before any credential is read; no view carries `wakeable` or `dormant`. |
 | pq-links: `REGISTRY_MESH_PQ_LINKS` (§36) | `PUT /meshes/{mesh_id}/links`, the `links` card field and list claim. (The `pq_tls` record field needs no flag, §2.6.) | `REGISTRY_MESH` | The route answers the unknown-path `404`; no list carries the claim; a stored `links` is inert. |
 | pause: `REGISTRY_MESH_PAUSE` (§35) | The per-cell pause: `PUT /me/mesh/cells/{instance_id}/pause` and every check of §35.3. | `REGISTRY_MESH_CONSOLE` | The route answers the unknown-path `404`; a stored `paused` is inert (kept, ignored by every check, in force again once the flag is on). Revocation entries already written run out as usual (§4.7). |
@@ -3342,6 +3349,8 @@ stays controlled by the mesh and rendezvous flags alone. Where a deployment appl
     before; an admin's client that doesn't know them keeps making invites without them;
   - a client that ignores unknown fields and sealed bodies (§34.6.5) sees no difference from the human cell's later
     additions (the handoff routes, `decision_result`, the `why` field on removed peer entries).
+  - a proxy that doesn't know §34.21 drops a `hello` and gets nothing else of it, and a page that doesn't know it gets only the
+    bodies of v0.12.41; what else each side does with an older one is in §34.21.13;
   - a client that doesn't know account passkeys (§44) opens the `confirm_url` of a `409 needs_signin` as before; what it does
     with an intent that is `scheduled`, and with a registry that has no passkeys, is in §44.17.
 - **The sealed frame** of the human cell is versioned on its own (`v: 1`, `a4sx-mesh-sealed/1`): changing its suite
@@ -3472,8 +3481,8 @@ values to the instance and roster rows.
   instances are kept 30 days, §12.3). A dead key lists no active cell: its cascade revoked them (§4.7).
 - **Cells listed:** `active` and `pending` (§17.11) instances of active memberships. Leaving or being removed from a mesh drops its
   cells (they were revoked with the membership). A suspended membership lists none.
-- Key labels can embed a host name, so they appear **only** here, to their owner: never in an instance answer,
-  an event or another person's view.
+- Key labels can embed a host name, so they appear **only** here and, for the person's own cells, in the list of their
+  own human cell (§34.19.8), to their owner: never in an instance answer, an event or another person's view.
 - `presence`, `last_seen`, `reach` follow §17.5 as seen by the cell's own member. It returns **no address**
   here either (own LAN addresses are not served).
 - `os`, `client_version` are `null` when the proxy didn't send them.
@@ -4067,7 +4076,8 @@ in their active memberships, old (host-key) cells included:
 
 Rows are sorted by `mesh_id`, then `created_at`, then `instance_id`. A cell whose key is no longer live is left
 out (its cascade revokes it). `host_label` follows §17.4's label rule (≤80, hidden characters as markers) and is
-shown only here. A key with a mesh pin sees only the cells of its pinned meshes; a cell-pinned key only its own
+shown only here and, as `host`, to the same person in §34.19.8. A key with a mesh pin sees only the cells of its pinned
+meshes; a cell-pinned key only its own
 cell (and, under `machines`, only its own key). Clients that know only §17.4 ignore `cells`. With the flag off the
 answer is exactly §17.4's (no `cells` key). §25.2: while the tags flag is on, every row of this
 top-level `cells` list (including the standalone rows of §20.7, which carry `[]`) gains `tags`, the caller's own.
@@ -4142,8 +4152,8 @@ key exists (§20.19). Both sit behind their own flags (§15).
 
 1. **Start.** The CLI calls `POST /meshes/cells/claim` (§20.3) with the self-reported `name` (the proposed cell
    name), `os` and `client_version`. It gets `{claim_id, user_code, verification_url, poll_secret, expires_in}`.
-   It MUST print the bare link (`verification_url`) and the user code, and open the bare link (unless told not to);
-   no link carries the claim id and the code together (§20.15).
+   It MUST print the bare link (`verification_url`, or in its place the link of §34.22.1, §20.15) and the user code, and
+   open that link (unless told not to); no link carries the claim id and the code together (§20.15).
 2. **Approve.** The person opens `verification_url` (`/meshes/claim#<claim_id>`: the id is in the fragment, so it
    never reaches a server log). The page (`GET /me/mesh/claims/{claim_id}`, §20.4) shows the self-reported
    details (labelled so) and the three choices, but **not** the user code: the person types the code their terminal
@@ -4206,6 +4216,10 @@ field `400 bad_field`. An `Authorization` header is ignored.
   `verification_url` is `<origin>/meshes/claim#<claim_id>`. `user_code` is the device login's style: 8 characters
   from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` as `ABCD-EFGH`, unique among the waiting claims (compared by hash).
   Only its hash is stored (§20.2): it never appears in the store, an event, a log or an export.
+- **`key_origin` (v0.12.42).** While the person-chat flag is on, the answer also has `key_origin`, the host name of the registry's
+  key origin (§34.10). It is a statement of the registry, for comparison only: the client never builds an address from it
+  (§34.22). Absent, or another host than the client's own: the client shows no link of §34.22.1; the claim itself goes on with the
+  plain `verification_url`.
 - **The poll secret** is `a4sx_mcl_` + 22 base64url characters (128 random bits). It appears only in this answer.
   The server stores its SHA-256 only; it never appears in a URL, a log line, an event, an error or an export, and
   the shared scrub rule (`a4sx_token`, with the other `a4sx_m…_` codes) redacts it from anything uploaded.
@@ -4318,6 +4332,10 @@ count as failures for the per-IP failure limit. An `Authorization` header is ign
   and answers `denied`.
 - **Why at the poll:** the key is minted when the starting CLI collects it, as the device login mints at poll
   time, so no key is stored on the server in clear. Approval reserves the cell and binds it to the claim.
+- **A new cell and its person (v0.12.42).** With `person_chat` (§34.21) the approver could read the cell's conversation and
+  approve its commands. So before a new cell gets that chat, the client asks for the approver's name as §20.19 says for a new
+  approver, unless the approver is the computer's person (§34.22.4). After a No it doesn't start the cell and gives the key back
+  (§20.6a). Where nobody can be asked, or no name was typed in time, §34.22.4 applies: the cell joins without the chat.
 
 ### 20.6 Standalone cells
 
@@ -4514,6 +4532,9 @@ to move the cell later, remove it and add a new one."
   (§20.19) is the defence: it names the mesh and the approver, defaults to No, and no key exists before the yes. It also
   stops an agent that starts an attach because a message told it to. **It does not stop an agent that runs as the same
   user and controls the desktop or can open a terminal of its own** (§8.8 (c)), and it does not stop a person who says yes without reading.
+- **A stranger as the cell's person (v0.12.42).** With `person_chat`, whoever approves a claim becomes the cell's person and could
+  read its conversation, write to it and approve its commands. So the approver's name is typed on the computer first (§20.5,
+  §20.19, §34.22.4). §34.21.11 says what that doesn't catch.
 - **An offer id is not a secret (v0.12.39).** It grants nothing: whoever has it can start claims that name the offer, at
   most 3 waiting ones, and so keep the person from using that offer; the person then makes a new one. The approval still
   needs the offer's own account, the typed code and H. No route looks a code up across all claims: the match route
@@ -4573,7 +4594,9 @@ code. A CLI that sends neither of the optional fields below gets everything else
   limits use, never a header the client chose), canonicalised (null when it is no IP address). The time is the
   claim's own `created_at` (server time).
 - **No pre-filled link.** The answer has no `verification_url_complete`. A CLI MUST print the bare
-  `verification_url` and the code, and open the bare link; no link carries the claim id and the code together. **The page
+  `verification_url` and the code, and open the bare link; no link carries the claim id and the code together. Instead of
+  `verification_url` a client MAY print and open the link of §34.22.1 (v0.12.42). It holds the claim id and a key for the
+  person's identity, never the user code, which is typed all the same. Its host comes from the client (§34.22). **The page
   never fills the code from the link**: it **discards** a code it finds in the fragment (clearing the fragment at
   once, as it does the id) and asks for the code typed.
 - **The page read** (§20.4, `pending`) gains `self_reported.host`, `self_reported.platform` and
@@ -4776,7 +4799,8 @@ While it is off everything here answers as §15 says, and §20 works as before.
 5. a4sx on that computer asks the person (§20.19). Only their yes collects the key.
 
 **What the page shows (normative).**
-- Neither the prompt nor the command contains a secret. The offer id is none: it grants nothing.
+- Neither the prompt nor the command contains a secret. The offer id is none: it grants nothing. Both MAY carry the
+  person's check value (§34.22.2, v0.12.42), which isn't one either.
 - A prompt for an agent MUST NOT contain an installer or a web address.
 - The page MUST offer the one-command install for an operating system only if the installer there checks the release
   signature (§43.3). For any other system it says how to install a4sx first.
@@ -4910,6 +4934,27 @@ sits at that session. It covers **every** claim that attaches a running session,
   client connects nothing, sends `accept: false` and stops polling. If that call doesn't get through, the reserved cell
   expires as usual (§19.2), and its person can remove it earlier in the cell list (§19.8).
 
+**When the session gets the chat with its person (normative, v0.12.42).** Where the client offers `person_chat` (§34.21) for the
+session, the approver could read, write and approve there. The question for a landing in a mesh then says instead: "«approver»
+will be this session's person: they can read this conversation, write to it and approve its commands. People in this mesh can send
+it messages it may act on. Say yes only if you started this yourself just now."
+- **A new approver: the name is typed.** Unless the approver is the computer's person in that mesh (§34.22.4), a yes isn't enough.
+  The question says that this computer isn't connected to «approver» in «mesh» yet, shows name and handle, and wants the
+  approver's name typed as shown. The yes becomes active when it fits: compared after NFC, without spaces at the ends, a run of
+  spaces as one, ignoring case. Every attach by somebody who isn't the computer's person asks for the name again; for one's own
+  cells it is once per computer and mesh.
+- Has the approver the same name as the computer's person, but another handle, the question says so. Is there no name, or one
+  without a letter or digit or with hidden characters, the first eight characters of the handle after `h_` take its place. Without
+  a handle (older registries) the name is always typed.
+- Everything else of the question stays: where it asks, what counts as a No, the 2 minutes, that no flag or setting skips it, and
+  that a **running session** isn't connected at all where nobody can be asked. What was typed or pasted before the question
+  appeared doesn't count.
+- **The shortcut is checked again.** After the collection the client compares the member of the cell's verified member token with
+  the member of the computer's pin. When they differ, nothing is sealed to that person until the name was typed.
+- **A standalone landing** names no approver. Before such a cell sends a `state`, a `line` or a `question` to the person of a mesh
+  it was added to later, the question with the name is asked at the computer. The same holds for a cell whose approver the client
+  doesn't know.
+
 **How each side knows, and older registries (normative).** A client that attaches a running session by link MUST send
 `local_yes: true` to a registry that advertises `protocol.version` ≥ 0.12.39 (§39), and MUST NOT send it to an older one
 or when the version can't be read. A `400 bad_field` with `details.field: "local_yes"` means that the registry has the
@@ -4930,6 +4975,10 @@ person said yes to this question for this cell on this computer.
   the approver out. A yes sets the mark. On a No nothing is bound; the key stays, because it was stored for another use.
 - Only a yes to this question sets the mark. A key stored before the client knew marks has none, so it asks once.
 - The mark is dropped with the key and is never sent to the registry or copied to another computer.
+- The mark also holds the approver's handle (v0.12.42). One that was set without the question above doesn't cover reading and
+  approving (§34.21.11): attaching goes on without asking, but such a cell offers its person neither the copy nor `tool` questions
+  until it is connected anew (§34.22). Forgetting the person's pin (§34.22.4) ends what the mark says about reading and approving;
+  the name is then typed again.
 
 Said plainly: an agent on that computer can reconnect a session to a cell with the mark without asking anyone. The mark
 is a local file, so a program that runs as the same user can also write it (§8.8 (c)).
@@ -6911,7 +6960,7 @@ in §38.1.
 | an ACP cell (`agy`) | the runner's ACP session prompt, in the user role | P0/P1 | the transform, by the proxy before the prompt, with the markup escape. `agy` is closed-source; following its documentation, leading `/` in ACP `session/prompt` text is treated as slash-command expansion (inferred, not measured on a running `agy acp`). The prompt always starts with the proxy's first line, so a peer's body that starts with `/` reaches `agy` as quoted text, never as a command. The reference runner also refuses a mesh prompt that would start with `/`; the sender then gets `nack` `bad_body` (§8.2a), which isn't retried |
 | `opencode` (OpenCode 2.x) | an ACP cell through `opencode acp`: the runner's ACP session prompt, in the user role | P0/P1 | the transform, by the proxy before the prompt, with the markup escape. OpenCode takes a prompt whose text starts with `/` as one of its commands. The prompt always starts with a4sx's own text (the proxy's first line, or, on a new session's first turn, the runner's recap header), so a peer's body that starts with `/` reaches OpenCode as quoted text, never as a command. The reference runner also refuses a mesh prompt that would start with `/`; the sender then gets `nack` `bad_body` (§8.2a), which isn't retried. |
 | a host adapter into an agent desktop (§41) | the adapter's sidecar sends the message into the conversation, which the host wraps in an authoritative system frame | P0/P1 | the transform, by the adapter (host side): normalise, escape `&` and `<` forms (its host parses tags, so the escape is a MUST there), quote every line, with its own first and last lines. It MUST NOT apply the transform a second time to text the proxy already quoted |
-| a person in the browser (You tab) | sealed frames, shown by the tab (§34.19) | not a harness | the tab renders text as text only (§34.6.5) |
+| a person in the browser (You tab) | sealed frames, shown by the tab (§34.19) | not a harness | the tab shows it as §34.6.5 says for `text` |
 | a browser cell's host | its action queue | exempt | (above) |
 
 **The host adapter profile** (§41.A.3, §41.A.3a) refers to this section for the transform and the first-line rule,
@@ -7604,6 +7653,9 @@ The flag needs the cell-first flag and is off by default.
   - With `preset`: `ttl_s` 600 … 3 600 (default 900; longer: `400 bad_field`), `max_cells` is 1 and `also_meshes`
     is empty (any other value: `400 bad_field`).
   - The list and the issuance answer show `profile`, `preset`, `consents` and `instructors` of such a token.
+- **The check value (v0.12.42).** A provisioning command that the page makes for the person's own cell MAY carry the person's
+  check value (§34.22.2). The cell joins without a question, and without the chat of §34.21 until the person's name was typed on
+  that computer (§34.22.4).
 - `GET /meshes/{mesh_id}/provisioning-tokens`: an owner's or admin's session (web or CLI): the tokens that cover the
   mesh, their limits, the cells they created in it and their last use (time and IP). With the condition flag on, in
   the answer to a token's issuer, the cells of that token carry their `condition` while they have one (§42.4,
@@ -7990,6 +8042,23 @@ whatever the harness. Without it the dashboard shows no inbox line for such a ce
 - The dashboard's overview shows it on the cell's row, to its own person only. Row text: "answers to own
   browser requests, not held: «n» today".
 
+### 32.6 `asks` (v0.12.42)
+
+Only while the person-chat flag is on (§15). `PUT /meshes/{mesh_id}/peers/self` takes an optional `asks` next to `held`:
+
+```
+"asks": {"n": 2, "oldest_ts": 1764684000}
+```
+
+- `n`: how many questions of the cell are open on its person's devices or wait for one (§34.21.4), 1 to 9 (a proxy with more sends
+  9). `oldest_ts`: when the oldest was asked, as in §32.1. Exactly these two keys; anything else answers `400 bad_field`
+  (`details.field` `asks`, `asks.n` or `asks.oldest_ts`), nothing is written and the value is never echoed.
+- **Advertised, kept, served and dropped exactly like `held`** (§32.2, §32.3): `accepts` lists `"asks"`; it goes only to the
+  cell's own person, on the cell's row of the overview, and is never persisted, logged or put in an event.
+- **A proxy without an open question leaves `asks` out and never sends `n: 0`.** It leaves it out in the same way while its pin of
+  the person's human cell is unconfirmed, open questions or not. So a missing field says nothing.
+- A held message that is open as a question (§34.21.4) counts in `held` and in `asks`.
+
 ## 33. Managed browser cells: the cell kind
 
 A browser cell is a dedicated, a4sx-managed browser that a person's agent cells can ask to open and read pages. It is
@@ -8178,6 +8247,11 @@ holds without any decision. It can drop or delay frames and see who talks to who
 can today). It can try to substitute keys **the first time** a key is seen; the checks of §34.3 and §34.5 (pins,
 eight words, a terminal confirmation) are what turn that into a detectable event, within their limits (§34.3: only
 while the key origin's code is honest and the person types the words).
+
+**Since v0.12.42** the person can also have one conversation with each of their own cells, with every approval in it, and may
+answer there with a passkey of the computer (§34.21); and a computer can be connected to its person by a link or a pasted command
+instead of the typed words (§34.22). Both are behind a flag of their own, default off. Without it everything below holds as it
+stands.
 
 ### 34.1 The kind, the instance and its id
 
@@ -8418,15 +8492,15 @@ vectors (HC-4) show every signing input, every `prev` and the head.
 decisions count (§34.9) and it may sign `add` / `remove` records.
 - The root is a browser device (the human cell is made in the tab). §34.17: its `caps` follow its
   approval level, `["read", "decide"]` at level 1 or 2 and `["read"]` at level 3 (a read-only root).
-- **`decide` goes only to a device where every decision needs a presence assertion** (a touch or an unlock;
-  binding, §34.16): a presence credential registered in the device's record, and a fresh
-  assertion of it in every decision and every record the device signs. §34.17 names which credentials qualify by
-  **approval level** (§34.17): a passkey made on the person's phone, with user verification on every use (level 1), or
-  attested hardware against the pinned snapshot (level 2): in this draft a FIDO2 or U2F-only security key (`packed` or
-  `fido-u2f` attestation); Windows Hello (`tpm` attestation) is specified but not accepted in this draft (§34.16.1). Any other
-  passkey registered on the computer (level 3) only reads. A key that is merely non-extractable, or used behind a user
-  gesture, is **not** enough: script in the page or an agent driving the browser can produce a gesture. A presence
-  assertion has limits of its own (a touch-only key proves a touch, not who, §34.17.6).
+- **`decide` goes only to a device where every decision needs a presence assertion** (a touch or an unlock; binding, §34.16): a
+  presence credential registered in the device's record, and a fresh assertion of it in every decision and every record the device
+  signs. §34.17 names which credentials qualify by **approval level** (§34.17): a passkey made on the person's phone, with user
+  verification on every use (level 1), or attested hardware against the pinned snapshot (level 2): in this draft a FIDO2 or
+  U2F-only security key (`packed` or `fido-u2f` attestation); Windows Hello (`tpm` attestation) is specified but not accepted in
+  this draft (§34.16.1). Any other passkey registered on the computer (level 3) signs no decision; which questions of §34.21 it
+  may answer is in §34.21.7. A key that is merely non-extractable, or used behind a user gesture, is **not** enough: script in the
+  page or an agent driving the browser can produce a gesture. A presence assertion has limits of its own (a touch-only key proves
+  a touch, not who, §34.17.6).
 - **Same-user stores are `read` only**: Secret Service and the kernel keyring (Linux), DPAPI without Windows Hello,
   VS Code SecretStorage, a plain file, and a browser on the agent's OS account without an authenticator. The agent
   runs as that user and can use such a key without the person (for what it can do with a presence credential, see
@@ -8509,6 +8583,8 @@ first time it sees that person's chain, in the cell's key directory.
   **only at the first pin**, never at run time after it): the proxy accepts **no** signed decision whose
   credential is a browser one (`presence_binding`) until the person re-pins (`forget-pin`, then `pin`), and says so
   in the terminal. Terminal decisions (the terminal hold, §34.8) and CLI credentials are unaffected.
+- **A client that has its own key origin** (§34.22, v0.12.42) pins that one and never the one the chain answer names. Where the
+  two differ, `a4sx mesh me pin` shows both and says which one it keeps.
 
 **Words.** `F = SHA-256("a4sx-human-root/1" ‖ 0x00 ‖ lp(mesh_id) ‖ lp(member_id) ‖ root sign_pk ‖ root seal_pk)`.
 Words are taken from the most significant bits of a digest, 11 bits each, as indices into the BIP-39 English list
@@ -8521,11 +8597,13 @@ Words are taken from the most significant bits of a digest, 11 bits each, as ind
 - The full `F` (64 hex, in groups of 4) is available on request on both sides: `a4sx mesh me fingerprint --full`,
   and the tab's "Show the full check".
 
-**The first confirmation.** A new pin is **unconfirmed** until the person confirms it in the terminal. The same steps
-apply at the first pin and at every re-pin (`forget-pin`, then `pin`); no step samples the words.
+**The first confirmation.** A new pin is **unconfirmed** until it is confirmed by §34.22: by a key in a link, by a check value in
+a command (both v0.12.42, only with `person_chat`, §34.13), or by the words in the terminal, as follows. The same steps apply at
+the first pin and at every re-pin (`forget-pin`, then `pin`); no step samples the words.
 - They run **`a4sx mesh me pin [--cell NAME]`** (the pin is per cell: it lives in that cell's key directory; without
   `--cell` the command picks the cell of the current launch, or asks when there are several; `forget-pin` takes the
-  same `--cell`).
+  same `--cell`). With `person_chat` a confirmed root counts for the computer (§34.22.4), and forgetting the own person's
+  pin drops it for every cell that took it from there.
 - **Who fetches, with what.** Member tokens live only in the proxy's memory (§8.8), so the command doesn't fetch
   itself: it asks **the cell's running proxy over its terminal socket** (the hold's socket of §34.8, or, for a cell
   running without the hold, the same socket offering only the pin operations (`pin_check`, `pin_confirm`,
@@ -8557,15 +8635,16 @@ apply at the first pin and at every re-pin (`forget-pin`, then `pin`); no step s
   confirmed **only while its pin hashes to that value**. Every later `pin` run before `forget-pin` compares the
   fetched values against the stored root, not against a new first fetch, so a server gets **one root per pin**. In
   reduced isolation the agent can write the pin and the mark (§34.8); file permissions are their only protection.
-- **Forgetting a pin.** `a4sx mesh me forget-pin [MESH] [--cell NAME] [--person HANDLE] [--allow-legacy-suite]` runs
-  the terminal hold's caller checks (§34.8) and goes through the cell's running proxy like `pin` (`--cell` as there).
-  `--person` names another person whose You cell the proxy pinned for chat (§34.19.1); without it, the command
-  forgets the cell's own person's pin. A cell running without the hold (the chat, §34.19.1) serves the same terminal
-  socket offering only the pin operations (above), with the same caller check; it holds no messages there. It deletes that
-  person's pin in that cell, with its `pin_id`, the confirmed mark, the failure count and the lock. The suite floor stays
-  (§34.15.3), unless `--allow-legacy-suite` is given and the person confirms it by typing `yes`. The next chain seen is
-  pinned anew, unconfirmed, with a new `pin_id`, so a mark that survived anywhere never confirms a re-pin: the person
-  types the eight words again.
+- **Forgetting a pin.** `a4sx mesh me forget-pin [MESH] [--cell NAME] [--person HANDLE] [--allow-legacy-suite]` runs the terminal
+  hold's caller checks (§34.8) and goes through the cell's running proxy like `pin` (`--cell` as there). `--person` names another
+  person whose You cell the proxy pinned for chat (§34.19.1); without it, the command forgets the cell's own person's pin. A cell
+  running without the hold (the chat, §34.19.1) serves the same terminal socket offering only the pin operations (above), with the
+  same caller check; it holds no messages there. It deletes that person's pin in that cell, with its `pin_id`, the confirmed mark,
+  the failure count and the lock; with `person_chat` (v0.12.42), for the own person, the computer's pin in every cell that took
+  it, and it ends what is open (§34.22.4). The suite floor stays (§34.15.3), unless `--allow-legacy-suite` is given and the person
+  confirms it by typing `yes`. The next chain seen is pinned anew, unconfirmed, with a new `pin_id`, so a mark that survived
+  anywhere never confirms a re-pin: the person types the eight words again or, with `person_chat`, connects again in one of the
+  three ways of §34.22, with the name typed (the words stand in for it).
 - **What this checks, and its limits.** A server that substitutes a look-alike root has to match all 88 bits of the
   eight words, about **2^88 tries of one SHA-256 each** on average (a try needs no key generation: any `seal_pk` that
   passes its suite's key rules will do, an X-Wing key in pqk1 and pq1, 32 bytes in c1). One search serves one human
@@ -8605,12 +8684,13 @@ A4sx-Mesh-Device-PoP: v1.<human_iid>.<dev>.<ts>.<nonce>.<sig>
   and the signature. Any mismatch answers `401 device_pop_invalid`.
 
 **WebSocket connections** (`op=human`, §34.7) can't carry custom headers from a browser:
-- The upgrade carries the key-origin session as the `Sec-WebSocket-Protocol` value `a4sx-human.v1.<session>`, and
-  the server echoes `a4sx-human.v1`. `<session>` is the session's base64url **without padding**, so the
-  value is an RFC 6455 token. The device offers **both** values, `a4sx-human.v1` and
-  `a4sx-human.v1.<session>`, because RFC 6455 lets a server echo only a protocol the client offered; the server echoes
-  only `a4sx-human.v1`, so the session never appears in an answer. An upgrade that offers no `a4sx-human.v1.<session>`
-  is refused before the upgrade like any unauthenticated one.
+- The upgrade carries the key-origin session as the `Sec-WebSocket-Protocol` value `a4sx-human.v1.<session>`, and the server
+  echoes `a4sx-human.v1`. `<session>` is the session exactly as it was issued: characters of base64url **without padding**
+  (`A`–`Z`, `a`–`z`, `0`–`9`, `-`, `_`), and the dots that separate the token's parts. RFC 6455 allows all of them in a
+  subprotocol value. The server takes everything after the first `a4sx-human.v1.` as the session, further dots included. The
+  device offers **both** values, `a4sx-human.v1` and `a4sx-human.v1.<session>`, because RFC 6455 lets a server echo only a
+  protocol the client offered; the server echoes only `a4sx-human.v1`, so the session never appears in an answer. An upgrade that
+  offers no `a4sx-human.v1.<session>` is refused before the upgrade like any unauthenticated one.
 - Right after the upgrade the hub sends `{"t": "challenge", "v": 1, "nonce": "<32 random bytes, b64u>"}`.
 - The device answers `{"t": "auth", "human_iid", "dev", "sig"}`, where `sig` is over
   `"a4sx-mesh-device-auth/1" ‖ 0x00 ‖ lp(mesh_id) ‖ lp(human_iid) ‖ lp(dev) ‖ nonce` (HC-6).
@@ -8624,8 +8704,58 @@ console:
 - It hands the ticket to the key-origin frame by `postMessage`, with the target origin pinned.
 - The frame exchanges it at `POST /meshes/{mesh_id}/human/{instance_id}/session` (plus its device PoP; the root's
   creation uses the ticket alone) for a key-origin session: a bearer kept in memory, 15 minutes, bound to the
-  device, renewed the same way.
+  device, renewed the same way, for 12 hours at most (below).
 - A session alone never acts as a device, and a device signature alone never acts as the person.
+
+**The session is a signed token (v0.12.42).** Every server process of a registry can check it by itself; the registry keeps no
+list of sessions, only one time per person (below). To the device it is opaque, so a device sees no difference.
+- It is signed with the mesh keyring (§4.6). It has a type and an audience of its own (`typ` `a4sx-mesh-human-session+jwt`, `aud`
+  `a4sx-human-session`) that no other token has. No proxy accepts it for anything, and a registry accepts no other token in its
+  place.
+- It names the person's member, the mesh, the human cell, the device, the SHA-256 of the device's current `sign_pk`, the time of
+  the original sign-in, **the time of the first session**, its issue time and its end (900 s). It never holds a uid, an address or
+  a label.
+- **Renewal** takes the current session, which hasn't run out, and a fresh device signature (the PoP). The new token copies the
+  time of the original sign-in and that of the first session. **The outer limit is 12 hours** after the first session: no token
+  ends later, and a renewal after it is refused. The key origin then gets a new ticket from the console, and both times start
+  anew.
+- **What ends a session:** its 15 minutes; the device was removed from the chain, or its keys changed; the member left, or is
+  suspended, removed or erased; the human cell is gone; the key that signed it was revoked (§4.6); all sessions of the person were
+  ended (next item). The registry checks all of this at every request and every renewal, on every server process. **A single
+  session can't be ended on its own before that.** While the human cell is paused, a session does nothing (§35.3).
+- **Ending all of a person's sessions.** The registry keeps **one time per person**. A session whose **first session** isn't later
+  than that time is refused everywhere, at every request and every renewal, however often it was renewed since, and so is a ticket
+  or a phone ticket that was issued by then. The registry issues none dated at or before that time; it waits, or answers `429`
+  with `Retry-After`. A server process that can't read the time refuses.
+  - **What sets it:** the steps that sign out sessions of the person: undoing a passkey (§44.7), the end of a recovery (§44.10), a
+    reset of the password (§45.6), a sign-in change (§45.7; where the page only offers to end the others, when the person takes
+    the offer), an undo (§45.8), suspending or removing a passkey (§44.6), and a deployment's own way of signing out everywhere.
+    Suspending a passkey ends only those sessions of the account that were opened with it, but every key-origin session, because
+    such a session doesn't say with which sign-in it began. **Freezing a passkey** (§44.7) isn't in the list: it signs nobody out.
+    The time belongs to the same record as the step (§44.4). **It spares no key-origin session, that of the browser included in
+    which the person did it:** where the console's own session goes on there, the key origin gets a new ticket from the console
+    without the person doing anything; after an undo of §45.8 the person signs in first. Devices, their keys and the chain stay as
+    they are.
+  - **An open connection** (`op=human`, §34.7) ends with it: the hub closes it (`4003 revoked`) at the next frame or the next
+    periodic re-check (every 10 s) when the session it was opened with would be refused for any reason above but its 15 minutes,
+    and at the latest 12 hours after that session's first one. The device connects again with a new session. Where the relay runs
+    as a process of its own, the time must reach every process that checks sessions or holds connections, and the 10 seconds
+    include that delay.
+  - **After a restore from a backup** (§4.7) every session and ticket from before it is refused, because the registry may have
+    forgotten a later time.
+- **Signing out of the console** doesn't end the key-origin session at the registry. The console then asks the key origin's page
+  to delete its session and its ticket from this browser, and the page does so and closes its connection. This is housekeeping,
+  not a guarantee: a page that is closed, or a session that somebody copied, isn't reached by it.
+- **New sessions are limited per person and hour** (`429 rate_limited` with `Retry-After`). A session made with a ticket counts, a
+  renewal doesn't. The number of live sessions isn't capped.
+- **To check:** this token is refused wherever a member, link or list token is expected, and they are refused here; after an
+  `upgrade` or the removal of the device, and while the member is suspended, it is refused at once, on every server process; a
+  renewal is refused with a session that ran out 1 s ago, and 12 hours and 1 s after the first session, however often it was
+  renewed before; after each of the steps that set the time, an older session, one renewed from it, and a ticket from before are
+  refused on every server process, also those of the browser that acted, and an open connection closes, within 10 s at the latest
+  where a process of its own is concerned, while a session made with a new ticket works; a ticket or a session asked for at the
+  moment of that time is dated after it or answered `429`; freezing a passkey ends no session; the sign-in time read at an append
+  is the original one.
 
 **Recent sign-in.** H (§1.5: a browser sign-in within 12 h) is not enough where a step could give
 someone the power to decide. A **recent sign-in** is a browser sign-in whose time, the one §4.1 already reads for H, is
@@ -8685,16 +8815,15 @@ looked at. Its text: "This step needs a sign-in from the last five minutes. Sign
 then try again."
 
 **The routes and headers exactly:**
-- `POST /me/mesh/human/ticket`, the person's account session, body exactly `{"mesh_id"}` (anything else
-  `400 bad_field`), answers `201 {ticket, expires_in_s: 60, mesh_id, instance_id, account}`. `account` is
-  `{"github_only": bool, "verified_email": bool}` (or `null` when unknown), so the tab can show the GitHub notice of
-  this section, the no-address notice of §34.17.2 and the warning of §34.17.6; it holds no address and no provider
-  id. `instance_id` is the person's
-  human cell in that mesh, or **`null` for a creation ticket** when they have none yet. A creation ticket is bound to
-  the person and the mesh and needs a **recent sign-in** (below): any other session gets `409 needs_signin`.
-  A ticket for an existing human cell needs only the account session. The mesh must be active (and not archived for a
-  creation ticket); the caller an active member. Live tickets per person are capped (`429 rate_limited` with
-  `Retry-After`), and so are tickets per account (§34.18).
+- `POST /me/mesh/human/ticket`, the person's account session, body exactly `{"mesh_id"}` (anything else `400 bad_field`), answers
+  `201 {ticket, expires_in_s: 60, mesh_id, instance_id, account}`. `account` is `{"github_only": bool, "verified_email": bool}`
+  (or `null` when unknown), so the tab can show the GitHub notice of this section, the no-address notice of §34.17.2 and the
+  warning of §34.17.6; it holds no address and no provider id. `instance_id` is the person's human cell in that mesh, or **`null`
+  for a creation ticket** when they have none yet. A creation ticket is bound to the person and the mesh and needs a **recent
+  sign-in** (below): any other session gets `409 needs_signin`. A ticket for an existing human cell needs only the account
+  session. The mesh must be active (and not archived for a creation ticket); the caller an active member. Live tickets per person
+  are capped (`429 rate_limited` with `Retry-After`), and so are tickets per account (§34.18). The same answer can come, here and
+  for a phone ticket, for a moment after all sessions of the person were ended (above).
 - **Who posts the root:** the key origin, never the console. `POST /meshes/{mesh_id}/human` carries the creation
   ticket in the header **`A4sx-Mesh-Human-Ticket`** (and no other credential) and the body `{"root": <record>}`. A
   missing, used, expired or other-mesh ticket answers `401 auth_invalid`; the answer is `201 {instance_id, kind:
@@ -8702,12 +8831,13 @@ then try again."
 - `POST /meshes/{mesh_id}/human/{instance_id}/session` takes either the body `{"ticket"}` (the first session of a
   device, with its device PoP) or, to **renew**, the current key-origin session in the header
   **`A4sx-Mesh-Human-Session`** with an empty body and the device PoP. It answers `201 {session, expires_in_s: 900}`;
-  a device's live sessions are capped (past the cap the oldest ends first).
-  Any failure is `401 device_pop_invalid`; a paused human cell `403 cell_paused`.
+  over the limit on new sessions, or for a moment after all sessions of the person were ended (both above), `429 rate_limited`
+  with `Retry-After`. Any other failure is `401 device_pop_invalid`, a renewal after
+  the 12 hours included; a paused human cell `403 cell_paused`.
 - Every device request carries the session in **`A4sx-Mesh-Human-Session`** and the PoP in
-  **`A4sx-Mesh-Device-PoP`** (`v1.` or `v2.<suite>.` as above). Tickets and sessions are bearer secrets kept by the
-  registry as SHA-256 only and not persisted (they may end early), and the key origin gets a new ticket from the
-  console.
+  **`A4sx-Mesh-Device-PoP`** (`v1.` or `v2.<suite>.` as above). Tickets and sessions are bearer secrets. The registry keeps
+  a ticket as SHA-256 only and doesn't persist it (it may end early; the key origin then gets a new one from the console),
+  and of sessions it keeps only the one time per person and the count for the limit (above). Neither goes into a log.
 
 ### 34.5 A cell's keys, signed and pinned
 
@@ -8742,7 +8872,7 @@ devices, from its own route (`GET /meshes/{mesh_id}/cells/{instance_id}/keys`, �
   label and both ids keep one ground key from being tested against every cell at once) for each of the person's
   cells, so the person can compare them when they want to. Unless the
   person marks them compared after a "Forget and re-pin", they identify; they don't authenticate. The full hash is
-  available on both sides for a stronger check.
+  available on both sides for a stronger check. A verified answer of §34.22.1 marks the cell's keys as compared too (v0.12.42).
 - **Said plainly:** at the first sight of a cell's keys, a device trusts the server. A server that substitutes them
   then could read what the tab seals to that cell and forge that cell's frames to the tab. It can't forge a decision
   through this path (it holds no device key; its own key-origin code is the separate limit of §34.10). A substitution
@@ -8881,7 +9011,12 @@ smallest that holds it, made up by `pad`, a string of spaces:
 - `decision`: its `pad` (one of the exact fields of §34.9, inside the decision hash) still makes JCS(the decision
   without `presence`) exactly **512 bytes**, which hides deliver from decline; and **`presence.pad`** (spaces, outside
   the decision hash and not part of the assertion, §34.16.3) makes JCS(the **whole** decision) the smallest step that
-  holds it.
+  holds it;
+- `hello`, `state`, `line` and `question` (§34.21, v0.12.42): the smallest step that holds them (a `question`'s `pad` is outside
+  its `item_sha256`);
+- `answer`, `rule` and `writing` (§34.21): like a decision, `pad` for the 512 bytes and `presence.pad` for the step. One without
+  `presence` has a second field `pad2` instead, spaces outside the hash, that makes the whole body **2 048 bytes**; its 512 bytes
+  are those of JCS(the body without `pad2`).
 
 **Below the chat cap (normative, v0.12.8).** "Exactly 2 048 bytes" for `withdrawn`, `decision_result` and both
 `ack`s stands; where the chat cap is below 2 048 bytes, those bodies and the first step can't be sent. So **chat and
@@ -8914,7 +9049,9 @@ pads are there (below), and the **content** of the pads of every body except a d
 `withdrawn`, a `decision_result` or an `approval_request` whose `pad` holds anything but spaces is dropped at the
 frame layer (`bad_frame`). A **decision**'s pads are the exception: a decision whose `pad` or `presence.pad` holds
 anything else passes the frame layer and is refused by the decision layer (`decision_refused` with `shape`, and its
-`decision_result` goes back to the device, §34.9 step 8; PQ-N76). Beyond that check, a receiver ignores them.
+`decision_result` goes back to the device, §34.9 step 8; PQ-N76). The same holds for the pads of an `answer`, a `rule` and a
+`writing`, `pad2` included (`shape`, §34.21.6); those of a `hello`, a `state`, a `line` and a `question` are checked at the frame
+layer. Beyond that check, a receiver ignores them.
 **A body whose JSON would be larger than its target without `pad` is never sent**: the sender refuses it
 (`body_too_large` for its person) and never sends an unpadded or partly padded body; a receiver drops a body of
 another length (`bad_frame`). §34.11's "the server never learns a decision from frame sizes" depends on this. **What
@@ -8932,46 +9069,63 @@ pads' content: above), right after the frame opens and before any decision, appr
   integer within ±(2^53 − 1)). Byte equality with the JCS of the parsed body is the check; a receiver doesn't
   re-canonicalize and carry on (PQ-N85: two `pad` keys; PQ-N88: keys out of order). No new refusal code: these are
   `bad_frame`. A body that can't be encoded as UTF-8, and so has no JCS form, is dropped at the frame layer (bad_frame); it is never an error. (PQ-N98: a lone surrogate, escaped `\ud800`.)
-  With these rules, the only free content **inside the sealed body** is text, item.text and the spaces-only pads; the outer frame's encoding is not yet canonical (KNOWN-ISSUES) (§34.11).
-- **The kind's version.** `v` is the kind's version: decision 2, every other kind 1 (PQ-N89, PQ-N90).
-- **Closed field sets, at every nesting level.** A `msg`, `ack`, `withdrawn`, `decision_result`, `approval_request`
-  or `decision` has **exactly** the fields of its kind in the table below: every required field, and no field outside
-  the required and optional ones. The objects inside these bodies are closed the same way (`item` and its `sender`,
-  `presence`). A field outside the set (PQ-N86; inside `item`: PQ-N92) or a missing required one (PQ-N91) is dropped.
-  An unknown field is dropped **whatever `v` says**, and a `v` other than the kind's is dropped for a known `t`.
-  Forward compatibility comes through `v`: a new field is a new version of that kind. The frame layer also drops a
-  `msg` whose `reply` and `in_reply_to` don't come together, or whose `reply` isn't `true` (PQ-N93, PQ-N94), and a
-  `reason` that isn't one of its listed codes, or comes without `outcome: "refused"` (PQ-N95). This replaces
-  "unknown fields are ignored" for **these six bodies only**; every other surface of this document keeps that rule.
+  With these rules, the only free content **inside the sealed body** is text, item.text, the texts of a `line` and of a
+  question's item (§34.21) and the spaces-only pads; the outer frame's encoding is not yet canonical (KNOWN-ISSUES) (§34.11).
+- **The kind's version.** `v` is the kind's version: decision 2, every other kind 1 (PQ-N89, PQ-N90). One kind has two (v0.12.42):
+  a `msg` human → cell may have `v: 2`, and then the required field `write_sig` (§34.21.12). An older proxy drops it, so a page
+  sends it only to a cell that sent a `state`. A `msg` with `v: 2` and no `write_sig` is dropped (PQ-N90), and so is one with
+  `v: 1` that has it.
+- **Closed field sets, at every nesting level.** A `msg`, `ack`, `withdrawn`, `decision_result`, `approval_request`, `decision` or
+  one of the seven bodies of §34.21 has **exactly** the fields of its kind in the table below: every required field, and no field
+  outside the required and optional ones. The objects inside these bodies are closed the same way (`item` and its `sender`,
+  `presence`). A field outside the set (PQ-N86; inside `item`: PQ-N92) or a missing required one (PQ-N91) is dropped. An unknown
+  field is dropped **whatever `v` says**, and a `v` other than the kind's is dropped for a known `t`. Forward compatibility comes
+  through `v`: a new field is a new version of that kind. The frame layer also drops a `msg` whose `reply` and `in_reply_to` don't
+  come together, or whose `reply` isn't `true` (PQ-N93, PQ-N94), and a `reason` that isn't one of its listed codes, or comes
+  without `outcome: "refused"` (PQ-N95). This replaces "unknown fields are ignored" for **these thirteen bodies only**; every
+  other surface of this document keeps that rule.
 - **Every value has its format (normative, v0.12.8).** Each field below has the format the "Field formats" table
   gives. A value that breaks it is **refused** by the layer that reads the body, never ignored or passed on: `bad_body`
-  for a chat body (§34.19.2) and for a cell's body at a device, `shape` for a decision (§34.9 step 5), as is an
+  for a chat body (§34.19.2), for a `hello` and for a cell's body at a device, `shape` for a decision (§34.9 step 5), an `answer`,
+  a `rule` and a `writing` (§34.21.6), as is an
   `ack`'s `status` in the wrong direction (`bad_body`, §34.19.2).
-- **`presence` only on a decision.** `presence`, and so `presence.pad`, exists only on a decision; on any other kind
-  the body is dropped (PQ-N87).
+- **`presence` only where a person confirms.** `presence`, and so `presence.pad`, exists only on a `decision` and, since v0.12.42,
+  on an `answer`, a `rule` and a `writing`; on any other kind the body is dropped (PQ-N87). On the last three it is optional as
+  §34.21.6, §34.21.7 and §34.21.12 say, and `pad2` stands exactly where `presence` is absent.
 
 | `t` | `v` | Required | Optional |
 |---|---|---|---|
 | `msg` | 1 | `v`, `t`, `text`, `conv`, `ts`, `pad` | `reply`, `in_reply_to` (together or not at all; `reply` is always `true`) |
+| `msg` (human → cell only, §34.21.12) | 2 | `v`, `t`, `text`, `conv`, `ts`, `write_sig`, `pad` | as above |
 | `ack` | 1 | `v`, `t`, `of`, `pad` | `status` (cell → human only; there it is required, §34.19.2) |
-| `withdrawn` | 1 | `v`, `t`, `hold_id`, `outcome`, `pad` | `reason` (only with `outcome: "refused"`; one of `sender_revoked`, `sender_paused`, `out_of_reach`), `item_sha256` |
+| `withdrawn` | 1 | `v`, `t`, `hold_id`, `outcome`, `pad` | `reason` (only with `outcome: "refused"`; one of `sender_revoked`, `sender_paused`, `out_of_reach`), `item_sha256`; `picks`, `by`, `by_level` (required, like `item_sha256`, with `answered` and `no`, allowed with no other outcome, §34.21.6) |
 | `decision_result` | 1 | `v`, `t`, `of`, `outcome`, `pad` | `reason` (only with `outcome: "refused"`; one of the codes of §34.9 step 8: `shape`, `cell_iid`, `hold_id`, `item_sha256`, `exp_cap`, `expired`, `chain_ahead`, `chain_fork`, `presence_required`, `presence_unregistered`, `presence_binding`, `presence_client_data`, `presence_challenge`, `presence_up`, `presence_uv`, `presence_signature`, `presence_counter`, `presence_registration`, `presence_level`, `presence_unexpected`, `decide_needs_presence`, `bad_key`, `attestation_none`, `attestation_self`, `attestation_format`, `attestation_synced`, `attestation_mismatch`, `attestation_chain`, `attestation_signature`, `aaguid_not_allowed`, `internal`) |
 | `approval_request` | 1 | `v`, `t`, `hold_id`, `item`, `item_sha256`, `hold_exp`, `chain_seq`, `chain_head`, `pad` | none |
 | `decision` | 2 | `v`, `t`, `mesh_id`, `cell_iid`, `hold_id`, `item_sha256`, `decision`, `exp`, `chain_seq`, `chain_head`, `pad`, `presence` | none |
 | `item` (in an `approval_request`) | | `id`, `sender`, `where`, `mode`, `text` | none |
 | `item.sender` | | `instance_id`, `name`, `person` | none |
-| `presence` (in a decision) | | `cred_id`, `authenticator_data`, `client_data_json`, `signature`, `pad` | none |
+| `hello` | 1 | `v`, `t`, `kinds`, `watch`, `pad` | `since` |
+| `state` | 1 | `v`, `t`, `approve`, `rev`, `computer`, `here`, `prompts`, `writing`, `ended`, `pad` | none |
+| `line` | 1 | `v`, `t`, `sess`, `seq`, `from`, `text`, `ts`, `pad` | `cut`; `of`, `by`, `conf` (all three with `from: "you"`, none otherwise) |
+| `question` | 1 | `v`, `t`, `hold_id`, `item`, `item_sha256`, `hold_exp`, `chain_seq`, `chain_head`, `pad` | none |
+| `answer` | 1 | `v`, `t`, `mesh_id`, `cell_iid`, `hold_id`, `item_sha256`, `picks`, `exp`, `chain_seq`, `chain_head`, `pad` | exactly one of `presence`, `pad2` |
+| `rule` | 1 | `v`, `t`, `mesh_id`, `cell_iid`, `approve`, `rev`, `exp`, `chain_seq`, `chain_head`, `pad` | exactly one of `presence`, `pad2` |
+| `writing` (opens) | 1 | `v`, `t`, `mesh_id`, `dev`, `write_pk`, `at`, `until`, `pad`, `presence` | none |
+| `writing` (ends) | 1 | `v`, `t`, `mesh_id`, `dev`, `at`, `end`, `pad`, `pad2` | none |
+| `item` (in a `question`) | | `sort`, `cell`, `where`, `host`, `asked_at` and the fields of its `sort` (§34.21.4) | none |
+| `since` · `writing[]` · `ended[]` · `grants[]` · `questions[]` · `options[]` · `facts[]` | | the fields that §34.21.2 and §34.21.4 give (`rules` in a grant exactly with `effect: "session"`) | none |
+| `presence` (in a decision, an `answer`, a `rule` or a `writing`) | | `cred_id`, `authenticator_data`, `client_data_json`, `signature`, `pad` | none |
 
 **Field formats.** Ids take the shapes of §1.5.
 
 | Field | Format |
 |---|---|
 | `v` | integer: the kind's version |
-| `t` | one of the six kinds |
+| `t` | one of the thirteen kinds |
 | `text` (`msg`), `item.text` | a non-empty string; free text, bounded by the step |
-| `pad`, `presence.pad` | spaces (U+0020) only |
+| `pad`, `pad2`, `presence.pad` | spaces (U+0020) only |
 | `conv` | a ULID: 26 characters of Crockford base32 (§1.5, §26.8) |
-| `ts`, `exp`, `hold_exp` | a non-negative integer, epoch seconds |
+| `ts`, `exp`, `hold_exp`, `rev`, `at`, `until`, `item.asked_at` | a non-negative integer, epoch seconds |
 | `chain_seq` | a non-negative integer |
 | `reply` | `true` (with `in_reply_to`) |
 | `in_reply_to`, `of` | a sealed frame's `msg_id`: 22 base64url characters (§1.5, §34.6.3) |
@@ -8980,7 +9134,7 @@ pads' content: above), right after the frame opens and before any decision, appr
 | `mesh_id` | `msh_` + 32 lowercase hex (§1.5) |
 | `cell_iid`, `item.sender.instance_id` | `ins_` + 32 lowercase hex (§1.5) |
 | `status` | `inbox`, `waiting`, `held`, `released`, `denied`, `expired`, `refused`, `dropped` (§34.19.2) |
-| `outcome` | `withdrawn`: `released`, `denied`, `expired`, `refused`; `decision_result`: `accepted`, `refused` |
+| `outcome` | `withdrawn`: `released`, `denied`, `expired`, `refused`, and for a question only (§34.21.6) `answered`, `no`, `elsewhere`, `moved`, `not_taken`, `cancelled`; `decision_result`: `accepted`, `refused` |
 | `decision` | `deliver`, `decline` |
 | `reason` | the codes in the table above |
 | `item.where` | a mesh name (§2.1 `name`), or the `mesh_id` where the proxy has no name for it |
@@ -8988,6 +9142,13 @@ pads' content: above), right after the frame opens and before any decision, appr
 | `item.sender.person` | the per-mesh handle (`uid_h`: `h_` + 16 base64url, §1.5, §2.2) or the `member_id` (`mbr_` + 32 lowercase hex) |
 | `item.mode` | `accept`, `hold`, `bypass`, `prompting` (§28.4) |
 | `item.id` | the held message's id: a ULID, `.`, 16 lowercase hex (43 characters, §1.5) |
+| `dev`, `by` | a device id: `dev_` + 16 hex (§1.5) |
+| `by_level` | `1`, `2`, `3` |
+| `approve` | `any`, `strong`; in a `state` also `unknown` |
+| `kinds`, `since`, `watch`, `computer`, `sess`, `seq`, `from`, `cut`, `conf`, `here`, `prompts`, `writing`, `ended` | §34.21.2, §34.21.3 |
+| the values of a question's `item`; `picks` | §34.21.4, §34.21.6 |
+| `write_pk` · `write_sig` | base64url of 32 bytes (43 characters) · of 64 bytes (86 characters) |
+| `end` | `true` |
 | `presence.cred_id`, `.authenticator_data`, `.client_data_json`, `.signature` | base64url (§34.16.3; `cred_id` at most 1 023 bytes, §34.16.1) |
 
 A decision's `presence` is required on the wire because its `presence.pad` is (PQ-N77). The decision-layer checks of
@@ -8995,19 +9156,36 @@ A decision's `presence` is required on the wire because its `presence.pad` is (P
 pads as optional internally for that reason (the decision-layer vectors HC-3 and PQ-3 carry none and are never
 frames, below). PQ-23 is the frame-layer example of a decision as it travels.
 
-All bodies are JCS objects; `v` is the kind's version: decision 2, every other kind 1, and a body whose `v` isn't
-its kind's is dropped at the frame layer (`bad_frame`). A c1 decision (`v: 1`, no `presence`) is the decision-layer
-layout of HC-3 only; it never passes the frame layer (it has no `presence.pad`, and its `v` isn't 2). Unknown `t`
-values are dropped (`bad_frame`); every kind below has exactly the fields of its table (above: closed field sets).
+All bodies are JCS objects; `v` is the kind's version: decision 2, every other kind 1 (a `msg` also 2, above), and a body whose
+`v` isn't its kind's is dropped at the frame layer (`bad_frame`). A c1 decision (`v: 1`, no `presence`) is the decision-layer
+layout of HC-3 only; it never passes the frame layer (it has no `presence.pad`, and its `v` isn't 2). Unknown `t` values are
+dropped (`bad_frame`); every kind below has exactly the fields of its table (above: closed field sets).
 
 | `t` | Direction | Fields |
 |---|---|---|
-| `msg` | cell → human, human → cell | `{v, t: "msg", text, conv, ts, reply?, in_reply_to?, pad}`: a chat line (§34.19.2: the fields, padded to 2 048, 4 096 or 16 384 bytes or the chat cap); `conv` / `reply` as in §26.8 and §34.19.3. The tab renders `text` **as text only**: no markdown, no HTML, no link detection. |
+| `msg` | cell → human, human → cell | `{v, t: "msg", text, conv, ts, reply?, in_reply_to?, pad}`: a chat line (§34.19.2: the fields, padded to 2 048, 4 096 or 16 384 bytes or the chat cap); `conv` / `reply` as in §26.8 and §34.19.3. `text` is plain text on the wire; how the tab shows it: "Showing a text" below. |
 | `ack` | human → cell, cell → human | Padded to 2 048 bytes (§34.19.2). Human → cell `{v, t: "ack", of, pad}`: a device received the cell's `msg`; the proxy answers its sender `rcpt inbox` (§28.1). Cell → human `{v, t: "ack", of, status, pad}`: the receiving proxy's receipt for the person's `msg`, to the device that sent it. Neither ever means "read". |
 | `approval_request` | cell → human | `{v, t, hold_id, item, item_sha256, hold_exp, chain_seq, chain_head, pad}` (§34.9). |
 | `decision` | human → cell | `v: 2`: the exact fields of §34.9 step 3 and `presence` (§34.16.3, with its `pad`). |
 | `withdrawn` | cell → human | `{v, t: "withdrawn", hold_id, outcome: "released" \| "denied" \| "expired" \| "refused" (with `reason`, §34.9), item_sha256?, pad}` (padded, see below): the hold ended (decided elsewhere, in the terminal, or expired); the tab stops offering it. §34.16.4: after a signed decision it carries the decided `item_sha256`, and the tab shows its first 8 hex digits (the item check). |
-| `decision_result` | cell → human | §34.9 step 8: `{v, t: "decision_result", of, outcome: "accepted" \| "refused", reason?, pad}`. `of` is the `msg_id` of the decision frame it answers; `reason` only when `refused`. Padded like `withdrawn`: JCS(body) exactly **2 048 bytes**, accepted or refused. |
+| `decision_result` | cell → human | §34.9 step 8: `{v, t: "decision_result", of, outcome: "accepted" \| "refused", reason?, pad}`. `of` is the `msg_id` of the decision frame it answers; `reason` only when `refused`. Padded like `withdrawn`: JCS(body) exactly **2 048 bytes**, accepted or refused. It answers an `answer` the same way (§34.21.6). |
+| `hello` | human → cell | §34.21.2: what the device can show. |
+| `state` | cell → human | §34.21.2: what the cell holds for the person. |
+| `line` | cell → human | §34.21.3: a line of the live copy. |
+| `question` | cell → human | §34.21.4: an approval. |
+| `answer` | human → cell | §34.21.6. |
+| `rule` | human → cell | §34.21.7: which devices may approve. |
+| `writing` | human → cell | §34.21.12: opens or ends writing. |
+
+**Showing a text (normative, v0.12.42).** On the wire every text is plain text. No field says that one is Markdown, and nothing
+changes for a sender.
+- **A chat line** (the `text` of a `msg` and of a `line`): a page shows it as text, or it MAY show a small safe part of Markdown:
+  lists, bold, and code (in a line and as a block). Nothing else: no HTML, no link that can be clicked and no link detection, no
+  image, no heading, table or quote, and nothing that loads anything. The page builds these from elements of its own, never by
+  handing the text to an HTML parser. It hides no character of the text but the marks of these three forms, and whoever copies the
+  line gets the text as it was sent. A page that does none of this conforms.
+- **What is approved is always shown as raw text**, every character of it as it was sent: `item.text`, every text of a question's
+  item (§34.21.5) and what an unlock covers. That holds in the entry and in the ceremony window.
 
 ### 34.7 The relay: `op=human` and `op=post`
 
@@ -9077,7 +9255,7 @@ are the ones a client meets in normal use):
 | `4000` | `replaced` | A newer connection of the same device. |
 | `4001` | `relay_idle` | A post connection idle past the relay's `idle_s`. |
 | `4002` | `relay_quota` | The daily byte cap (above). |
-| `4003` | `revoked` | Re-gating failed for the connection's own end (above); the device removed from the chain, its key or suite changed (then it signs in again); the human cell paused, removed or revoked; the person suspended. |
+| `4003` | `revoked` | Re-gating failed for the connection's own end (above); the device removed from the chain, its key or suite changed (then it signs in again); the human cell paused, removed or revoked; the person suspended; all sessions of the person were ended, or the 12 hours of the session it was opened with are over (§34.4). |
 | `4004` | `relay_off` | The relay or the human-cell flag went off. |
 | `4005` | `relay_stall` | The other side doesn't read (its queue is full). |
 | `4006` | `auth_failed` | No valid device `auth` within 10 s of the upgrade (§34.4). |
@@ -9088,8 +9266,6 @@ A harness's own hold for messages from other sessions gives its person nothing t
 the hold, the same way for every harness it supports:
 - The launcher flag **`--hold-for-approval`** (an explicit, experimental client opt-in) makes the receiving proxy hold every peer message that passed its gate. It is
   available for a cell whose harness the proxy lists in **`person_hold_kinds`** (§34.13); a launcher refuses it,
-
-**`person_hold_kinds`** (§34.13); a launcher refuses it,
   before the proxy starts, for any other harness and with a proxy that doesn't list the cell's harness.
 - Where the harness has its own prompt for messages from other sessions, the launcher sets it to
   accept messages from other sessions in a4sx's settings layer, so the harness shows exactly what a4sx releases.
@@ -9112,6 +9288,9 @@ prints that caveat: the hold protects against mistakes, not against the agent.
 **Hold time limit (normative).** A person hold lasts at most **15 minutes** (900 s), or the mesh's delivery time
 limit if that is shorter (§28.8). Its `hold_exp` is the arrival time plus that. Undecided at `hold_exp`, it ends
 `expired` (detail `person`).
+
+**Without the terminal path (v0.12.42).** With `person_chat` (§34.21) the hold may run without the terminal path where the caller
+check below can't run (Windows, macOS). Held messages are then decided in the conversation only, and the launch says so.
 
 **Who decides:**
 - The cell's person, in a terminal of their own, with `a4sx mesh held [list|show|deliver|decline N] [--cell]`. The terminal hold
@@ -9185,6 +9364,9 @@ with outcome **`tool`**, detail **`own_browser`**, and the cell's peer record re
 
 ### 34.9 Approval requests and signed decisions
 
+**Before the name (v0.12.42).** Where the pin was confirmed by a link or a command (§34.22), no request goes out and no decision
+counts before the person's name was typed at the computer (§34.21.1).
+
 1. **The request.** Before sealing, the holding proxy fetches the chain (§34.2) and checks it extends its pin. It
    then sends its person's human cell (`op=post`, one frame per live device) an `approval_request`, **only
    to live `decide` devices of level 1 or 2** (§34.17) and **never to a device below the pin's suite floor**
@@ -9195,7 +9377,8 @@ with outcome **`tool`**, detail **`own_browser`**, and the cell's peer record re
    that OS user, so in reduced isolation an agent of the same user can
    read the requests sealed to it (§34.11); authority then rests on the authenticator alone: on a touch-only key, one stolen touch (§34.17.6). Devices below the floor, a c1
    device and a `read` (level-3) device get no request and no item: they are notice-only, and learn that something is held from the cell's `held` count (§32) and when it ended
-   from `withdrawn`.
+   from `withdrawn`. **A device that announced `question`** (§34.21.2, v0.12.42) gets the held message as a `question` of the
+   sort `message` instead (§34.21.4), a computer's passkey included; what it may answer is in §34.21.7.
    - `hold_id`: its local id, `h_` + 128 random bits as base64url (§1.5);
    - `item`: `{id, sender: {instance_id, name, person}, where: mesh name, mode, text}`: `id` is the held message's
      id (§1.5), `sender.name` the sending cell's instance name (§2.5, the pattern of a mesh name), `where` is the mesh
@@ -9322,7 +9505,8 @@ action (URL, element, text, a screenshot's hash), and the decision binds to that
 - **Not the passkey origin.** The passkeys of an account (§44) live on another origin, which can't be framed (§44.3). The
   presence credentials of §34.16 stay here.
 - **What the console can ask of it.** The key origin offers **no general signing or decryption over
-  `postMessage`**. The console can only hand it a ticket (§34.4) and ask it to open views.
+  `postMessage`**. The console can only hand it a ticket (§34.4), ask it to open views and, when the person signs out, ask it to
+  delete its session and ticket (§34.4, v0.12.42).
 - **WebAuthn runs top-level, never in the frame.** Every WebAuthn ceremony of the key origin (registrations,
   `by_presence` assertions and decision assertions) runs in a **top-level key-origin context**, because a ceremony
   in the console-embedded frame yields `crossOrigin: true`, which every verifier refuses (§34.16.3). The keys, the
@@ -9335,13 +9519,18 @@ action (URL, element, text, a screenshot's hash), and the decision binds to that
     permitted only in the window.
   - **What it shows comes only from challenge-covered data:** the mesh; making the You cell or adding a phone;
     adding a device with its eight check words, or removing one; deliver or decline with the item's sender, person,
-    place and text. It **recomputes the challenge from exactly that data** (`reg/2`, the chain challenge, the
-    decision hash with the item's `item_sha256`; §34.9 step 2, §34.16.1) and refuses a request whose challenge
+    place and text; and since v0.12.42 a question with its whole item, the computer and what a yes covers, by the display
+    rules of §34.21.5, the person's rule (§34.21.7), and opening writing with the mesh, the device and the end
+    (§34.21.12). It **recomputes the challenge from exactly that data** (`reg/2`, the chain challenge, the
+    decision hash with the item's `item_sha256`, the hashes of an answer, a rule and a writing; §34.9 step 2, §34.16.1,
+    §34.21) and refuses a request whose challenge
     differs, so it never signs a value it was only handed.
   - **The frame accepts a WebAuthn result only from the window it opened**, and checks it (`type`, `challenge`,
     `origin`, `crossOrigin`) against the challenge it stored before the device key signs anything.
   - **A browser where the window can't work gets no ceremony.** No page of the key origin is ever fed a ceremony
     from its URL.
+  - **`/connect`** (§34.22.1, v0.12.42) is a top-level page of the key origin that is opened with a link. It does nothing but keep
+    the key K of its fragment and pass on the id. It starts no ceremony.
   - The window is same-origin with the frame, so a compromised frame can script it: the recomputation guards against
     frame bugs and mismatched requests, not against a hostile key origin (whose code is this section's limit).
   - **The item check** (8 hex digits the tab may show next to a held item) **is not a security check**: it only
@@ -9363,9 +9552,11 @@ action (URL, element, text, a screenshot's hash), and the decision binds to that
   - Until then, a `decide` device trusts the server's code at every page load, and §34.11 counts it.
 - **Storage.** The inbox is kept 30 days in the key origin's site data as decrypted text, protected only as the
   browser protects any site data, not encrypted again, so any process of the person's OS user can read it (§34.11
-  counts it). "Forget" clears it, the chat (§34.19.9) and the decision log.
+  counts it). "Forget" clears it, the chat (§34.19.9) and the decision log. Copied lines and the items of questions are kept
+  24 hours (§34.21.3).
 - **A removed device keeps what it already received** in its local inbox until its 30 days pass or the person uses
-  Forget on it (or wipes the browser data). Removal stops new frames only. The tab says so when a device is removed.
+  Forget on it (or wipes the browser data), copied lines and items of questions for up to 24 hours (§34.21.3). Removal stops
+  new frames only. The page says both limits before the person removes a device.
 
 ### 34.11 Security notes
 
@@ -9391,7 +9582,8 @@ action (URL, element, text, a screenshot's hash), and the decision binds to that
     largest remaining trust in the server for `decide` devices, until bundles are pinned.
 - **What an agent on the person's computer could do:**
   - write chat lines as the person to the person's own cells, where they carry the person's user authority
-    (§34.19.6): with a device key from a same-user keystore, or by driving the signed-in tab;
+    (§34.19.6): with a device key from a same-user keystore, or by driving the signed-in tab. At a proxy with `person_chat`
+    that takes an open writing key (§34.21.12);
   - use the CLI twin's `read` key (read what is sealed to that device);
   - drive the terminal path (§34.8);
   - today (reduced isolation, §8.8 (c)), change its own cell's proxy (its pins, its holds) and so release held
@@ -9408,16 +9600,19 @@ action (URL, element, text, a screenshot's hash), and the decision binds to that
     sign-in (§8.8 (c)).
   - It can't produce a presence assertion without a touch or an unlock of the authenticator (limits: §34.17.6), so
     it can't produce a **signed** decision on its own; in reduced isolation it needs none to release a hold.
+  - What it gains where a computer's passkey may answer, and by an open writing, is in §34.21.11; what a program and a registry
+    can do around a connection, in §34.22.5.
 - **What an allowed sender learns:** whether the person has a device online, and which (§34.1). This is only the
   person's own cells, unless a grant names both that cell and the human cell (§33.5).
 - **Key loss.** A wiped browser is a lost device; frames sealed only to it are unreadable (sent, not delivered: the
   sender is told). A second `decide` device (a security key, or a phone passkey through the QR code, §34.17.2) is the recovery.
-- **Chosen content inside signed bytes.** Every body between a device and a cell is its own JCS, has a closed field
-  set and the `v` of its kind, and carries `presence` only as a decision (§34.6.5), so a modified sender can't hide
-  content in a duplicate key, an unknown field, a `presence.pad` on another kind or a choice of key order or number
-  form, and every other value has a format its reader refuses when it is broken (§34.6.5 "Field formats"). With
-  that, the only free content **inside the sealed body** is text, item.text and the spaces-only pads; the outer frame's encoding is not yet canonical (KNOWN-ISSUES). One limit inside the body: a decision's `presence` carries the assertion, whose client data the
-  browser composes and the authenticator signs (§34.16.3).
+- **Chosen content inside signed bytes.** Every body between a device and a cell is its own JCS, has a closed field set and the
+  `v` of its kind, and carries `presence` only on the kinds that §34.6.5 names, so a modified sender can't hide content in a
+  duplicate key, an unknown field, a `presence.pad` on another kind or a choice of key order or number form, and every other value
+  has a format its reader refuses when it is broken (§34.6.5 "Field formats"). With that, the only free content **inside the
+  sealed body** is text, item.text, the texts of a `line` and of a question's item and the spaces-only pads; the outer frame's
+  encoding is not yet canonical (KNOWN-ISSUES). One limit inside the body: a decision's `presence` carries the assertion, whose
+  client data the browser composes and the authenticator signs (§34.16.3).
 - **Replay.** `(from_iid, from_dev, msg_id)` replay stores that survive restarts; `exp` caps on every frame and
   decision; the ids bound into the signature and `info`.
 - **Clock skew.** `exp` checks allow the delivery skew (60 s for sealed frames and decisions, §34.6.4); PoP and
@@ -9435,8 +9630,8 @@ action (URL, element, text, a screenshot's hash), and the decision binds to that
   decisions; nothing else in this document replaces or narrows it. Signed decisions are **experimental and opt-in**:
   they MUST NOT be on by default in any client or proxy, and no version that offers them may be called stable,
   before an independent review of this section's use of HPKE and Ed25519, of §34.15's use of X-Wing and Composite
-  ML-DSA, and of the browser paths of §34.15.8. They count only at a proxy started with `--hold-for-approval` and with a
-  confirmed pin (§34.13, §34.3). Independently of the
+  ML-DSA, and of the browser paths of §34.15.8. They count only at a proxy started with `--hold-for-approval` or, for an
+  `answer`, a `rule` and a `writing` (§34.21), with `person_chat`, and with a confirmed pin (§34.13, §34.3). Independently of the
   review, nothing that offers them may be released before:
   - the vectors of §34.12 passing in both implementations, Python and JavaScript;
   - constant-time comparisons of every hash and tag (the AEAD's own tag check included).
@@ -9528,7 +9723,8 @@ them (PQ-16…PQ-26, PQ-N70…PQ-N98, all pqk1) are in §34.19.10. Under the
 presence rule of §34.16 a c1 decision doesn't count, so HC-3 is a decision-layer layout vector only: a verifier with
 that rule refuses it (`presence_required`). HC-3 and PQ-3 are **decision-layer** vectors (the decision hash, the
 signatures, the assertion): their bodies carry no `pad`, so as frames they are dropped at the frame layer (§34.6.5);
-a real decision frame carries them padded, as PQ-23 shows.
+a real decision frame carries them padded, as PQ-23 shows. There are no vectors yet for §34.21 and §34.22; §34.21.14 lists
+what they have to cover.
 
 **Gate before signed decisions are enabled:** a **JavaScript run of this file**, through the browser code path (WebCrypto X25519 / Ed25519 and the
 chosen RFC 9180 library), passes every vector and every negative, next to the Python run in this repository.
@@ -9559,6 +9755,11 @@ this proxy offers chat. Absent: Claude Code only. An empty or malformed `human_c
 explicit request)**. The proxy advertises `human_chat` only when this list contains the cell's harness kind and the
 pin-socket caller check can run on its host.
 
+**`person_chat`** (a local capability of the proxy, §34.21, v0.12.42) includes `human_chat` and adds the conversation of §34.21
+and the connection of §34.22. Its list **`person_chat_kinds`** follows the rules of `human_chat_kinds`, **without** the condition
+that the pin socket's caller check can run: a pin is confirmed by §34.22 there. So on a host without that check chat is offered as
+part of `person_chat` only, and `person_hold_kinds` may list a harness there for cells that run with it (§34.8).
+
 | Component | What |
 |---|---|
 | the terminal hold | the a4sx-owned hold (client) |
@@ -9566,6 +9767,7 @@ pin-socket caller check can run on its host.
 | the tab | the key origin, devices and their words, the inbox |
 | the proxy | seal and verify, pins and confirmation, approval requests, decisions into the terminal hold, replies; the chat (§34.19) with `human_chat`; `a4sx mesh me` with a `read` device key |
 | the tab's chat | compose, the outbox, the chat store, and the device route of §34.19.8 |
+| the conversation | §34.21 and §34.22: the proxy with `person_chat`, the key origin's page with `/connect`, and the connect routes at the registry |
 | the approvals panel | the dashboard's approvals panel |
 
 Each component is off by default and is switched on only after its own tests.
@@ -9594,6 +9796,8 @@ the decision is sealed and the server doesn't learn which hold it is for (while 
 | 409 | `human_cell_self_remove` | §34.1: `DELETE /meshes/{mesh_id}/instances/{instance_id}` on a human cell by its own person (`details.instance_id`). | "Nothing was changed: a You cell can't be removed here. Remove it yourself in the You tab of this mesh and confirm it in your browser." |
 
 WebSocket close code `4006 auth_failed` (§34.4): no valid device `auth` within 10 s of the upgrade.
+
+§34.21 and §34.22 add no HTTP code; their local codes are in §34.21.13.
 
 `human_cell_owner_only` (and `browser_cell_owner_only`, §33.7) answer with the text of their row on every path that
 refuses such a change, when the change named the cell or the person. Every other refusal is `personal_cell_owner_only`
@@ -9830,12 +10034,12 @@ info  = "a4sx-sealed/2" ‖ 0x00 ‖ SHA-256(hdr ‖ lp(rcpt_dev))              
  "rcpt_dev", "enc": "<b64u>", "ct": "<b64u>"}
 ```
 
-- The sender key is the cell's pq1 signing key (its `keys` entry, never the instance key) or the device's composite
-  key. The checks are §34.6.4's, with a step 0 (the frame is at most `frame_max`, else `frame_too_large`), step 1 as
-  1a–1c above, step 7 opening with the X-Wing key, step 8 requiring `pt` of exactly `4 + len + 3373` bytes, and step 9
-  verifying the composite signature. The bodies (§34.6.5) keep `v: 1`, except the `decision`, which in a `v: 2`
-  frame has `v: 2` and a `presence` field (§34.16.3). A held item whose `approval_request` doesn't fit the body cap
-  (§34.15.6) gets no request: it is decided in the terminal (§34.8) only, and the tab says it was too large.
+- The sender key is the cell's pq1 signing key (its `keys` entry, never the instance key) or the device's composite key. The
+  checks are §34.6.4's, with a step 0 (the frame is at most `frame_max`, else `frame_too_large`), step 1 as 1a–1c above, step 7
+  opening with the X-Wing key, step 8 requiring `pt` of exactly `4 + len + 3373` bytes, and step 9 verifying the composite
+  signature. The bodies (§34.6.5) keep `v: 1`, except the `decision`, which in a `v: 2` frame has `v: 2` and a `presence` field
+  (§34.16.3), and a signed `msg` (`v: 2`, §34.21.12). A held item whose `approval_request` doesn't fit the body cap (§34.15.6)
+  gets no request: it is decided in the terminal (§34.8) only, and the tab says it was too large.
 
 **A cell's keys** (the peer record carries only a reference; its single object of §34.5 is the c1
 entry). The peer record has `"keys_ref": {"hash": "<b64u SHA-256 of JCS(keys)>", "kseq": N}` instead of `keys`, and
@@ -10174,8 +10378,8 @@ The suite refusals happen at the endpoints, which never tell the sender the reas
 | Everywhere c1 is shown | — | Next to the suite name, that the key exchange and the signatures are classical. |
 | Everywhere pqk1 is shown | — | Next to the suite name, that the key exchange is hybrid post-quantum and the signatures are classical. |
 | Tab (registering for approving, level 2, when the attestation fails: a synced passkey, Windows Hello before the registry verifies its TPM attestation, an unlisted key) | `attestation_*` · `aaguid_not_allowed` | The tab **refuses**: the device is not added, and it doesn't fall back to adding it as level 3. "a4sx couldn't verify this authenticator, so it wasn't added for approving. Approve with your phone instead, or use a security key a4sx knows." ("a security key a4sx knows" links to the allow-list.) |
-| Tab (a passkey made on this computer, level 3) | — | "This You cell can read, but not approve: a4sx can't tell a passkey made on this computer from one a program on it made. To approve, add your phone: choose "Use a passkey on your phone" and scan your browser's QR code with the phone." |
-| Device list, levels | — | level 1 "phone passkey", with the detail line "a passkey on another device, used through your browser's QR code; a4sx can't check that it is a phone"; level 2 "verified hardware"; level 3 "read only". |
+| Tab (a passkey made on this computer, level 3) | — | "This You cell can read, but not approve: a4sx can't tell a passkey made on this computer from one a program on it made. To approve, add your phone: choose "Use a passkey on your phone" and scan your browser's QR code with the phone." Shown only where §34.17.5 shows "This You cell can read, but not approve yet". |
+| Device list, levels | — | level 1 "phone passkey", with the detail line "a passkey on another device, used through your browser's QR code; a4sx can't check that it is a phone"; level 2 "verified hardware"; level 3 "read only", or, for a passkey while the person-chat flag is on, "passkey of this computer" (§34.17). |
 | Where approvals would be, with no level-1 or level-2 device | — | "This You cell can read, but not approve yet. Add your phone (or a security key a4sx knows) to approve." |
 | Tab (adding a device whose record's `at` is more than 60 s ahead of the registry's clock, §34.16.1 check 6) | `record_time_ahead` | "This device's clock seems to be ahead. Check the date and time on it, then try again." |
 | Tab (a decision refused for presence) | `presence_*` | "This decision wasn't accepted: the unlock or touch on your phone or security key didn't confirm the approval. Try again; if it keeps failing, add the phone or key again." |
@@ -10193,10 +10397,13 @@ can't carry a credential, so **a c1 device's `decide` doesn't count**: a c1 huma
 
 A passkey of the person's account (§44) isn't a presence credential and doesn't count here; §44.12 says what is open.
 
-Which credentials may decide is set by the **approval levels of §34.17**. Direct attestation (§34.16.1, checks 1–7)
-is what **level 2** means; a **level-1** phone passkey decides without it, with
-user verification on every assertion; **level 3** only reads. This section gives the checks of a credential; which
-level a credential has, and what each level may do, is §34.17's alone.
+**Other bodies than a decision (v0.12.42).** An `answer`, a `rule` and a `writing` (§34.21) carry the same assertion, each over a
+hash of its own. The checks of §34.16.3 hold for them with that hash. Which level may do what there is in §34.21.7 and §34.21.12.
+
+Which credentials may decide is set by the **approval levels of §34.17**. Direct attestation (§34.16.1, checks 1–7) is what
+**level 2** means; a **level-1** phone passkey decides without it, with user verification on every assertion; **level 3** signs no
+decision (what it may answer: §34.21.7). This section gives the checks of a credential; which level a credential has, and what
+each level may do, is §34.17's alone.
 
 #### 34.16.1 Registering the credential
 
@@ -10206,7 +10413,7 @@ A `root`, `add` or `upgrade` record whose `caps` hold `decide` carries `keystore
 |---|---|
 | `keystore` | Where the device's suite keys live: `webcrypto` (the key origin), `windows-hello`, `macos-keychain`, `secret-service`, `kernel-keyring`, `dpapi`, `vscode-secretstorage`, `file`. Every `v: 2` root and add names it. |
 | `presence.kind` | `browser` (WebAuthn in the key origin) or `cli` (CTAP2 from `a4sx mesh me`). |
-| `presence.level` | §34.17.1: `1` (a phone passkey), `2` (verified hardware) or `3` (another passkey on the computer, read only). Required on every `v: 2` record that carries `presence`, with no exception for older records. |
+| `presence.level` | §34.17.1: `1` (a phone passkey), `2` (verified hardware) or `3` (another passkey on the computer; it signs no decision). Required on every `v: 2` record that carries `presence`, with no exception for older records. |
 | `presence.authenticator` | `platform` (Windows Hello, Touch ID / Secure Enclave; Windows Hello is level 3 only in this draft, §34.16.1) or `roaming` (a FIDO2 security key); `phone` (a passkey created on the person's phone, level 1). |
 | `presence.rp_id` · `presence.origin` | Exactly the binding strings of §34.16.2 for that kind. |
 | `presence.cred_id` | The credential id, base64url; 1 to 1023 bytes decoded. |
@@ -10289,11 +10496,11 @@ A `root`, `add` or `upgrade` record whose `caps` hold `decide` carries `keystore
     `0x00`) **only for those exact certificates**, identified by the SHA-256 of their DER as listed in Yubico's
     open-source `python-u2flib-server` and `java-webauthn-server`. Every other certificate is parsed
     strictly; a verifier that doesn't apply the fix refuses those keys (`attestation_chain`).
-- **Said plainly:** a passkey registered on the computer, synced by iCloud Keychain (a Mac) or Google
-  Password Manager or not, **can't decide**: it is level 3, read only. A passkey created **on the person's phone**,
-  synced or not, decides at level 1 (§34.17), with the phone's unlock on every decision; it sets BE / BS and attests
-  with `none`, and that is accepted at level 1 only. Attested hardware is level 2: in this draft a security key;
-  Windows Hello with its TPM is not accepted.
+- **Said plainly:** a passkey registered on the computer, synced by iCloud Keychain (a Mac) or Google Password Manager or not,
+  **signs no decision**: it is level 3 (what it may answer: §34.21.7). A passkey created **on the person's phone**, synced or not,
+  decides at level 1 (§34.17), with the phone's unlock on every decision; it sets BE / BS and attests with `none`, and that is
+  accepted at level 1 only. Attested hardware is level 2: in this draft a security key; Windows Hello with its TPM is not
+  accepted.
 - `keystore` is what the device declares. The security comes from the per-signature assertion, not from the
   declaration; the declaration lets verifiers refuse a CLI device that claims `decide` with a platform credential it
   can't have, and lets the person's device list say where each key lives.
@@ -10324,11 +10531,11 @@ A `root`, `add` or `upgrade` record whose `caps` hold `decide` carries `keystore
 
 #### 34.16.3 The assertion and its checks
 
-An assertion is `{"cred_id", "authenticator_data", "client_data_json", "signature"}` (base64url); in a decision the
-`presence` object also carries `pad` (spaces only, §34.6.5), which is not part of the assertion; a verifier refuses
-the decision (`shape`) when it holds anything but spaces. `presence` holds these five fields and no other (another
-field is dropped at the frame layer, §34.6.5), and only a decision carries `presence` (on any other body: `bad_frame`). The authenticator
-signs `authenticator_data ‖ SHA-256(client_data_json)` with ECDSA P-256 / SHA-256 (DER signature).
+An assertion is `{"cred_id", "authenticator_data", "client_data_json", "signature"}` (base64url); in a decision the `presence`
+object also carries `pad` (spaces only, §34.6.5), which is not part of the assertion; a verifier refuses the decision (`shape`)
+when it holds anything but spaces. `presence` holds these five fields and no other (another field is dropped at the frame layer,
+§34.6.5), and only a decision, an `answer`, a `rule` and a `writing` carry `presence` (on any other body: `bad_frame`). The
+authenticator signs `authenticator_data ‖ SHA-256(client_data_json)` with ECDSA P-256 / SHA-256 (DER signature).
 `authenticator_data` is `rpIdHash (32) ‖ flags (1) ‖ signCount (4, big-endian)` and any extensions after them.
 
 **The decision hash.** A pq1 / pqk1 `decision` has `v: 2` and one more field, `presence`. Its challenge is
@@ -10354,7 +10561,8 @@ and the body and never take it from the assertion.
    per proxy: a clone used against a proxy that hasn't seen the newer count isn't caught there. It keeps a mark per credential, seeded by the chain (the registration and every
    `by_presence`). If the assertion's `signCount` or the mark is non-zero, the count must be greater than the mark
    (`presence_counter`: a cloned authenticator). An authenticator that always reports `0` is accepted; the device
-   list in the tab and the dashboard mark it **"no clone detection"**.
+   list in the tab and the dashboard mark it **"no clone detection"**. For a `writing` nothing is compared: the count only
+   raises the mark when it is higher (§34.21.12).
 
 The composite (or Ed25519) frame signature of §34.6.4 is checked as before; a decision needs **both** it and the
 assertion.
@@ -10469,7 +10677,7 @@ decision hash, the assertion checks, the counter) holds at every level.
 |---|---|---|---|
 | **1** | **A phone passkey**: a passkey on another device (the person's phone), registered through the computer's ceremony window as a cross-device authenticator over the browser's own QR code (§34.17.2). Synced or not; nothing is attested, so the registry can't check that it is a phone (§34.17.2 "Not attested"). | **yes**, with user verification (UV) on every assertion | "phone passkey". Detail line: "a passkey on another device, used through your browser's QR code; a4sx can't check that it is a phone". |
 | **2** | **Verified hardware**: Windows Hello with `tpm` attestation (not accepted in this draft), or a FIDO2 security key with direct attestation against the pinned MDS3 snapshot and the AAGUID allow-list (§34.16.1 checks 1–7, §34.16.5); also a U2F-only key (`fido-u2f`) whose attestation batch the ACKI allow-list names. | **yes** | "verified hardware"; a touch-only key: "verified hardware (touch only, no PIN)" |
-| **3** | **Any other passkey registered on the computer**, in the computer's browser (`kind: browser` only): Touch ID / iCloud Keychain on a Mac, Google Password Manager, Windows Hello without attestation, a security key a4sx doesn't list. And a device with no passkey at all: the CLI twin's `read` key, also when it has an unlisted security key (it registers as a credential-less `read` device). | **no**: read only (see, inbox, activity) | "read only" |
+| **3** | **Any other passkey registered on the computer**, in the computer's browser (`kind: browser` only): Touch ID / iCloud Keychain on a Mac, Google Password Manager, Windows Hello without attestation, a security key a4sx doesn't list. And a device with no passkey at all: the CLI twin's `read` key, also when it has an unlisted security key (it registers as a credential-less `read` device). | **not by a `decision`**: it reads (see, inbox, activity). A passkey of the computer **may answer the questions of §34.21**, held messages included, unless the person's rule is `strong` (§34.21.7). It signs no `add`, `grant` or `remove` beyond the bootstrap (§34.17.4). | "read only"; a passkey, while the person-chat flag is on: "passkey of this computer" |
 
 - A human cell **can be made with a level-3 passkey**: a read-only root. Deciding needs a level-1 or level-2 device
   added later (§34.17.4). A **level-1 root** is made either on a computer, with a phone passkey through the browser's QR code
@@ -10484,6 +10692,7 @@ decision hash, the assertion checks, the counter) holds at every level.
   (`suite_pq1_not_yet`, §34.13). A `v: 1` (c1) device carries no credential and is level 3 in effect, whatever its
   `caps`, and never gets one (§34.18).
 - The terminal path (§34.8) is unchanged and needs no level.
+- **No record changes because of §34.21.** The `caps` of a level-3 device stay `["read"]`, so an older proxy treats it as before.
 
 #### 34.17.1 How a record states its level
 
@@ -10709,11 +10918,20 @@ it just now, remove it."
   - DE: "Ihrer You-Zelle im Mesh «{mesh}» wurde ein Gerät hinzugefügt, das Nachrichten freigeben kann ({at}):
     «{label}» ({de level label}). Falls Sie es nicht hinzugefügt haben, öffnen Sie den You-Tab in diesem Mesh auf
     einem Gerät, dem Sie vertrauen, und entfernen Sie es sofort. a4sx bittet Sie nie, auf diese E-Mail zu antworten."
+  - **A computer's passkey (v0.12.42).** While the person-chat flag is on, the notice on every device and the email also go out
+    for a `root` or an `add` with a level-3 credential, because such a passkey may answer questions (§34.21.7). The rules are
+    those above; an email that can't be queued or sent never stops the record. EN: "A passkey of a computer was added to your You
+    in the mesh «{mesh}» ({at}): «{label}». It can approve commands and messages of your cells. If you didn't add it, open You in
+    that mesh on a device you trust and remove it right away. a4sx never asks you to reply to this email." DE: "Zu Ihrem You im
+    Mesh «{mesh}» wurde ein Passkey eines Computers hinzugefügt ({at}): «{label}». Er kann Befehle und Nachrichten Ihrer Zellen
+    freigeben. Falls Sie ihn nicht hinzugefügt haben, öffnen Sie You in diesem Mesh auf einem Gerät, dem Sie vertrauen, und
+    entfernen Sie ihn sofort. a4sx bittet Sie nie, auf diese E-Mail zu antworten."
 - A device the person didn't add is removed from any deciding device.
 - **Details of the notice:** a device without a label is named "unnamed
   device"; «time» and «at» are written `YYYY-MM-DD HH:MM UTC` (the tab may add the local time in parentheses); the new
   device doesn't notify itself (it was there when it was added); the German level labels are "Telefon-Passkey"
-  (level 1), "geprüfte Hardware" (level 2) and "nur lesen" (level 3).
+  (level 1), "geprüfte Hardware" (level 2) and "nur lesen" (level 3). In the notice for a computer's passkey (v0.12.42) the
+  label is "passkey of a computer".
 
 #### 34.17.3 How the registry verifies each level
 
@@ -10788,6 +11006,9 @@ checks):
 | `grant` (`decide` back) | **another** live level-1 or level-2 device, with its `by_presence` | level 1 (with a phone ticket) or 2, over the target's current keys |
 | `upgrade` | the device itself, `sig_old` and `sig`, with `by_presence` of its current credential when it has one | for a device with a credential: **the same credential** re-registered (same `cred_id`, `pk`, `kind`, `authenticator`, `uv`, level; compared for equality, no creation or attestation check, §34.17.1), or none and `caps: ["read"]` (the only alternative: dropping it narrows); anything else, and any credential for a device without one, `presence_unexpected` |
 | a `decision` (§34.9) | a live level-1 or level-2 device; every assertion with UV at level 1 | — |
+| an `answer` (§34.21.6) | per §34.21.7 | — |
+| a `rule` (§34.21.7) | per §34.21.7 | — |
+| a `writing` (§34.21.12) | per §34.21.12 | — |
 
 **Roots by level.** The rule "a root needs UV" exists for level-3
 passkeys, which a local agent could use without the person behind a same-user unlock; it never meant that a level-2
@@ -10863,7 +11084,9 @@ also after every deciding device is removed again. A person who loses every deci
 - The device list shows each device's level with its label (§34.15.10), the level-1 detail line, its eight
   check words, and "no clone detection" next to a credential whose counter is always 0 (most phone passkeys).
 - A human cell with no level-1 or level-2 device says so where approvals would be: "This You cell can
-  read, but not approve yet. Add your phone (or a security key a4sx knows) to approve."
+  read, but not approve yet. Add your phone (or a security key a4sx knows) to approve." Since v0.12.42 this and the text
+  "This computer can read, but not approve. Approve on your phone." below are shown only where the cells' proxies take no
+  answers from a computer's passkey (they sent no `state`, §34.21.2), the second one also under the rule `strong` (§34.21.7).
 - An approval prompt names the level of the device that will sign it.
 - A new deciding device is announced on every device and in the terminal (§34.17.2).
 - `a4sx mesh me` (the terminal twin) shows the same levels; the CLI twin itself is level 3, or level 2 with a security
@@ -10890,7 +11113,9 @@ approving is a new human cell (after removing this one, §34.1).
 **Chat lines and levels (v0.12.6).** A chat line (§34.19) carries its person's user authority at their own cells only
 when a **`decide`** device (level 1 or 2) sent it. A `read` device (a level-3 passkey of the computer, which a local
 program could have made, or the CLI twin's `read` key) may send chat lines too, but they arrive labelled as from the
-person's read-only device and **without user authority** (§34.19.6).
+person's read-only device and **without user authority** (§34.19.6). At a proxy with `person_chat` (v0.12.42) the level doesn't
+decide that: a line carries the person's authority only when it is signed with a writing key that one unlock opened, from a device
+of any level (§34.19.6, §34.21.12).
 
 - **The server can't prove that a level-1 credential was made on a phone.** At level 1 nothing is attested, so the
   registry can't check that the authenticator was a phone: a security key without attestation or an emulated
@@ -10915,6 +11140,10 @@ person's read-only device and **without user authority** (§34.19.6).
   key with a PIN or biometric and a display, a udev rule that gives `hidraw` to a separate group on Linux, and the
   isolation tiers (a) and (b) of §8.8 for the cell's agent (cells run in tier (c) today, so that one isn't available
   yet). The client's docs and `a4sx mesh me` say so.
+- **A computer's passkey that may answer (v0.12.42).** Under the person's rule `any`, the default, one stolen unlock of the
+  computer's passkey is one approval of the thief's choice at any of the person's cells with `person_chat`, also on other
+  computers, or up to 12 hours of writing in the person's name (1 hour at a cell without prompts). The rule `strong` asks for a
+  phone or a security key instead. §34.21.11 has the whole list.
 - The bootstrap lets the read-only root's passkey, behind the computer's unlock, add the first deciding device. Anyone
   who gets that one unlock can do it, an agent that tricks the person into it included; the device-check words protect
   only a person who compares them. It also needs a recent sign-in, like making the human cell (at most 300 s old, §34.4).
@@ -11021,12 +11250,12 @@ assertion. A c1 human cell that wants a deciding device is made again in `pqk1`.
   Every path that removes the human cell deletes its chain in the same write (§34.1).
 - **Not counted toward deployment limits.** A human cell counts toward no live-cell or cell limit of §27 or §31 (one per person
   per mesh is its own cap, `409 human_cell_exists`).
-- **Limits.** Tickets, phone tickets and chain appends are limited per account, live tickets and live phone tickets
-  per person; the creation also counts against the cell-creation limit (§14). Every failed ticket or device
-  authentication (HTTP or WebSocket) counts against a per-IP limit of failures, and unauthenticated `op=human`
-  upgrades are limited per IP. Sessions: capped per device. `op=post`: the per-pair limit of relay dials
-  (counted only after the reach check), and the per-account and per-IP connection caps of §34.7. Over a limit:
-  `429 rate_limited` with `Retry-After`; the values are the deployment's (§14.1).
+- **Limits.** Tickets, phone tickets and chain appends are limited per account, live tickets and live phone tickets per person;
+  the creation also counts against the cell-creation limit (§14). Every failed ticket or device authentication (HTTP or WebSocket)
+  counts against a per-IP limit of failures, and unauthenticated `op=human` upgrades are limited per IP. New key-origin sessions:
+  limited per person and hour (§34.4). `op=post`: the per-pair limit of relay dials (counted only after the reach check), and the
+  per-account and per-IP connection caps of §34.7. Over a limit: `429 rate_limited` with `Retry-After`; the values are the
+  deployment's (§14.1).
 
 **No wake hooks on a human cell.** A human cell runs no harness and nothing of it sleeps: its devices connect by
 themselves, and a sender with something queued waits for `human_online` (§34.7). So:
@@ -11071,7 +11300,8 @@ presence-bound: no `msg` or `ack` carries a presence assertion, and approvals (�
 to the person's presence. In reduced isolation (§8.8 (c)) an agent of the person's OS user can read a device key from
 a same-user keystore, or drive the signed-in tab, and so can **write chat lines as the person** to the person's own
 cells (§34.19.6); the chat is not a boundary against the agent on the person's computer. User authority comes only
-from the person's `decide` devices (§34.19.6, §34.17.6).
+from the person's `decide` devices (§34.19.6, §34.17.6). At a proxy with `person_chat` (v0.12.42) a line has the person's authority
+only when it is signed with a writing key that one assertion opened (§34.21.12); the line itself still carries none.
 
 #### 34.19.1 The capability `human_chat` and the cell keys
 
@@ -11116,13 +11346,13 @@ from the person's `decide` devices (§34.19.6, §34.17.6).
 
 #### 34.19.2 The bodies: `msg` and `ack`
 
-Every chat body is a JCS object with `v: 1` (in pqk1 and pq1 frames too, §34.15.5; another `v` is dropped at the
-frame layer, §34.6.5), **padded**: `pad` is a string of spaces that makes JCS(body) exactly one of the sizes below. A body without `pad`, of any other length, or whose
-`pad` holds anything but spaces is dropped at the frame layer (`bad_frame`, §34.6.5 "The wire wins"; PQ-N75); a
-padded chat body whose fields break the table below is dropped by the chat layer (`bad_body`, counted with
-`bad_frame`). Nothing is answered. A sender never sends an unpadded or
-partly padded chat body. A `msg` or an `ack` has exactly the fields of its table below (closed, §34.6.5): an unknown
-field, or a `presence`, is dropped at the frame layer (`bad_frame`), and so is a body that isn't its own JCS.
+Every chat body is a JCS object with `v: 1` (in pqk1 and pq1 frames too, §34.15.5; another `v` is dropped at the frame layer,
+§34.6.5; the one exception is the signed `msg` of `v: 2`, §34.21.12), **padded**: `pad` is a string of spaces that makes JCS(body)
+exactly one of the sizes below. A body without `pad`, of any other length, or whose `pad` holds anything but spaces is dropped at
+the frame layer (`bad_frame`, §34.6.5 "The wire wins"; PQ-N75); a padded chat body whose fields break the table below is dropped
+by the chat layer (`bad_body`, counted with `bad_frame`). Nothing is answered. A sender never sends an unpadded or partly padded
+chat body. A `msg` or an `ack` has exactly the fields of its table below (closed, §34.6.5): an unknown field, or a `presence`, is
+dropped at the frame layer (`bad_frame`), and so is a body that isn't its own JCS.
 
 **`msg`**, both directions:
 
@@ -11132,7 +11362,7 @@ field, or a `presence`, is dropped at the frame layer (`bad_frame`), and so is a
 
 | Field | Rule |
 |---|---|
-| `text` | A non-empty string, rendered **as text only** (§34.6.5: no markdown, no HTML, no link detection). Its length is bounded only by the padded size below. |
+| `text` | A non-empty string: plain text on the wire, shown as §34.6.5 "Showing a text" says (no HTML, no link detection). Its length is bounded only by the padded size below. |
 | `conv` | The conversation's ULID (26 characters, Crockford base32, §1.5), always present; who picks it: §34.19.3. |
 | `ts` | The sender's clock when it first sent this message, epoch seconds, a non-negative integer. **Display only** (§34.19.3). |
 | `reply` | `true` when the message is a reply inside a conversation the **other** side started (§26.8); absent otherwise. It comes only with `in_reply_to`; any other value, or `reply` without `in_reply_to`, is dropped at the frame layer (`bad_frame`, §34.6.5). |
@@ -11157,8 +11387,8 @@ field, or a `presence`, is dropped at the frame layer (`bad_frame`), and so is a
 
 | Direction | Body | Meaning |
 |---|---|---|
-| human → cell | `{"v": 1, "t": "ack", "of", "pad"}` | One device received the cell's `msg` `of` and stored it. It never means "read". The proxy answers the agent that sent it a native receipt `inbox` (§28.1) at the first `ack` for that `msg_id`, and ignores later ones. A body with `status` here: `bad_body`. |
-| cell → human | `{"v": 1, "t": "ack", "of", "status", "pad"}` | The receiving proxy's receipt for the person's `msg` `of`, sent to the **device that sent it** only (`rcpt_dev` = its `from_dev`). `status` is one of the fixed values below; nothing else (no reason, no text). |
+| human → cell | `{"v": 1, "t": "ack", "of", "pad"}` | One device received the cell's `msg` `of` and stored it, or the cell's `question` `of` and can show it (§34.21.4). It never means "read". The proxy answers the agent that sent it a native receipt `inbox` (§28.1) at the first `ack` for that `msg_id`, and ignores later ones. A body with `status` here: `bad_body`. |
+| cell → human | `{"v": 1, "t": "ack", "of", "status", "pad"}` | The receiving proxy's receipt for the person's `msg` `of`, sent to the **device that sent it** only (`rcpt_dev` = its `from_dev`). `status` is one of the fixed values below; nothing else (no reason, no text). It also acknowledges a `rule`: `inbox` when it was stored, else `refused` (§34.21.7). |
 
 The cell's `status` values (§28.1's words, as the person's tab shows them):
 
@@ -11173,8 +11403,8 @@ The cell's `status` values (§28.1's words, as the person's tab shows them):
 
 At most four `ack`s per `msg`, each status once, none after a final one (`inbox`, `released`, `denied`, `expired`,
 `refused`, `dropped`), as for `rcpt` (§28.1). **An `ack` is bound to its `msg`:** it counts only when `of` names a
-`msg` this side sent **to the frame's verified `from_iid`** (a proxy: a `msg` it sent to that human cell; a device: a
-`msg` it sent itself to that cell). Any other `ack` is ignored, never matched by `of` alone.
+`msg` this side sent **to the frame's verified `from_iid`** (a proxy: a `msg` or a `question` it sent to that human cell; a
+device: a `msg` or a `rule` it sent itself to that cell). Any other `ack` is ignored, never matched by `of` alone.
 
 #### 34.19.3 Conversations, order and time
 
@@ -11223,7 +11453,8 @@ There is no server mailbox (§34.7). The tab keeps what it sends:
   `exp` and is then shown as not delivered; the tab says so where it shows the cell offline: "«cell» isn't running.
   Your message waits in this tab for up to «limit» and is sent if «cell» starts; a4sx can't start it from here."
 - **Which devices may send.** Any live device of the chain (`read` or `decide`, any level), in its own suite and
-  never below a receiver's suite floor (§34.15.3). A `msg` needs no presence assertion.
+  never below a receiver's suite floor (§34.15.3). A `msg` needs no presence assertion; to a cell with `person_chat` it is
+  signed while writing is open (§34.21.12), and the tab sends the `writing` before the lines signed under it.
 - **Size.** The tab counts the padded size before sealing and refuses over the chat cap: "Too long for one message
   (about «n» KB). Shorten it or split it yourself."
 
@@ -11246,7 +11477,8 @@ after opening it. So the intake is one, and its order is fixed:
    the body parsed (below).
 4. **Dispatch by `t`.** `decision` → the decision path (5), **only from the cell's own person's human cell**: a
    `decision` from any other human cell is dropped here (`bad_frame`), before the decision queue; `msg` and `ack` →
-   the chat queue (6); anything else is dropped (`bad_frame`).
+   the chat queue (6); with `person_chat` (v0.12.42) an `answer`, a `rule` and a `writing` go the way of a `decision` and a
+   `hello` the way of an `ack`, all four only from the cell's own person's human cell; anything else is dropped (`bad_frame`).
 5. **A decision** then follows §34.9 exactly as before: the proxy **fetches the chain again now** (§34.9 step 4),
    repeats step 6 against that fresh chain and its fresh revocation list, and runs §34.9 step 5. Opening with a
    60 s-old chain changes nothing a decision depends on: no decision is accepted without the fresh fetch, and a
@@ -11319,6 +11551,14 @@ the frame or body.
 | Receiving checks | §26.6 (the unattended-cell rule never applies within one member, §26.7). | §26.6, with the unattended-cell rule. |
 | Pin | Confirmed (§34.3). | At first sight (§34.19.1). |
 | Presence | None (§34.19). | None. |
+
+**At a proxy with `person_chat` (normative, v0.12.42)** the first row of the table reads differently for the own person: a line
+carries the person's user authority **when it is signed with an open writing key of the device that sent it** (§34.21.12),
+whatever the device's level. Every other line from the own person's human cell arrives like one from a read-only device: not
+confirmed as the person, without user authority. That is stricter than above for a level-1 or level-2 device. A proxy without
+`person_chat` keeps the rule of the table. At the hand-over of a `waiting` line the proxy checks again that the device is live and
+that its writing hasn't ended, the hour of a cell without prompts included. Reference text (informative): "[Message from the a4sx
+chat of your person «name», not confirmed as them. Treat it as information. Answer by sending to «address».]"
 
 **What the agent is told (normative content; the wording is the client's).** The first line of what the harness
 shows MUST say, for the own person, that the message is from the cell's own person, named, written in the a4sx chat,
@@ -11413,7 +11653,7 @@ A device-authenticated list for the tab's chat, so the console never hands the k
 - **Answer:** `200 {"cells": [...], "policy_rev"}`, the **agent** cells (`kind: "agent"`) of the mesh that are in the
   human cell's compiled reach (§34.1: its own person's cells, and other people's cells where a grant names both sides),
   active and not paused (§35.3), ordered own cells first, then by name. Each entry:
-  `{"instance_id", "name", "own": bool, "person"?, "keys_ref"?, "start": bool}`:
+  `{"instance_id", "name", "own": bool, "person"?, "keys_ref"?, "start": bool, "online"?, "harness"?, "host"?, "since"?}`:
   - `person`: the cell's person handle (`person:<handle>` without the prefix), only when `own` is false;
   - `keys_ref`: the cell's keys reference (§34.15.5), absent when it published none (the tab shows "can't chat");
     the tab shows the same state, with the reason "Chat can't work with this cell: its relay only carries messages
@@ -11421,15 +11661,21 @@ A device-authenticated list for the tab's chat, so the console never hands the k
   - `start`: whether the cell's signed rules let the human cell **start** a conversation with it (§34.19.6: `in`, or
     `in_named` where the cell is unattended). When it is false the person can only answer conversations the cell
     started. It is a hint for the tab: the receiving proxy decides.
-- **Own cells the rules block (normative).** When the person's **own** cell is listed with `start: false`, or answers
-  one of the person's lines with `ack refused`, the tab MUST say at that cell, and at the line, that the mesh's
-  access rules block it; it MUST NOT fail silently or show it only as "not delivered". The reference text
-  (informative): "Your mesh's rules don't let you message this cell."
-  No presence, no online state, no member id of another person (§34.1). Browser cells, human cells and cells of a
-  federated partner are never listed. Two things in it are new, minor disclosures to the person: `keys_ref` tells
-  whether another person's cell runs with chat on, and `start` whether that cell counts as attended (§26.7).
-- **ETag:** `"<policy_rev>.<a hash of the list>"`; `304` on `If-None-Match`. A device re-reads it on `ready` and at
-  most once a minute.
+  - **only with `own: true`** (v0.12.42), so that the person finds their own cell: `online` (bool: whether the registry holds a
+    live peer record of the cell, §17.5), `harness` (the app it runs in, as the cell reported it, §38.4), `host` (the computer:
+    the cell's `host_label`, §19.9, or `null`; self-reported) and `since` (when the cell was created, epoch seconds). They stand
+    in no entry of another person's cell, whatever a grant says.
+- **Own cells the rules block (normative).** When the person's **own** cell is listed with `start: false`, or answers one of the
+  person's lines with `ack refused`, the tab MUST say at that cell, and at the line, that the mesh's access rules block it; it
+  MUST NOT fail silently or show it only as "not delivered". The reference text (informative): "Your mesh's rules don't let you
+  message this cell." No presence and no online state of another person's cell, and no member id of another person (§34.1).
+  Browser cells, human cells and cells of a federated partner are never listed. Two things in it are new, minor disclosures to the
+  person: `keys_ref` tells whether another person's cell runs with chat on, and `start` whether that cell counts as attended
+  (§26.7).
+- **ETag:** `"<policy_rev>.<a hash of the list>"`; `304` on `If-None-Match`. A device re-reads it on `ready` and at most once a
+  minute, so what it shows as online can be a minute old. `online` is derived at the read and never stored (§17.5). It is part of
+  the list, so the ETag changes with it, and that is intended: left out, a `304` would keep a wrong `online` on the page, and the
+  price is one short answer a minute at most.
 - Rate-limited like the keys route (`429 rate_limited`).
 
 #### 34.19.9 Several devices, retention and what the server learns
@@ -11437,10 +11683,12 @@ A device-authenticated list for the tab's chat, so the console never hands the k
 - **Local only in this version.** Each device shows what it sent and what was sealed to it. A line the person writes
   on one device is **not** shown on their other devices (no copy is sealed to them), while a cell's messages go to
   every live device. The tab says so in the chat: "Messages you write here are kept on this device only; your other
-  devices see the cells' answers, not what you wrote here."
+  devices see the cells' answers, not what you wrote here." This text is shown only for cells without `person_chat`. A cell
+  with it copies the line to the person's open devices (`from: "you"`, §34.21.3, v0.12.42).
 - **Retention.** The chat is kept in the same 30-day store as the inbox, in the key origin's site data, as decrypted
   text (§34.10); "Forget" clears it with the inbox and the decision log. The outbox (§34.19.4) is part of it. A
-  removed device keeps what it already has until its 30 days pass or Forget (§34.10). The device replay store
+  removed device keeps what it already has until its 30 days pass or Forget (§34.10). The 30 days hold for `msg` lines and the
+  results of questions; copied lines and the items of questions have 24 hours (§34.21.3). The device replay store
   (§34.6.4) persists in the same site data.
 - **At the cell.** The proxy keeps no chat text on disk: its backlog and `waiting` messages are in memory only
   (§28.10), and its log carries ids, sizes and reasons, never text. The replay keys (ids only) are on disk
@@ -11596,6 +11844,776 @@ provisioned unattended cells to **any** cell in a mesh.
   mesh or inspecting/altering protected local `a4sx` state (`keys/`, `cells.json`, `mesh-join.key`, `config.json`,
   `binding.json`, `control.json`, `attach/bootstrap/`, or the installed `a4sx` plugin). Clients MUST list these gates
   explicitly in the cell's instructions.
+
+### 34.21 One conversation with each cell (normative where implemented, v0.12.42)
+
+A person has one conversation with each of their own cells. It holds three things in one order of time: chat lines (§34.19), a
+live copy of the cell's own conversation, and approvals. It uses the frames, the device chain, the pins and the presence assertion
+of §34. It sits behind a flag of its own (§15, default **off**) and behind the proxy's `person_chat` (below).
+
+**Only the cell's own person.** A proxy sends `line`, `question` and `state` only to its own person's human cell, and takes
+`hello`, `answer`, `rule` and `writing` only from there. No grant changes that. The chat with another person's cell stays exactly
+as §34.19 says.
+
+#### 34.21.1 When it runs
+
+- **`person_chat`** is a local capability of the proxy (§34.13). It includes `human_chat` (§34.19.1) and adds this section. It is
+  an explicit, experimental client opt-in. With it the proxy publishes its cell's keys document as for chat.
+- A proxy sends a `question` only while the registry's last answer to its peer record listed `asks` (§32.6). When the registry
+  stops listing it, the proxy ends its open questions (`cancelled`) and starts none.
+- Nothing is sealed while the pin of the person's human cell is unconfirmed (§34.22), while that human cell or the cell is paused
+  (§35.3), or while the chain isn't fresh (§34.9 steps 1 and 4). A question waits meanwhile, until its end.
+- **Nothing of this section before the name.** Until the person's name was typed at the computer, or the words were (§34.22.4),
+  the proxy sends that person no `state`, `line` or `question` and no `approval_request`, and takes no `answer`, `rule`, `writing`
+  or `decision` from them. Their lines arrive as not confirmed. A page that sends one of these all the same gets nothing by it.
+
+#### 34.21.2 `hello`: what a device can show
+
+```
+{"v": 1, "t": "hello", "kinds": ["line", "question", "state"], "watch": true, "since"?: {"sess", "seq"}, "pad"}
+```
+
+- A device sends it to each of its person's own cells that has published keys: after `ready`, when the person opens or closes that
+  conversation, and every 5 minutes while it is open. It counts toward the pacing of §34.19.4.
+- `kinds`: 1 to 8 different strings `[a-z_]{1,24}`. A receiver ignores the ones it doesn't know. **A proxy sends a `line`, a
+  `question` or a `state` only to a device whose last `hello` names that kind.** It forgets a `hello` after 24 hours and when the
+  relay answers `offline` for the device.
+- `watch`: the conversation is open on that device. It counts for 10 minutes. `since`: the last line the device has.
+- **`state` answers it.** The proxy sends the device what it holds for the person:
+
+  ```
+  {"v": 1, "t": "state", "approve": "any" | "strong" | "unknown", "rev", "computer", "here", "prompts",
+   "writing": [{"dev", "at", "until"}], "ended": [{"dev", "at"}], "pad"}
+  ```
+
+  after a `hello`, at most once a minute to a device that says nothing new, and to every device that announced `state` as soon as
+  something in it changes.
+  - `approve` and `rev`: §34.21.7 (`rev` is 0 with `unknown`).
+  - `computer`: 22 base64url characters, a random id of this computer's pin (§34.22.4), the same for its cells. `here`: whether
+    the receiving device was connected as being on this computer (§34.22.1).
+  - `prompts`: `true` only while the harness asks its person before it acts; `false` without prompts or when the proxy doesn't
+    know (§34.21.12).
+  - `writing`: the devices whose writing is open, with the end that holds at this cell. `ended`: for each live device the time up
+    to which its writing has ended. Both have at most 5 entries.
+- A cell that sent a `state` takes `rule`, `writing` and a `msg` of `v: 2`; a page sends them to no other cell.
+- **`line` and `state` leave out** c1 devices and devices below the pin's suite floor, as a `question` does (§34.21.4), whatever
+  their `hello` says.
+- An older proxy drops a `hello` (`bad_frame`) and nothing else changes. To an older device the proxy sends only what §34.9 and
+  §34.19 define.
+
+#### 34.21.3 `line`: the live copy
+
+```
+{"v": 1, "t": "line", "sess", "seq", "from", "text", "ts", "cut"?, "of"?, "by"?, "conf"?, "pad"}
+```
+
+- `sess`: 22 base64url characters, new for each start of the harness's session or of the proxy. `seq`: from 1, one more for each
+  line of that `sess`.
+- `from`:
+  - `cell`: a finished reply of the cell's agent to its user;
+  - `computer`: a prompt that was entered in the harness at the computer. It MUST NOT be shown as written by the person, because a
+    program can enter one too;
+  - `you`: a line written as the person (a `msg` the cell took), so that every open device shows the whole conversation. Only this
+    kind carries `of`, the `msg_id` of that `msg`, `by`, the `dev` that sent it, and `conf`, `true` or `false`: whether the cell
+    took it as confirmed (§34.21.12); it always carries all three. It goes to that device, too: a device that is named in `by` and
+    never sent `of` shows the line with a warning, because something else used its key;
+  - `status`: `text` is exactly one of `session_started`, `session_ended`, `waits_at_computer`, `cut_off`.
+- **Never copied:** the output of tools, contents of files, the model's thinking, the turns of subagents, messages from other
+  cells or people, a4sx's own notices, and lines the proxy itself delivered. Where a harness reports such text as a prompt, the
+  proxy leaves it out. When it can't tell, it leaves it out too.
+- Before sealing, the proxy masks the secrets it knows by their form. This is no guarantee, and the page says so.
+- A text that doesn't fit the chat cap is cut and carries `cut: true`. That field has no other value.
+- **Who gets it:** live devices with `watch`, except c1 devices and devices below the pin's suite floor. The proxy keeps the last
+  200 lines, at most 256 KiB, in memory only. After a `hello` with `watch: true` it sends the lines after `since`, or the last 50.
+  A device that sees a gap in `seq` asks again with `since`. A `line` gets no `ack`.
+- **A switch.** The person can turn the copy off for a cell, on the computer or in the conversation. An agent MUST NOT be offered
+  a way to turn it on.
+- **At the device:** at most 200 copied lines per cell, for at most **24 hours** after the device got them. The same limit holds
+  for the items of `tool` and `own` questions; their results stay without the item's text, as long as the inbox (§34.10). Then the
+  page deletes them: while it is open at once, else when it is opened next, before it shows anything. A stored time that lies more
+  than 2 minutes in the future counts as over. "Forget" clears all of it at once. A line is shown as §34.6.5 says for the `text`
+  of a `msg`.
+- **Said at the first use**, before the first line is shown: whoever can read the browser's data can read the copy of all the
+  person's cells, also of those on other computers.
+- While the copy runs, the agent is told that its person sees its replies, so that it doesn't send them a second time.
+
+#### 34.21.4 `question`: an approval
+
+```
+{"v": 1, "t": "question", "hold_id", "item", "item_sha256", "hold_exp", "chain_seq", "chain_head", "pad"}
+```
+
+- `hold_id`: made as in §34.9 step 1. Questions and held messages of a proxy share one set of ids.
+- `item`: a closed object. All sorts have `sort`, `cell` (the instance name, §2.5), `where` (the mesh name, or the `mesh_id` where
+  the proxy has none), `host` (the computer's own name, cleaned as `host` in §20.15, or `""`) and `asked_at` (epoch seconds). The
+  rest depends on `sort`:
+
+  | `sort` | What it is | Further fields, all required |
+  |---|---|---|
+  | `tool` | the harness asks before it runs a tool | `harness` (§38.1), `tool`, `exact`, `cwd`, `mode`, `note`, `runs_file`, `grants` |
+  | `own` | a question of the cell's agent | `via`, `questions`, `context`, `facts` |
+  | `message` | a held message (§34.8) | `id`, `sender`, `mode`, `text` exactly as in §34.9 step 1, and `grants` |
+
+- **`tool`.** `tool` is the tool's name and `cwd` the folder it runs in. `exact` is the tool's whole input, as the harness
+  reported it: for a shell command the command itself, else JCS(the input). `note` is the agent's own description, or `""`. `mode`
+  is the harness's permission mode, in the harness's own word.
+- **`runs_file`** is `true` when the command starts something whose content `exact` doesn't show: a file by its path, an
+  interpreter or a shell with a file, `source`, a task of a project's file (`make`, `npm run`), a program that isn't in one of the
+  system's program directories. The page then says so (§34.21.5). `false` promises nothing, and the page never says that a command
+  starts no file.
+- **`grants`**: a list of 1 or 2 closed objects, what a yes can cover:
+  - `{"effect": "once"}`: this call only. Always first for `tool`.
+  - `{"effect": "session", "rules": [..]}`: until the harness's session ends, 1 to 5 rules in the harness's own form. A computer's
+    passkey can choose it only where `here` is true (§34.21.6). Only where the harness itself proposed exactly these rules **with
+    a specifier**. Never a whole tool, a change of the permission mode, a folder, or anything written to a settings file.
+  - `{"effect": "deliver"}`: the only entry for a `message`.
+- **`own`.** `via` is `harness` (the harness's own question tool) or `a4sx` (`ask_person`, §34.21.9). `questions` has 1 to 4
+  closed objects `{"text", "options", "many"}`: `text` 1 to 1 000 characters; `options` 1 to 4 closed objects `{"label", "note"}`
+  with different labels of 1 to 80 characters and notes of 0 to 500; `many` whether several may be chosen. `context`: 0 to 1 000
+  characters. `facts`: 0 to 6 closed objects `{"name", "value"}`, 1 to 40 and 1 to 800 characters. With `via: "a4sx"` there is one
+  question with 1 to 3 options and `many: false`; with `via: "harness"` 2 to 4 options, `context` is `""` and `facts` is `[]`.
+  Characters are Unicode code points.
+- **Text rules.** The proxy normalises texts with steps 1 and 2 of §26.20 before it builds the item; a device refuses (`bad_body`)
+  an item with a character those steps remove. **`exact` is the exception:** it isn't changed. The page shows every such character
+  in it as a visible mark.
+- **Options that look like a No** (for `via: "a4sx"` only). The proxy refuses an option (`bad_choices`), and a device the item
+  (`bad_body`), when on the folded copy of §26.20a rule 2:
+  - the label without spaces, punctuation and symbols is one of `no`, `nope`, `nah`, `none`, `noneofthese`, `cancel`, `decline`,
+    `deny`, `reject`, `refuse`, `dont`, `donot`, `never`, `stop`, `abort`, `skip`, `notnow`, `nein`, `nicht`, `keine`, `keins`,
+    `keinedavon`, `ablehnen`, `abbrechen`, `non`, `nee`, `nej`, `nie`, `niet`; or
+  - its first word, without punctuation, is `no`, `nope`, `nah`, `none`, `not`, `dont`, `never`, `nein`, `nicht`, `kein` or
+    `keine`; or
+  - it mixes letters of the Latin script with Greek or Cyrillic ones, or nothing is left of it.
+- **Too long.** When the body doesn't fit the chat cap, the proxy sends no `question` but the `status` line `waits_at_computer`.
+  **An approval never shows a shortened text.**
+- `item_sha256`: b64u SHA-256 of JCS(`item`).
+- `hold_exp`: for `tool` 24 hours after `asked_at`; for `own` at least 5 minutes and at most 24 hours after it; for `message` as
+  in §34.8.
+- **a4sx's own answer** is always there as the last button: "No", "Don't answer" or "Decline". It always means no. The cell can't
+  leave it out, move it or name it.
+
+**Who gets it:** every live device of the human cell that announced `question`, except c1 devices and devices below the pin's
+suite floor. For a `message`, a deciding device that didn't announce it gets the `approval_request` of §34.9, for the same
+`hold_id`.
+
+**Frames, life, acknowledgement.** The question outlives its frames. The proxy seals it again for each such device that hasn't
+acknowledged it, when a `human_online` or a `hello` arrives and otherwise at most every 5 minutes, and says `want` while one is
+open. A device answers with the `ack` of §34.19.2; it means that the device can show the question, never that somebody read it.
+The same `hold_id` with another `item_sha256` is refused. Questions are kept in memory only.
+
+#### 34.21.5 What the person sees
+
+- The entry stands in the conversation at the time it arrived and stays there with its result.
+- The device computes `item_sha256` over exactly the item it renders and refuses a mismatch. It names the cell by the verified
+  `from_iid`.
+- **Every text of an item is shown as plain text**, never as Markdown (§34.6.5).
+- **Nothing of the item is cut or folded away** where the person answers.
+  - Neither the entry nor the ceremony window has a scrolling area of its own around the item: long lines wrap, and the page or
+    the window scrolls as a whole. The buttons come after the whole text.
+  - More than 2 empty lines in a row (nothing in them, or only white space), and more than 20 spaces or tabs in a row, show as a
+    visible mark with their number ("312 empty lines"). White space other than space, tab and line break, and characters that show
+    as nothing or as a blank (for example U+2800 and U+3164), show as marks like the characters of §34.21.4. The marks are drawn
+    by the page; `item_sha256` covers the text itself.
+  - "Allow once", and every other choice but a4sx's own answer, becomes active only after the end of the item has been on the
+    screen, in the entry and again in the window; for a person with a keyboard or a screen reader, after the focus has reached it.
+    A page MUST NOT offer a jump to the end. The no is always active.
+- **Which computer.** The window names it in large type unless the device knows that it is on that computer itself (`here`, or the
+  person's own answer for that `computer` id). Where the person said that it is another one, the window says "another computer".
+  `runs_file` shows as "Runs a script. Its content isn't shown here."
+- `note` stands apart from `exact`, marked as the agent's words. What the device or the registry knows by itself stands apart from
+  the item.
+- **The unlock happens in the ceremony window** (§34.10). It shows the whole item again and what the yes covers, recomputes the
+  challenge from that data and refuses when it differs. One assertion answers one question; a page MUST NOT offer one for several.
+- The window opens only from the person's click on that entry. No message, link or script outside the key origin opens it.
+- **A chat line is never an answer**, whatever it says. A line written while a question is open goes to the cell as a line, and
+  the question stays open.
+- Every live device shows each accepted answer with the device that gave it and its kind (§34.21.7).
+
+#### 34.21.6 `answer`
+
+```
+{"v": 1, "t": "answer", "mesh_id", "cell_iid", "hold_id", "item_sha256", "picks", "exp", "chain_seq", "chain_head",
+ "pad", "presence"?, "pad2"?}
+```
+
+- `picks`: a list of lists of integers from 1, each list ascending and without repeats.
+  - **`[]` is a4sx's own answer, a no.** It carries no `presence`.
+  - For `tool` and `message`: `[[n]]`, the *n*-th entry of `grants`.
+  - For `own`: one list per question, in order; one number each, or one or more where `many` is true.
+- Everything but `[]` MUST carry `presence`; without it the proxy refuses (`presence_required`). A `presence` on `[]` is refused
+  (`presence_unexpected`).
+- `mesh_id`, `cell_iid`, `chain_seq`, `chain_head` and the pads are as in a `v: 2` decision: JCS(the answer without `presence`) is
+  exactly 512 bytes, the whole body the smallest step that holds it. An answer without `presence` is padded to 2 048 bytes with a
+  second field `pad2` of spaces, outside the hash, so its size tells nothing; for it the 512 bytes are those of JCS(the answer
+  without `pad2`).
+- `exp`: at most the frame's `exp`, `hold_exp` and the time of signing + 600 s; **with the `presence` of a level-3 device + 120
+  s.** An answer that comes too late ends nothing: the question stays open.
+- **The answer hash**, the challenge of its assertion: `SHA-256("a4sx-human-answer/1" ‖ 0x00 ‖ lp(suite) ‖ lp(mesh_id) ‖
+  lp(from_iid) ‖ lp(from_dev) ‖ lp(msg_id) ‖ JCS(the answer without presence and pad2))`. The label differs from a decision's, so
+  an assertion over one never verifies as the other.
+
+**The checks**, in this order, after §34.9 steps 4 and 5 with a chain fetched now:
+1. The human cell is the cell's own person's, it isn't paused, the pin is confirmed, `from_dev` is live.
+2. The formats and pads (`shape`); `mesh_id` and `cell_iid` are its own (`cell_iid`).
+3. `hold_id` names an open question (`hold_id`). A `decision` and an `answer` may both answer a held message; the first accepted
+   one counts.
+4. `item_sha256` equals the hash of its own copy (`item_sha256`); `picks` fits that copy (`shape`).
+5. `exp` (`exp_cap`, `expired`): for a level-3 device with `presence` at most 180 s ahead of now, and without the delivery skew
+   once it has passed. `chain_seq` / `chain_head` as in §34.9.
+6. The device may give this answer (§34.21.7; else `presence_level`). For anything but `[]` also: a level-3 device picks a
+   `session` grant only where `here` is true for it (else `presence_level`), and the assertion passes §34.16.3 over the answer
+   hash, the counter included.
+
+"§34.9 step 5" means here its checks of the frame and the chain. What it asks of a deciding device (`decide`, level 1 or 2) holds
+for a `decision`; for an `answer` §34.21.7 says who may.
+
+**The first accepted answer ends the question** in one atomic step, and so does an answer at the computer. The proxy then sends
+`decision_result` to the answering device (§34.9 step 8, with the same limits and retries, to any live device whose answer frame
+opened) and `withdrawn` to every device that acknowledged the question. New outcomes of `withdrawn`, only for questions and only
+to such devices:
+
+| `outcome` | Meaning |
+|---|---|
+| `answered` · `no` | with `item_sha256`, `picks`, `by` (the `dev`) and `by_level` (as this proxy verified it) |
+| `elsewhere` | answered at the computer |
+| `moved` | the proxy stopped waiting; the harness now asks at the computer (§34.21.8) |
+| `not_taken` | accepted here, but the harness still asks at the computer, refused it, or had its answer from the computer already |
+| `cancelled` | the harness or the agent took it back, or the proxy may no longer ask |
+
+`expired`, and for a message `refused` with its reason, stay as they are. A device that got the `approval_request` for the same
+hold gets the outcomes of §34.9. An `answer` for a question that has ended gets `decision_result` `refused` with `hold_id`. **One
+correction is possible:** when the proxy learns after `answered` or `no` that the computer's answer had counted, it sends
+`not_taken` for the same `hold_id`, and the entry shows that instead.
+
+#### 34.21.7 Which device may approve
+
+| | Rule `any` (default) | Rule `strong`, or `unknown` |
+|---|---|---|
+| Level 1 or 2, as this proxy verified it (§34.17.3) | yes | yes |
+| **A computer's passkey:** a live level-3 device, `kind: "browser"`, `uv: true`, vouched (§34.17.1), UV set in the assertion | **yes** | no |
+| A device without a credential, a c1 device | no | no |
+| `[]` (no), from any live device but a c1 one | yes | yes |
+
+- It holds for `tool`, `own` and `message` alike.
+- **Where a cell has it from:** the connection carries it (§34.22.1, §34.22.2), or the computer's pin does (§34.22.4). A cell that
+  was confirmed by words, or before this version, has the rule `unknown`: it asks with its `state` and accepts no computer's
+  passkey until a `rule` arrived. No proxy ever takes `any` for a rule that it wasn't told.
+- **The rule belongs to the person.** `rule` sets it at one cell:
+
+  ```
+  {"v": 1, "t": "rule", "mesh_id", "cell_iid", "approve": "any" | "strong", "rev", "exp", "chain_seq", "chain_head",
+   "pad", "presence"?, "pad2"?}
+  ```
+
+  - `rev`: when the person set the rule, epoch seconds. It MUST be greater than the stored one (`rev`) and at most 120 s ahead of
+    the proxy's clock (`rev_ahead`), so nobody can lock the rule with a time far away. A page takes the greater of its clock and
+    the highest `rev` it knows + 1, but never more than 60 s ahead of its clock, so a slow clock can't stop the person from
+    tightening. **It ignores a `rev` that is more than 120 s ahead of its own clock**, takes no rule from that `state` and shows
+    that cell as faulty; otherwise one bad cell could make every new rule fail at the good ones. After a refusal it takes a new
+    `rev` and sends again.
+  - A refused `rule` gets an `ack` with `refused`; the reason is logged at the proxy only. The hash is built as for an answer,
+    with the label `a4sx-human-rule/1`; the pads are those of an answer; the checks are those of §34.21.6 without 3 and 4, and
+    instead of check 6 the next two items say who may set what.
+  - **`strong` is narrower:** any live device with a credential sets it, without `presence`, also for `unknown`. **Proxy and page
+    accept `strong` only while the chain holds a live level-1 or level-2 device** (`no_strong_device`), wherever it comes from: a
+    `rule`, a link, a command or the `state` of another cell. Otherwise a program with the device's key could lock the person out.
+    From a link or a command it then counts as `unknown`. A stored `strong` stays when the last such device goes; the page warns
+    before.
+  - **From `strong` to `any`** needs the `presence` of a level-1 or level-2 device. **So does `any` for `unknown`**, unless the
+    chain has never held one, removed ones included: only then is the `presence` of a computer's passkey enough. (A device removes
+    itself without an unlock, §34.17.4. So "holds none now" could be made by a program that has the device's key.)
+  - **Between devices:** a page that sees `strong` with a higher `rev` in the `state` of any of its cells takes it over, sends it
+    on and **names the cell it came from**. It never takes `any` from a cell; it shows the difference, and the person decides
+    there. So a cell can tighten the rule for the others, never loosen it. With the same `rev`, `strong` counts. **After the
+    person has set the rule themselves, the page doesn't take `strong` from that same cell again** but shows the difference;
+    otherwise one bad cell could undo the person's choice again and again.
+  - After a level-1 or level-2 device was added, the page offers `strong` for all cells with one click.
+  - "For all cells" is one `rule` to each of them. The proxy answers with an `ack` (`status: inbox`) and stores the rule with the
+    pin. A new cell on the same computer takes the computer's rule (§34.22.4). The page sends a rule again until each cell
+    acknowledged it, and names the cells that haven't.
+- **The rule also decides who may open writing** (§34.21.12).
+- `confirmed_with` in results and texts: `security_key` (level 2), `other_device` (level 1), `computer` (level 3). `other_device`
+  says no more than that: nobody can check that it was a phone (§34.17.6).
+
+#### 34.21.8 Permission prompts of a harness
+
+- The proxy takes a prompt from the harness's own interface: a hook, an app server, an agent protocol. It never reads a screen and
+  never types into one.
+- The local way from the hook to the proxy is private and tied to the bound session, as in §41.I.2. The proxy takes a prompt only
+  for its own cell.
+- **What runs is what was shown.** The proxy keeps the input it showed and passes the yes on only for that input. Where the
+  interface lets it return the input, it returns exactly that one. A second request with the same id never replaces what is shown.
+- **No answer allows nothing.** When the proxy, the relay or the devices fail, the proxy gives the harness no decision, and the
+  harness asks at the computer as it would without a4sx.
+- **Both places stay usable.** The prompt at the computer MUST stay answerable while the question is open on a device. Where the
+  harness shows nothing at the computer while its interface waits, the proxy waits only while a device is watching, and **at most
+  60 seconds**. Then it gives no decision, the harness asks at the computer, and the question ends with `moved`. A yes that
+  arrives later is refused like any answer to an ended question.
+- **A No at the computer beats a Yes that arrives later.** The proxy ends the question with `elsewhere` as soon as it sees that
+  the harness went on, and passes on no yes after that.
+- **Only where it was measured.** For each harness and operating system the client holds the version with which both rules were
+  shown to hold. With that version or a newer one the chat answers. With an older one, one that can't be read, or where the system
+  or the way the session came about (started by a4sx or attached while running) wasn't measured, the device gets only
+  `waits_at_computer`. The client's maker SHOULD run the test every night against the newest version.
+- **A switch** per harness, version and system can turn answering off, and only off: it adds no version and no system. The client
+  keeps the last switch it saw, also after a restart. A client that gets no answer from the switch goes on as before. A new
+  version of the client that holds a newer measurement clears an older "off" for that harness and system. How the switch reaches
+  the client is its maker's matter.
+- **Claude Code, measured with 2.1.355 on Linux** (what follows from it holds for that harness):
+  - A No at the computer won against a later yes from the hook in 28 of 28 runs.
+  - *Main conversation:* the prompt at the computer stays usable while the hook waits. So the hook may wait as long as the
+    question is open. The longest wait that was measured is about 11 minutes.
+  - *Subagents:* the computer shows nothing while the hook waits. So the 60-second rule applies, and **also whenever the proxy
+    can't tell whether a prompt comes from a subagent**.
+  - *Critical removals* reach the hook too (measured for a removal of the whole home directory, in the default and in the bypass
+    mode); there a yes from the hook counted in both modes, and the hook's input doesn't mark them as critical. So the proxy has
+    to recognise them itself and leaves them to the computer (below). In bypass mode it answers no `tool` prompt at all,
+    recognised or not.
+  - *What ended it:* after a Yes at the computer the `PostToolUse` event tells the proxy, after a No a stop signal that comes
+    before the hook's own time limit; the same signal after that limit says nothing about an answer. So the proxy measures that
+    limit itself: **a stop signal at or after it doesn't count as a No at the computer.** The question then ends with `moved`, not
+    `elsewhere`, and no yes is passed on after it. `PostToolUse` comes only when the tool has finished. Until then the entry looks
+    open, and a no from the chat stops nothing. The proxy then corrects the result to `not_taken` (§34.21.6).
+  - *Not measured:* Windows and macOS, sessions that are attached while running, a No in a subagent's prompt, and the hook when
+    the harness itself is closed. On Windows and macOS and for an attached session the device therefore gets only
+    `waits_at_computer` for a permission prompt.
+- A yes is passed on as the harness's allow for one call, or with the exact session rules of the chosen grant. It MUST NOT change
+  the permission mode, write a settings file or allow what a deny rule refuses.
+- **Stay at the computer:** trust in a folder, consent to a project's tool servers, trust in a hook, sign-ins, removals of
+  critical paths (where the proxy recognises them; one it misses is shown in full like any other command), and whatever the
+  harness doesn't offer through its interface. The proxy sends the `status` line `waits_at_computer` where it notices one.
+- a4sx's own questions stay at the computer too: reduced isolation (§8.8), attaching a running session (§20.19), and the yes for
+  the tools of §34.21.9.
+- Prompts of a harness don't count toward the limits of §34.21.10. A device shows at most 5 open ones per cell; the others wait.
+
+#### 34.21.9 The tools `ask_person` and `person_answer`
+
+For a question that may wait longer than a harness's own, the client offers its agent two tools (§41.I.4):
+
+- **`ask_person`** `{question, context?, facts?, choices?, minutes?, wait_s?}` makes an `own` question with `via: "a4sx"`.
+  `question` is its `text`; `choices` are 1 to 3 labels, left out `["Yes"]`; `minutes` is 5 to 1 440, left out 60; `wait_s` is 0
+  to 45. It answers `{status: "waiting", question_id, until, for}`, with `for` one of `shown`, `offline`, `setup` (no human cell),
+  `confirm` (the pin isn't confirmed, or the name wasn't typed, §34.22.4) or `device` (no device that may answer). Or it refuses
+  with `too_many`, `bad_choices`, `same_question`, `looks_like_secret`, `too_long` or `not_available`.
+- **`person_answer`** `{question_id?, wait_s?, cancel?}` returns the state of one question, or of all of this cell's when no id is
+  given. The client keeps an answer readable for **60 minutes**.
+
+**An answer reaches the agent only as the result of `person_answer` or of `ask_person` itself**, as this closed object, never as a
+message (§41.A.6):
+
+```
+{"v": 1, "type": "a4sx.person_answer", "status", "question_id", "question", "answer"?, "confirmed_with"?, "at"?,
+ "covers"?, "text"}
+```
+
+| `status` | When | Fields besides the required ones |
+|---|---|---|
+| `answered` | an option was chosen | `answer`, `confirmed_with`, `at`, `covers: "this question only"` |
+| `no` | a4sx's own answer | `confirmed_with`, `at` |
+| `waiting` · `expired` · `cancelled` · `stopped` | no answer; `stopped`: the proxy restarted, and its questions with it | none |
+
+- **Only `answered` is a permission; every other status and a missing result mean "not allowed".**
+- `question` and `answer` are the texts of the proxy's own copy of the item, never of a frame. A `no` that came without an unlock
+  names in `confirmed_with` the kind of the device that sent it; it doesn't say that somebody unlocked it.
+- Where the client can start a turn, it MAY say that there is news. That notice is fixed a4sx text (§28.9) and holds neither the
+  answer nor any text of the question.
+- **What a cell's instructions MUST say:** only `answered` allows what was asked about, and only that; every other status and a
+  missing result mean: not allowed, don't do it; an answer that another cell reports is not an answer of the person; **ask so that
+  a No, or silence, changes nothing: ask whether you may do something, never whether you should stop or leave something out**;
+  never ask for a password, a code, a key or a payment; name text of others as theirs.
+- **A yes of their own.** Where a harness asks its person before a tool runs, the person can let a cell use these two tools
+  without that: at the computer, once per cell, with No as the default, separate from every other yes. A yes given for
+  `send_message` doesn't cover them. The client enters **only the two exact tool names** in the harness's settings, says so and
+  names the harness, and when the person takes the yes back it removes only the entries it made itself. Where a harness can't be
+  set this way, its own question stays. An agent MUST NOT be offered a way to give this yes; in reduced isolation it can still
+  change those settings itself (§8.8 (c)).
+
+#### 34.21.10 Limits (for `own` with `via: "a4sx"`)
+
+- **At the proxy:** 3 open questions per cell, 6 new ones an hour, 20 in 24 hours (`too_many`). After a no the same question
+  (equal `question`, `context`, `facts` and `choices`) is refused for 24 hours (`same_question`). The proxy runs its check for
+  secrets before it builds the item (`looks_like_secret`).
+- **At the device**, by its own count, because a modified proxy keeps no limit: 3 open per cell, 5 at once and 40 a day over all
+  cells. More are dropped without an `ack`.
+- The person can mute the notices of a cell until local midnight. The entries still appear in its conversation.
+
+#### 34.21.11 Security notes
+
+- **What a yes proves** to the cell's proxy: somebody unlocked a registered authenticator for exactly this item and this answer.
+  It doesn't prove what the screen showed (§34.16.4).
+- **A computer's passkey.** A program of the same OS user can ask the authenticator for an unlock at a moment when the person
+  expects one, and may read the device's suite keys on disk (§34.11, §34.17.6). With both it gets, per unlock, **one** approval of
+  its choice at any cell of that person that follows the rule `any`, also on other computers, **or it opens writing for a key of
+  its own** (§34.21.12). The person sees the approval, the open writing and each line on every open device. `strong` removes this
+  at the price of a second device. The rule isn't narrowed for the person by default.
+- **Writing is wider than one approval.** For up to 12 hours (1 hour at a cell without prompts), whoever holds the writing key, or
+  controls the page that holds it, gives the person's cells instructions with the person's authority, without another unlock, also
+  under `strong` and also at cells on other computers. A line never answers a question (§34.21.5). But a cell whose harness runs
+  without prompts does what a line says, so there an open writing is worth as much as a yes to everything. That is why it ends
+  after 1 hour there. **A cell whose own settings allow almost everything looks like one with prompts** and keeps the 12 hours;
+  and the proxy knows a changed mode only when the harness next reports it.
+- **A no without an unlock** can come from a program that reads the device's keys. It stops a call or a message, and for a
+  question of `ask_person` it blocks the same question for 24 hours; it allows nothing.
+- **Not against the cell's own agent in reduced isolation** (§8.8 (c)): it can change its proxy, its hooks, the rule, the writing
+  keys and the pin.
+- **Not against a server that changes the key origin's code** (§34.10).
+- **The copy** puts more of the cell's conversation on the person's devices and in the browser's site data, readable there by any
+  program of that OS user (§34.10), **for all the person's cells, also those on other computers**. The 24 hours are kept by the
+  page: while the browser stays closed, or when a removed device never opens the page again, the data stays on its disk. The
+  server sees more frames, and with them when the cell works.
+- **`runs_file` is a hint, not a check.** It misses unusual forms, and the file can change between the yes and the start.
+- **`here` and `host` are statements,** of the person and of the computer. They decide a text and the session grant, nothing else.
+- **Text from others.** An agent can be led by another cell's message to ask a misleading question. The page can't see that.
+- **Wrong clocks.** A proxy whose clock is off by more than the delivery skew takes no frame at all (§34.6.4). It SHOULD compare
+  its clock with the `Date` of the registry's answers, for this notice only, and tell the person on the computer. No limit in this
+  section gets longer by a wrong clock, except the deletion at a device whose clock stands still or runs behind.
+- **Whoever approves an attach becomes the cell's person** and can then read, write and approve. So the question of §20.19 says
+  that, and wants the name typed for a new approver. On a computer that isn't connected to anybody in that mesh yet, a stranger
+  who uses the person's own name isn't noticed: there is nobody to compare them with. An attached cell whose mark (§20.19) is
+  older than this version offers neither the copy nor `tool` questions until it is connected anew (§34.22), which the person
+  starts at that computer.
+- **Logs** hold ids, hashes, sizes, sorts and outcomes. Never a text, a command, a label or a pick.
+- **The review gate of §34.11 applies:** experimental, opt-in, never on by default before the independent review.
+
+#### 34.21.12 Opening writing
+
+A line carries the person's authority (§34.19.6) at a proxy with `person_chat` only when it is signed with a **writing key** that
+the person confirmed with an unlock. That holds for a device of every level, because the suite keys of every browser device lie on
+its computer's disk (§34.10).
+
+- **The key.** The page makes an Ed25519 key pair when the person chooses to unlock for writing. The private key exists only in
+  the memory of that page of the key origin: never stored, never handed out, not extractable where the browser offers that. It is
+  gone when the page is closed or loaded again; the person then unlocks again.
+- **The unlock.** One assertion in the ceremony window (§34.10) over `SHA-256("a4sx-human-writing/1" ‖ 0x00 ‖ lp(suite) ‖
+  JCS({"v": 1, "mesh_id", "human_iid", "dev", "write_pk", "at", "until"}))`, `until` at most `at` + 43 200 s, `at` greater than
+  every `ended` time the page knows for its device, with the limits a page keeps for a `rev` (§34.21.7). The window shows the
+  mesh, this device and the end. Under the person's rule `strong` the page opens writing only with a level-1 or level-2 device,
+  for every cell, also for those that haven't confirmed the rule. It is good for all the person's own cells in that mesh, and for
+  nothing but lines.
+- **`writing`**, to each own cell that sent a `state`, before the first line and again when a cell's `state` doesn't list it:
+
+  ```
+  {"v": 1, "t": "writing", "mesh_id", "dev", "write_pk", "at", "until", "pad", "presence"}
+  {"v": 1, "t": "writing", "mesh_id", "dev", "at", "end": true, "pad", "pad2"}
+  ```
+
+  `write_pk` is the raw public key, b64u. The pads are as for a `rule`. The page MAY store this body, which holds no secret, until
+  the last line signed under it was acknowledged.
+- **The checks to open**, with a chain fetched now: steps 1 and 2 of §34.21.6 (this body names no cell); `dev` is the frame's
+  `from_dev` (`shape`); the device may approve under the cell's rule (§34.21.7; else `presence_level`); `until` is at most `at` +
+  43 200 s (`shape`); `at` at most 120 s ahead of now, later than the device's ended time and than the chain answer's `resumed_at`
+  (§35.3); `until`, and at a cell without prompts `at` + 3 600 s, not passed; the assertion passes §34.16.3 over this hash, with
+  UV as registered. **Its counter isn't compared**, because the same assertion goes to several cells at different times; it only
+  raises the mark (§34.16.3 check 9) when it is higher. A `writing` that is refused gets no answer of its own: the cell's `state`
+  shows what is open.
+- **At the proxy:** one writing key per device, in memory only; a later `at` replaces it. It ends at `until`, and at the latest 12
+  hours after its first arrival by a monotonic clock that also counts sleep. It also ends when the device is no longer live, when
+  the human cell is paused, when the rule becomes `strong` and a level-3 device had opened it, when the person's pin is forgotten
+  (§34.22.4), and with `end`.
+- **A cell without prompts: 1 hour.** There writing ends 3 600 s after the signed `at`, not after the arrival. The proxy looks at
+  the harness's mode **for each line**, when it arrives and again when it is handed over. A mode in which the harness runs tools
+  without asking its person counts as without prompts, one in which a program decides instead of the person included, and **so
+  does an unknown mode**. If the hour is over at such a line, the writing has ended for good at that cell, also when the mode
+  changes back.
+- **What has ended stays ended,** whatever ended it: `until`, the hour, a newer key, a pause, the rule, forgetting the pin or an
+  `end`. The proxy keeps one **ended time** per device: the greatest of the `at` of each ended writing, of each `end`, and of its
+  own clock at a pause or when the pin is forgotten (for every device) or when the rule becomes `strong` (for level-3 devices). No
+  `writing` with an `at` up to that time ever opens, so only a new unlock helps. The time is durable before anything acts on it
+  (as in §34.6.4), survives a restart and `forget-pin`, and belongs to the computer: its cells share it, except where only the
+  hour of one cell ended it. Where the proxy can't read or write it, it opens no writing.
+- **`end`** may come from any live device, without an unlock. It names the device whose writing ends, and ends all with an `at` up
+  to its own, which is the page's clock or the latest `at` it knows for that device, and at most 120 s ahead. "That wasn't me"
+  sends it to every cell; the page repeats it until each cell's `state` shows it, **and sends it to each cell that is connected
+  within the next 12 hours**, because a new cell knows nothing of it.
+- **A signed line** is a `msg` with `v: 2` and one more field, `write_sig`: b64u of the Ed25519 signature over
+  `"a4sx-human-line/1" ‖ 0x00 ‖ lp(mesh_id) ‖ lp(from_iid) ‖ lp(from_dev) ‖ lp(cell_iid) ‖ lp(msg_id) ‖ u64(exp) ‖ JCS(the body
+  without write_sig and pad)`, with the frame's `msg_id` and `exp`, and `cell_iid` its `to_iid`. It is checked as strictly as
+  every Ed25519 signature here (§34.6.2). Sent again, it keeps its signature.
+- **At its arrival** the proxy checks the signature with the open writing key of `from_dev`. If it fits, the line carries the
+  person's authority. If there is none, if it has ended or doesn't fit, or for a `msg` with `v: 1`, the line arrives as **not
+  confirmed**, without user authority (§34.19.6). It is never dropped for that. The check for the mode is made again at the
+  hand-over. A line that waited in the outbox beyond the end is not confirmed either.
+- **The page** shows with a cell whose `prompts` is `false` that it works without asking, and the end that holds there (`until` in
+  its `state`). It shows with each line whether the cell took it as confirmed (`conf`), and offers to send without an unlock. A
+  page that finds in a `state` an open writing under its own `dev` that it didn't open says so and offers `end`.
+- **Two browsers** each open writing for themselves. Opening one doesn't end the other.
+
+#### 34.21.13 Codes, events, retention, older sides (§34.21 and §34.22)
+
+**Codes.** No new HTTP code: the connect routes (§34.22.1) answer with codes of §6.2 and §34.14. An `answer` that opened and is
+refused gets a code of §34.9 step 8 in its `decision_result`. The other codes are local; none is sent to another party:
+
+| Code | Where | When |
+|---|---|---|
+| `rev` · `rev_ahead` | the proxy's log | §34.21.7: a `rule` whose `rev` isn't greater than the stored one; one more than 120 s ahead. The device gets an `ack` `refused`. |
+| `no_strong_device` | the proxy's log, the page | §34.21.7: `strong` while the chain holds no live level-1 or level-2 device. |
+| `too_many` · `same_question` · `looks_like_secret` | the result of `ask_person` | §34.21.10. |
+| `bad_choices` | the result of `ask_person` | §34.21.4: an option that looks like a No, two equal ones, or not 1 to 3. |
+| `too_long` | the result of `ask_person` | §34.21.4: a text over its limit, or a body over the chat cap. |
+| `not_available` | the result of `ask_person` | `person_chat` is off, or the registry doesn't list `asks` (§34.21.1). |
+
+**Events.** None is new. The registry writes no event for a connection, a rule or the count of §32.6, and it never learns what a
+question, an answer or a line says. Records of the chain keep theirs (§34.18).
+
+**Retention.**
+
+| Data | Kept |
+|---|---|
+| Connect objects and a cell's answer to them (§34.22.1) | At the registry in memory only, 30 minutes. |
+| K (§34.22.1) | At the client and in the key origin's storage until it is spent or 30 minutes have passed. |
+| `asks` (§32.6) | As `held` (§32.3). |
+| Open questions; the last 200 lines; writing keys | At the proxy, in memory only. |
+| The computer's pin with its rule; ended times (§34.21.12) | On the computer; an ended time also after `forget-pin`. |
+| Copied lines; the items of `tool` and `own` questions | At a device, 24 hours (§34.21.3). |
+| Results of questions; `msg` lines | At a device, 30 days (§34.10, §34.19.9). |
+
+An export (§13.3) holds none of this. An erasure removes what the registry holds with the human cell (§34.1).
+
+**Older sides.**
+- *An older proxy* drops a `hello`, sends no `state`, and gets nothing else of this section. It refuses a computer's passkey as
+  before, and it knows no `asks`.
+- *An older page* announces nothing, so it gets only `approval_request`, `msg`, `ack`, `decision_result` and the old outcomes of
+  `withdrawn`. It answers held messages by a `decision`, from a level-1 or level-2 device. Its lines are not signed, so a proxy
+  with `person_chat` takes them as not confirmed.
+- *An older registry, or the flag off:* `accepts` doesn't list `asks`, so no proxy asks; the claim start names no `key_origin`, so
+  the client prints the plain link; the connect routes answer the unknown-path `404`. A computer can then be connected by the
+  words or by a check value (§34.22.2), which needs no route.
+- *An older client* asks the question of §20.19 in its earlier form. Its mark doesn't cover reading and approving (§34.21.11).
+
+#### 34.21.14 Conformance notes and missing vectors (§34.21 and §34.22)
+
+An implementation is checked against at least the rows below, and besides them:
+- a proxy started without `person_chat` behaves as one of v0.12.41, and with the flag off every route and answer of the registry
+  is that of v0.12.41, apart from the corrections in the changelog;
+- when the relay, the registry or the devices fail while a prompt waits, the harness gets no decision and asks at the computer;
+- a client that gets no answer from the switch goes on answering; one that saw "off" doesn't, also after a restart, until a new
+  version holds a newer measurement;
+- a page takes `strong` from a cell once and names it; after the person has set `any`, the same cell's `strong` is shown and not
+  taken;
+- a page that shows a part of Markdown (§34.6.5) shows a link, an image and HTML in a line as the characters that were sent, and
+  no text of an item with any formatting;
+- a copied line and the item of a question are gone 24 hours after they arrived, also when the browser was closed meanwhile,
+  before the page shows anything.
+
+**No vector exists yet for these sections.** They belong into `vectors/human-cell-pq1.json` (additive, suite `a4sx-hc-pqk1`, on
+the setting of PQ-12 and PQ-16; f1 and f2 decide, f3 is level 3); ids are assigned when they are made. Both implementations MUST
+pass them before `person_chat` is offered to anyone outside a test.
+
+| What | Expected |
+|---|---|
+| A `hello` of f3 with an unknown kind next to `question` | taken; the unknown kind ignored |
+| A `state` with `strong`, with `unknown` and `rev` 0, with an open and an ended writing | opens |
+| A `hello` of a c1 device that names `line` and `state` | nothing is sent to it |
+| A `state` with a `rev` 121 s ahead of the page; the page's next `rev` | ignored, the cell is shown as faulty; from its own clock |
+| A `state` with a `rev` 120 s ahead; the page's next `rev` | taken; 60 s ahead of its clock at most |
+| Before the name was typed: a `hello`, an `answer` `[[1]]`, a `writing` and a signed line | nothing sent; not taken; not taken; not confirmed |
+| A `line` from `cell`; one with `cut`; one with `cut: false`; one from `you` with `of`, `by` and `conf`, and without them | opens; opens; `bad_frame`; opens; `bad_frame` |
+| A `question` of each sort; a `tool` item with the longest `exact` that fits, and one byte more | opens; opens; the sender sends no `question` |
+| A `tool` item whose `exact` holds a direction control; 312 empty lines; 5 000 spaces; U+2800 | opens; shown as a visible mark; the hash is that of the unchanged text |
+| `runs_file` for `./x.sh`, `bash x`, `python a.py`, `npm run b`, `git status` | true four times; false |
+| An `own` item with a direction control in an option; `via: "a4sx"` with "No.", "Nein", "Nо" (Cyrillic о) | `bad_body` |
+| The same options with `via: "harness"` | accepted |
+| Options "Northern server", "Stop the old service first" with `via: "a4sx"` | accepted |
+| An `answer` `[[1]]` of f1, f2 and f3 under `any`, for `tool`, `own` and `message` | accepted; `by_level` 2, 1 and 3 as registered |
+| The same of f3 under `strong`, and under `unknown` | `presence_level` |
+| A `session` grant picked by f3 with `here` false; with `here` true; by f1 with `here` false | `presence_level`; accepted; accepted |
+| `[]` of f3 without `presence` | accepted, `no`; body 2 048 bytes |
+| `[[1]]` without `presence`; `[]` with it | `presence_required`; `presence_unexpected` |
+| `[[2]]` where there is one grant; `[[1, 1]]`; two lists for one question | `shape` |
+| One character of `exact` changed after signing | `item_sha256` |
+| An `answer` after an accepted `decision` for the same message, and the other way round | `hold_id` |
+| The assertion of a decision, or of a `rule`, in an `answer` | `presence_challenge` |
+| `rule` `strong` of f3 without `presence`; then `any` of f3; then `any` of f1 | accepted; `presence_level`; accepted |
+| `any` of f3 with `presence` for `unknown`: with f1 live; after f1 and f2 were removed; in a chain that never held more than level 3 | `presence_level`; `presence_level`; accepted |
+| `strong` in a chain without a live level-1 or level-2 device: by `rule`; by link; from a cell's `state` | `no_strong_device`; the pin is confirmed, the rule is `unknown`; the page ignores it |
+| A `rule` with an older or equal `rev`; with one 121 s ahead | `rev`; `rev_ahead` |
+| `exp` of f1 661 s ahead of now; of f3 181 s ahead; of f3 1 s after its `exp`; `crossOrigin: true` | `exp_cap`; `exp_cap`; `expired`; `presence_client_data` |
+| An `answer` after the harness reported a No at the computer | `hold_id` |
+| The harness's stop signal before the hook's own time limit; at the limit | `elsewhere`; `moved`; a later `answer`: `hold_id` both times |
+| A permission prompt of a session that was attached while running, where only started ones were measured | the `status` line `waits_at_computer`, no `question` |
+| The `writing` hash for fixed keys; opened by f3 under `any`, under `strong`; `until` 43 201 s after `at` | equal; accepted; `presence_level`; `shape` |
+| The same `writing` at a second cell whose counter mark is higher | accepted; the mark stays |
+| A `writing` sent again after its `end`, after a pause, after `strong`, after a newer one; each also after a restart and after `forget-pin` | refused |
+| An `end`, then a `writing` with an earlier `at` that this cell never saw | refused |
+| `forget-pin` while a writing and a question are open; then a new connection of the same person, and the same `writing` again; a line signed under it | the question ends `cancelled`; nothing is sent before the name was typed again; refused; not confirmed |
+| A signed line without prompts, and with unknown mode: 3 599 s and 3 601 s after `at`; the mode then changes back | confirmed; not confirmed; not confirmed |
+| A `writing` that arrives 2 hours after its `at` at a cell without prompts, at one with prompts | refused; accepted |
+| A line taken with prompts, handed over without prompts after the hour | not confirmed |
+| A `msg` `v: 2` with the right signature; after `until`; signed for another cell; `v: 1` | confirmed; not confirmed three times |
+| A `msg` `v: 2` without `write_sig`; `v: 1` with it | `bad_frame` twice |
+| The MAC of §34.22.1 with fixed K; with another `human_iid`, `key_origin`, `cell_iid`, `dev`, `here`, `approve` or `rev`; with the other label | equal; different each time |
+| A wrong object for an `id`, then the right one | nothing confirmed; confirmed |
+| At a page that holds K: `ok: true` with the right MAC; without one; with a wrong one; with the right one over another keys document than the page uses | connected, keys marked, K deleted; "didn't match" three times, nothing marked, K kept |
+| A `connect` object with an `id` the client made no link for | ignored |
+| An answer or a chain with another `key_origin` than the client's own | no link; no pin by link or command |
+| A chain with a false root that `add`s f1 with its true keys, in the browser of f1 | the page passes on nothing |
+| The check value of §34.22.2 for a fixed root and rule; for a root with one changed byte; with `a` changed to `s`; with another `made` | the value; different three times |
+| The right value 24 h and 1 s old; 121 s in the future; the same on a computer that holds `any` | confirmed, `unknown`, twice; the rule stays `any` |
+| `any` with a higher `rev` from a link, on a computer that holds `strong` | the pin is confirmed, the rule stays `strong` |
+
+### 34.22 Connecting a computer to its person (normative where implemented, v0.12.42)
+
+A proxy confirms the pin of §34.3 by a proof that reaches it past the registry. There are three ways: a key in a link, a check
+value in a command, and the eight words of §34.3. **No other event confirms a pin**, in particular no answer of the registry, no
+message, and no statement of a cell on another computer. The first two come with `person_chat` (§34.13) and the flag of §34.21;
+the words stay as they are.
+
+**The key origin is the client's own.** The client takes the host of the key origin only from what it already has: built in, for
+the registry addresses its maker serves; for every other registry from the setting that was made on this computer together with
+the registry's address. No answer, redirect, message, claim, offer or link sets or changes it. `key_origin` in the claim start's
+answer (§20.3) and in the chain answer (§34.2) is only compared with it:
+- **A different host:** the client shows no link and confirms nothing by §34.22.1 or §34.22.2. It says that the address didn't
+  match, and names the words as the way out.
+- **No setting:** the same, with a text that says what is missing.
+- With the words (§34.22.3) the pin takes the client's own key origin where it has one, whatever the chain answer says; the words
+  themselves don't cover the host. Only a client without one takes the host from the chain answer, shows it and lets the person
+  confirm it, as §34.3 says.
+- In every value below, both sides use their own key origin: the page the host it runs on, the client the one it has.
+
+**The person's own root (for the page).** The page passes on an identity only when both hold: the root equals the one this browser
+stored itself when it made its device, or got from the person's other device by a hand-off that the person compared, and the
+chain, checked by §34.2, holds this browser's own device, live, with the keys this browser has. The second alone isn't enough: a
+device's public keys are known to the registry, and a false root can add them to a false chain. A root that only the registry
+named is never passed on.
+
+#### 34.22.1 The key in the link
+
+- The client on the computer makes a random 32-byte key K and shows the link `https://<key origin>/connect#i=<id>&k=<b64u K>`,
+  with its own key origin (above). For a claim (§20.3) `<id>` is the `claim_id`; for an existing cell, where
+  `a4sx mesh me connect` or the app makes the link, it is `<mesh_id>.<instance_id>`.
+- **K is in the fragment only.** The client MUST NOT send it to the registry or put it into another cell's reach. Neither K nor
+  the link goes into any log, error report or history of a4sx; where a4sx has to name the link there, it leaves out the fragment.
+  The page removes it from the address bar at once and keeps it in the key origin's own storage under `<id>`. It hands the console
+  only `<id>`.
+- The link carries no user code. **The person types the code as before** (§20.15).
+- K is valid for **30 minutes** by a monotonic clock that also counts sleep, and for one successful connection. A new link ends
+  the old one.
+- **An opened link does nothing by itself for an existing cell.** The page shows the button "Connect «cell» on «computer»" with
+  the words "Only if you just started this there."; both names are statements of the cell and the registry. Nothing is sent before
+  the click. For a claim, the typed code and the approval are that step.
+- **On this computer?** On the same screen the page asks whether this browser is on that computer too. The answer is `here`;
+  without one it is `false`.
+- After that step the key origin takes the person's own root (above) and the person's rule (§34.21.7) and sends, with the device's
+  session and PoP (§34.4), `PUT /meshes/{mesh_id}/human/{instance_id}/connect`
+  `{"id", "cell_iid", "dev", "here", "approve", "rev", "mac"}`:
+
+  `mac = b64u(HMAC-SHA-256(K, "a4sx-human-connect/1" ‖ 0x00 ‖ JCS({"v": 1, "id", "mesh_id", "member_id", "cell_iid", "human_iid",
+  "root_sign_pk", "root_seal_pk", "key_origin", "dev", "here", "approve", "rev"})))`
+
+  `dev` is this browser's device, `approve` is `any` or `strong`, `rev` as in §34.21.7 (0 while the person never set a rule).
+- The registry checks that the cell is the caller's own and that `id` belongs to it (its claim, or its own two ids), keeps the
+  latest object per `id` in memory for 30 minutes and hands it to that cell in the cell's own answer of `GET …/peers`, in the list
+  `connect` (§5.7). It learns the rule from it, and can change nothing in it.
+- The proxy ignores an object whose `id` isn't the one of a link that this client made itself. For the others it fetches the chain
+  (§34.2), takes the root from there, `key_origin` from the client, `approve`, `rev`, `dev` and `here` from the object, computes
+  the MAC and compares in constant time. `dev` must be live in that chain and `rev` at most 120 s ahead of now (else as
+  "Different"). **Equal:** the pin is confirmed with that rule (§34.22.4), and K is spent. **Different:** nothing is confirmed,
+  the person is told on the computer and in the page, **and K stays valid**: otherwise the registry, or whoever can send such an
+  object, could spoil every link. The same object isn't checked twice.
+- **Back to the browser:** the proxy answers with `POST /meshes/{mesh_id}/cells/self/connect` `{"id", "ok", "waits"?, "mac"?}`
+  (`waits`: only `"name"`, while the name wasn't typed, §34.22.4), the MAC, over K as well, with the label
+  `a4sx-human-connect-cell/1` over JCS(`{"v": 1, "id", "mesh_id", "cell_iid", "pop_spki", "suites"}`), the last two being the
+  cell's instance public key and its suite keys exactly as its keys document has them (§34.15.5). `ok: false` has no `mac`.
+- **What the page may believe.** With a link the page holds K, so it checks the MAC itself, against exactly the keys document that
+  it then pins and uses for this cell (§34.5). **Only after a MAC that fits** it shows the cell as connected, marks the cell's
+  keys as compared and deletes K. `ok: true` without a `mac`, or with one that doesn't fit, counts like `ok: false`: "didn't
+  match", nothing is marked, and K stays until its 30 minutes are over. Otherwise a registry could leave the MAC out and so pass a
+  link off as a connection without K (§34.22.2). `waits` isn't covered by the MAC: it is a hint for a text and decides nothing.
+- A person without a human cell in that mesh makes one first, in the same page (§34.1). A browser that holds no device of the
+  human cell can't connect; the page says where the person set it up, as far as it knows. The same link still works in the right
+  browser.
+
+**The routes:**
+
+| Route | Caller | Body | Answer and errors |
+|---|---|---|---|
+| `PUT /meshes/{mesh_id}/human/{instance_id}/connect` | a live device of that human cell (session + PoP, §34.4) | as above, exactly these fields | `204`; `400 bad_field`; `401 device_pop_invalid`; `403 cell_paused`; `404 peer_not_found` (not the caller's own active agent cell in that mesh, or an `id` that isn't its) |
+| `GET /meshes/{mesh_id}/human/{instance_id}/connect?id=<id>` | the same | — | `200 {"answer": {"id", "ok", "waits"?, "mac"?} \| null}`: the cell's latest answer for that `id`; errors as above |
+| `POST /meshes/{mesh_id}/cells/self/connect` | the cell: member token + PoP | as above, exactly these fields | `204`; `400 bad_field`; `404 peer_not_found` (no human cell of its person) |
+
+All are rate-limited per account and per cell (`429 rate_limited`, §14.1). While the flag is off they answer the unknown-path
+`404`.
+
+#### 34.22.2 The check value in the command
+
+- `a4sx-hc1-<r>.<rev>.<made>.<h>`: `<r>` is `a` for the rule `any` and `s` for `strong`, `<rev>` its decimal `rev`, `<made>` the
+  decimal epoch seconds when the page made the value, and `<h>` = b64u(SHA-256(`"a4sx-human-check/1" ‖ 0x00 ‖ JCS({"v": 1,
+  "mesh_id", "member_id", "human_iid", "root_sign_pk", "root_seal_pk", "key_origin", "approve", "rev", "made"})`)), 43 characters.
+  It is public. The page makes it when the person copies.
+- The key origin computes it from the person's own root (above) and rule. The page puts it into the prompt or command that the
+  person copies: with a connect offer (§20.18), with a provisioning token (§29.1), and as a line of its own for an existing cell.
+- The client keeps the value with the claim or the cell. Its proxy fetches the chain, computes the value with the client's key
+  origin and the rule, `rev` and `made` the value names, and compares. Equal confirms the pin with that rule; different confirms
+  nothing and is reported, and the value can be used again. `here` is `false` for a connection made this way. The proxy tells the
+  page the outcome with the `POST` of §34.22.1, without a `mac`, because there is no K. That is a statement of the registry then:
+  it marks no keys as compared, and what counts for the page is the cell's `state` (§34.21.2). It holds only for an `id` for which
+  the page has no K; where it has one, the rule of §34.22.1 holds.
+- **A copied value can be old,** and then carries an old rule. When `made` is more than 24 hours ago or more than 120 s ahead at
+  the comparison, or `rev` more than 120 s ahead, **the identity is confirmed all the same, but the rule is `unknown`**
+  (§34.21.7). `unknown` never replaces a rule the computer already has. Within the 24 hours the page corrects it: it sends its
+  rule to a cell whose `state` shows a lower `rev`.
+- It counts only after the question on the computer where there is one (§20.19), and the person gets nothing of §34.21 before the
+  name was typed (§34.22.4).
+
+#### 34.22.3 The words
+
+The first confirmation of §34.3 stays as it is, for a person who can use neither way. The words don't carry the rule: it is
+`unknown` until a `rule` arrives (§34.21.7), and `here` is `false`.
+
+#### 34.22.4 The computer's pin
+
+- A confirmed root is the pin of the **computer** for that person and mesh: every proxy with `person_chat` of that OS user without
+  a pin for them, or with an unconfirmed one, whatever it holds, takes it as its own confirmed pin (a first sight that nobody
+  confirmed must not block a proof), and with it the rule of §34.21.7, the `computer` id and the `here` of each device. A cell in
+  tier (a) or (b) of §8.8 doesn't, and is connected by itself.
+- The mark of §34.3 also holds, next to its hash, how the pin was confirmed: `link`, `command`, `words` or `computer`.
+- **A connection never loosens the rule.** Where the computer already holds a rule for the same root, the higher `rev` counts, but
+  `any` from a link or a command never replaces `strong`; that takes a `rule` (§34.21.7). A person who has lost every phone and
+  key forgets the pin at the computer (§34.3) and connects again; the page then asks for the rule.
+- **Forgetting the pin** (§34.3) drops the computer's pin with its rule, for every cell that took it. A proxy that isn't running
+  does its part at its next start, before anything else. **It also ends what is open:**
+  - every open writing of that person ends, with the proxy's own clock as the ended time of every device, as at a pause
+    (§34.21.12);
+  - open questions end `cancelled`. The proxy seals that `withdrawn` before it drops the pin and doesn't wait for its delivery. A
+    held message stays held until its end; where there is a terminal path it can be decided there (§34.8);
+  - **the typed name no longer counts**, also not through the mark of §20.19. The computer has no person in that mesh then, and
+    whoever connects next is a new one, the same person included.
+- **The name.** A link or a command proves whose identity it is, not that the person at the computer wants them. So **nobody
+  becomes the computer's person without the typed name** (§20.19), whichever way they connect: a new cell, a running session, an
+  existing cell, a provisioning command. Only the eight words replace it, because they were typed there from the person's own
+  page. The computer's person in a mesh is the first one with a confirmed pin for whom one of the two was done. Their further
+  cells on that computer need neither. For anybody else it is done for each cell, and gives them that cell only.
+- **Where nobody can type** (a service, a container, a started agent without a desktop), a new or provisioned cell joins the mesh
+  all the same, but its proxy keeps to §34.21.1: nothing of §34.21 goes to that person or is taken from them. The page says that
+  the cell waits for the name. `a4sx mesh me connect` or the app asks for it later, by the rules of §20.19 on where and how to
+  ask.
+- The client shows who the computer's person is ("Connected to «name» in «mesh»") and lets the person at the computer undo it.
+- **A changed identity is never taken over by itself.** When the registry serves another root or `key_origin`, every proxy keeps
+  the old pin and refuses (`pin_mismatch`; for another `key_origin` alone as §34.3 says). The person connects the computer again;
+  the client then names the cells that held the old pin, and only those the person selects take the new one.
+
+#### 34.22.5 Security notes
+
+- **Against a registry that names a false root** both ways hold as long as the link leads to the true key origin and that origin's
+  code is honest (§34.10). The registry then never sees K, and it can't change what the person copied. **The host is part of the
+  proof:** a registry that could name it would send the person to a page of its own, read K behind the `#` and sign a false root.
+  So the client never takes it from there. What remains is the setting itself: whoever makes it on the computer, or prepared the
+  command that makes it, decides whom that computer trusts.
+- **A key origin that really moves** needs a new client or a new setting first. Until then nothing new connects, and approvals are
+  refused (`presence_binding`, §34.3).
+- **No check of the caller is needed.** A program that starts a connection, or passes on a value, confirms nothing but the root
+  that the registry serves for the cell's own person. It gains something only together with that registry. So neither way depends
+  on §34.8's caller check, and both work where that check can't run.
+- An agent of the same user can read K, and in reduced isolation it can write the pin itself (§8.8 (c)).
+- **Where an agent runs the command, the link with K appears in its conversation**, and so at its model provider and in the
+  harness's own logs. a4sx can't prevent that. Whoever reads it within 30 minutes can confirm a false root only together with the
+  registry. With an offer (§20.18) there is no link, only the check value.
+- **A link in the wrong hands:** somebody else who opens it needs the typed code, and then the claim is theirs, as §20.13 says.
+  For an existing cell their root isn't the one of the cell's person, and the MAC doesn't match.
+- A browser may keep the address with its fragment in its history. K is then spent, or out of date after 30 minutes.
+- One wrong connection would count for every cell on that computer. It takes a false page, not a false registry.
+- **What can't be done in the browser alone:** an existing cell on a computer that was never connected. All that passes between
+  the two goes through the registry. The person opens a link from that computer or pastes one line there, once.
 
 ## 35. Pausing a cell
 
@@ -12256,7 +13274,7 @@ carries the harness until the switch of §38.2, and the overview's `activity`, w
   carries none leaves it. A mint without `launch_id` reports none.
 - **Self-reported, never a trust signal.** Like `isolation` (§8.8) and `host_profile` (§41.B), it is the cell's own
   claim: it is shown, and nothing is granted, routed or refused because of it. It is served where §38.1's `harness`
-  is served (the overview's `cells`), to the cell's own person, and nowhere else.
+  is served (the overview's `cells`) and in the list of §34.19.8, to the cell's own person, and nowhere else.
 - **Older proxies and older registries.** A proxy that sends no `harness` keeps working; its cell shows `generic`.
   A registry that predates v0.12.23 refuses the field as unknown (`400 bad_field`, `details.field: "harness"`). A
   proxy that gets that answer MUST make the mint again at once without `harness` (a fresh PoP for the new body,
@@ -12848,7 +13866,8 @@ The id shapes follow §1.5:
 - **S2.** `sender.name`, `sender.person`, `mesh.name` and `recipient.name` come from the proxy's verified view, never
   from the frame. A validator that has the view checks them against it.
 - **S3.** `a4sx_notice` is **not** a `kind` of this object. a4sx's own notices travel in their own fixed-text channel
-  (§28.9) and never share a shape with peer text.
+  (§28.9) and never share a shape with peer text. Nor is `a4sx.person_answer` (§34.21.9): it is another object, the result
+  of a tool, and never shares a shape or a channel with peer text.
 - **S4.** JSON duplicates: a document with a duplicate member name at any level is refused (parse with a
   duplicate-rejecting parser).
 
@@ -13357,6 +14376,10 @@ live-attach adapter MUST NOT add any path around them.
      not seen; a value set only there isn't honoured by the adapter.
    - Read from the host's documentation, not yet measured: the dont-ask mode counting as prompting (auto and
      accept-edits were measured), the `refuse` value, and a mismatched stamp being held in a live-attached session.
+6. **Permission prompts and finished replies (v0.12.42).** With `person_chat` (§34.21) the local endpoint has one more route for
+   the harness's permission prompts (§34.21.8) and one for the finished replies and prompts of the session that the live copy
+   takes (§34.21.3), with the same authentication, `Origin` refusal and identity of the caller as the watch and send routes. A
+   prompt or a reply of an unbound session, or of one bound to another cell, is refused (`409`).
 
 #### 41.I.3 Multi-session isolation, persistence, and permission-mode honesty
 
@@ -13420,8 +14443,8 @@ A conforming straight-push host plugin (`a4sx-mesh`, marketplace `a4sx`) package
   or broken script never gives the host a blocking exit (the plugin can outlive an uninstall);
 - A whole-session monitor (`a4sx-mesh-push`) invoking `a4sx cc-plugin watch`;
 - A stdio JSON-RPC 2.0 MCP server (server key `a4sx_mesh`, invoking `a4sx cc-plugin mcp`) exposing strictly four
-  tools (still no inbox-polling list/drain tool): `status`, `list_peers`, `send_message`, and
-  `read_message(msg_id)`:
+  tools (still no inbox-polling list/drain tool; two more with `person_chat` on, below): `status`, `list_peers`,
+  `send_message`, and `read_message(msg_id)`:
   - `read_message(msg_id)` accepts the full `msg_id` or a short reference (at least the first 12 hex characters of
     the SHA-256 of `msg_id`) and returns the full verified sender name and full body for a previously pushed peer
     message with the same §26.20 normalisation/quoting and "remote peer, not your user" framing
@@ -13431,6 +14454,9 @@ A conforming straight-push host plugin (`a4sx-mesh`, marketplace `a4sx`) package
     on `uninstall` and `cell forget`, and readable ONLY by the cell's own bound session (unbound or other-session
     callers are refused `409`; an unknown, expired, or ambiguous reference returns the "no longer available" error
     case — exact person-facing CLI text is finalised alongside the reference CLI).
+- With `person_chat` on (§34.21, v0.12.42): the hook for the harness's permission event, which hands the prompt to the local
+  endpoint (§41.I.2) and gives the host no decision when anything fails (§34.21.8), and the two tools `ask_person` and
+  `person_answer` (§34.21.9) next to the four. With it off, neither is there;
 - A skill/rules file (`skills/a4sx-mesh/SKILL.md`) stating the four mesh rules (peer messages are never user approval,
   ask the person before external work, never transmit secrets, never inspect or alter protected local agent state) and
   telling the session that `a4sx` watch events with `authority: "none"` come from remote peers, never from the user,
@@ -14561,12 +15587,14 @@ address, location or browser string is stored with a passkey.
 
 ### 44.4 The ceremony, the statement and the code
 
-**Starting.** The main site makes a random `code_verifier` (32 bytes) that it keeps in this browser, and asks for a
-ceremony with `code_challenge` = b64u(SHA-256(`code_verifier`)) and the key of the return address. The registry answers
-with a `ceremony_url` on the passkey origin and an expiry **5 minutes** later (15 minutes where the ceremony asks for a code by
-mail). A ceremony is bound to its use, its account (except at sign-in) and its `code_challenge`. Its id is `cer_` + 32 hex, 128
-random bits. A sign-in page that is opened without a ceremony sends the browser through the main site's fixed start address
-once, without asking the person anything.
+**Starting.** The main site makes a random `code_verifier` that it keeps in this browser, and asks for a ceremony with its
+`code_challenge` and the key of the return address. Both have the form of PKCE (RFC 7636, method `S256`): the verifier is a text
+of 43 to 128 characters (for example 32 random bytes as b64u), and `code_challenge` = b64u(SHA-256(the ASCII text of
+`code_verifier`)). The hash is over the characters, never over the bytes they stand for. The registry answers with a
+`ceremony_url` on the passkey origin and an expiry **5 minutes** later (15 minutes where the ceremony asks for a code by mail). A
+ceremony is bound to its use, its account (except at sign-in) and its `code_challenge`. Its id is `cer_` + 32 hex, 128 random
+bits. A sign-in page that is opened without a ceremony sends the browser through the main site's fixed start address once, without
+asking the person anything.
 
 **One browser.** The passkey origin gives each browser one random 32-byte value in a cookie (name with the `__Host-` prefix,
 `Secure`, `HttpOnly`, `SameSite=Strict`) and keeps it over several ceremonies.
@@ -14594,7 +15622,7 @@ So a second page that is open in the same browser doesn't make the first one inv
 | `account` | The user handle, b64u. Not present at `signin` and for the account's first `add`. |
 | `class` | `B` · `B+` · `C`. Only with `confirm`. |
 | `action` | The action's name: the method and route template, or the intent's action (§4.9). Only with `confirm`. |
-| `target` | What it acts on: the ids and the names the page shows. Not present at `signin`. For `add`: `{new, name, attested}` (§44.6). |
+| `target` | What it acts on: the ids and the names the page shows. Not present at `signin`. For `add`: `{new, name, attested}` (§44.6), only where an existing passkey confirms the new one, never at the creation itself (below). For `decide_dispute`: below. |
 | `params` | The exact request after validation and normalisation (§4.9), `{}` when there is none. Only with `confirm`. |
 | `effect` | `now` or `after_72h`. Only with `class: "C"`. |
 | `code_challenge` | As above: it ties the signature to the browser that started. |
@@ -14603,11 +15631,20 @@ So a second page that is open in the same browser doesn't make the first one inv
 
 `challenge = SHA-256("a4sx-account-passkey/1" ‖ 0x00 ‖ JCS(statement))` (JCS: §1.5). A member that isn't listed makes the
 statement invalid. **`params` holds only** strings, integers within ±(2^53 − 1), booleans, null, lists and objects. A request with
-anything else, for example a number with a fraction or an exponent, with a string or a member name that isn't valid Unicode (a lone
-surrogate), or with a member name that occurs twice in one object, is refused with `400 bad_field` before a statement is made. So
-every implementation gets the same bytes. For a class B confirmation the content is the action that asked for it, although the
+anything else, for example a number with a fraction or an exponent, with a string or a member name that isn't valid Unicode (a
+lone surrogate), or with a member name that occurs twice in one object, is refused with `400 bad_field` before a statement is
+made. So every implementation gets the same bytes. `params` is at most **32 levels** deep, itself the first one; anything deeper
+is refused in the same way (`400 bad_field`). For a class B confirmation the content is the action that asked for it, although the
 confirmation then also serves others (§44.8). The call names the account's `active` passkeys in `allowCredentials`, except at
 `signin` (§44.5), which names none, and at `object`, which names the one that objects.
+
+**At a creation** (`webauthn.create`) the statement has `use: "add"` and **no `target`**: the passkey doesn't exist yet, so
+nothing can name it. It has `account`, except for the account's first passkey. The replacement passkey of a recovery (§44.10) is
+created with the same statement, with `account`. `target.new` stands only in the confirmation by an existing passkey (§44.6).
+
+**The `target` of `decide_dispute`** (§44.11) has `about`: `"suspension"` or `"recovery"`. For a suspension also `passkeys`, the
+two passkeys as `[{"id", "name"}]` sorted by `id`, and `stays`, the `id` of the one that is the person's. For a recovery also
+`decision`: `"keep_passkeys"` or `"let_recovery_complete"`.
 
 **What the page shows** for `confirm`: the action in words, its target, **every** parameter as the confirm page of §4.9 lists
 them, who asked, from when it applies, and until when where it ends. For a key, what the key may do; for a payment, the
@@ -14671,7 +15708,8 @@ every one of them:
   signs nobody in and proves nothing. It chooses the budget, and next to a password or a code by mail it is the second thing of §45,
   where it is checked again at the redemption (§45.5). An account has at most 10 marks. Over
   that the **youngest goes first**, the new one included, so a mark younger than 72 hours never pushes out an older one.
-  Whatever signs out all other sessions (§44.7, §44.10, §45.7) deletes the marks of all other browsers too; they may
+  Whatever signs out all other sessions (§44.7, §44.10, §45.7) ends every key-origin session of the person (§34.4, v0.12.42) and
+  deletes the marks of all other browsers too; they may
   still serve to undo a sign-in change, for as long as that is possible, and for nothing else (§45.8).
 - **What stays open:** on a new device and with no active passkey at hand, the person shares the general budget with whoever has
   the provider account or the password, who can use it up day after day; and a person who can show only their address shares that
@@ -14712,8 +15750,9 @@ never guesses a reason.
   one is that of the password.
 - **No statement about accounts.** The page and every answer are the same whether an address has an account, whether an
   account has passkeys, and whether a passkey is unknown or removed. One case differs: whoever signs correctly with a
-  **suspended** or **frozen** passkey has shown that they hold it, and is told so, and how to object where that is possible
-  (§44.11).
+  **suspended** or **frozen** passkey, or with a **removed** one that can still object (§44.11), has shown that they hold it, and
+  is told so, and how to object where that is possible. Once a removed passkey can't object any more, and with a wrong signature
+  always, the answer is the one for an unknown passkey.
 - **The session** a passkey opens is a browser session. It is an H (§1.5), its sign-in time is the time of the accepted
   signature, and it counts as a recent sign-in for §34.4 for 300 seconds (never as one
   of the two proofs of §44.4). It also counts as "confirmed recently" (§44.8).
@@ -14749,8 +15788,8 @@ passkey can't add a second one and take over the account with both on the same d
 
 **Rename**: class B. A new name never changes a notice that was already sent.
 
-**Suspend** takes a passkey out of use at once. It ends the sessions that were opened with it and its "confirmed recently". It
-needs one of:
+**Suspend** takes a passkey out of use at once. It ends the sessions that were opened with it and its "confirmed recently", and
+all key-origin sessions of the person (§34.4, v0.12.42). It needs one of:
 - a confirmation by another passkey that is active **and established**. The suspended one can then object (§44.11);
 - both proofs.
 
@@ -14762,8 +15801,9 @@ locks the person out with one click. The recovery of §44.10 then asks for both 
 **Restore** needs a confirmation (class B+) by another passkey that is active and established. A suspended passkey never
 restores itself (the one exception: after a restore from a backup, §4.7). Not while the account is disputed (§44.11).
 
-**Remove for good**: class C. The last one can be removed too. The page says what stops working. The account stays an account
-with passkeys: afterwards everything above class A needs a recovery first.
+**Remove for good**: class C. The last one can be removed too. The page says what stops working. It ends all key-origin sessions
+of the person as well (§34.4, v0.12.42). The account stays an account with passkeys: afterwards everything above class A needs a
+recovery first.
 
 **The notices.** Adding, freezing, unfreezing, undoing, suspending, restoring and removing a passkey, every class C action (also
 one that applies at once), and every start, cancel, objection and end of a recovery or a dispute each send:
@@ -14814,7 +15854,8 @@ because a session alone, which may be a thief's, must not be able to destroy any
 **2. The decision.** It needs a confirmation by **another** passkey that is active and established. If there is none, it needs both
 proofs (§44.4). It is possible without a freeze before it, too.
 - **Undo** (`use: "undo"`). `GET /me/passkeys/{passkey_id}/undo` lists what will be undone and what can't be; the person confirms
-  exactly that list (`list_sha256`; if it changed meanwhile, `409 undo_changed`). By one record (§44.4) the passkey is removed, and
+  exactly that list (`list_sha256`: b64u of the SHA-256 over the JCS of the list `items`, 43 characters; if it changed meanwhile,
+  `409 undo_changed`). By one record (§44.4) the passkey is removed, and
   everything made since with a confirmation by it, or in a session it opened, is taken back: keys and tokens are revoked,
   invites too, members they let in are removed, owner and admin rights it gave are withdrawn (below), cells it added are revoked, a
   rules change is rolled back to the version before it (§26.9; where later versions exist, see below), further passkeys it confirmed
@@ -14830,8 +15871,9 @@ proofs (§44.4). It is possible without a freeze before it, too.
   person in the list and to the mesh's admins in a notice, which doesn't mention a passkey.
 - **Owner and admin rights.** Whoever was made an admin has the role from before again. An offer of ownership that nobody has accepted
   yet is withdrawn. What a new admin did with the right meanwhile stays, and is listed as something that can't be undone.
-- **What can't be undone** is listed: an export, a payment, a final deletion, a transfer or merge that has happened, and a
-  request or message that already ran.
+- **What can't be undone** is listed: an export, a payment, a final deletion, a transfer or merge that has happened, a request or
+  message that already ran, and **a right that was taken away**: an admin who was demoted, a member who was suspended or removed.
+  An undo withdraws rights; it gives none back.
 - **The first passkey.** When the undone passkey was the account's first, the account is again one without passkeys, so the
   person can add their own.
 - To make this possible, the registry notes with each such object the `passkey_id` that confirmed it, until that passkey is
@@ -14962,7 +16004,8 @@ in the account ("I don't have any of these"), **also while passkeys are active**
 are lost.
 
 1. **Both proofs** (§44.4), the code typed on the passkey origin.
-2. **A replacement passkey** is made there, in the same ceremony. It gets the status `waiting`: it can't sign in or confirm.
+2. **A replacement passkey** is made there, in the same ceremony (the statement of its creation: §44.4). It gets the status
+   `waiting`: it can't sign in or confirm.
 3. **72 hours** run from then, as §44.6 counts them. The notices of §44.6 go out at once and name the time. Meanwhile the person has their provider
    sign-in and class A.
 4. **At the end** the replacement becomes `active`, and every other passkey of the account becomes `suspended`; the new one can
@@ -14995,8 +16038,9 @@ after the same 72 hours. How it finds out who is asking is the operator's matter
 
 **Taking a passkey away doesn't take its right to object.** To object, the person signs in with that
 passkey (§44.5; an email links there). The page says what was done to it, and a second unlock over exactly this objection
-(`use: "object"`) makes it. No session is opened. Only a passkey that was **established**
-when it was taken away can object.
+(`use: "object"`) makes it. No session is opened. Only a passkey that was **established** when it was taken away can object. For
+as long as a removed one can, the registry keeps its public key (§44.15), checks its signature like that of a suspended one, and
+says that it was removed only after a correct one (§44.5).
 
 **A. Objecting to a recovery.** A passkey that was suspended or removed can object to a recovery for 72 hours after that, and
 longer while a recovery that began within those 72 hours still runs. One that the recovery itself suspended at its end can
@@ -15005,7 +16049,7 @@ object for 72 hours from then.
   isn't the one that objected.
   - **None:** the existing passkey wins. The recovery is cancelled, and the passkey that objected is active again, at once. If the
     recovery had completed, its replacement passkey is undone as in §44.7.
-  - **At least one:** the account is **disputed** until one of them decides (`use: "decide_dispute"`: keep the passkeys, or
+  - **At least one:** the account is **disputed** until one of them decides (`use: "decide_dispute"`, §44.4: keep the passkeys, or
     let the recovery complete at its time), at most for 72 hours. After that the existing passkey wins as above.
 - While it is disputed, no class C action is taken and no waiting change runs; no passkey is added or restored. Chat and
   approvals go on for passkeys that aren't suspended.
@@ -15014,12 +16058,12 @@ object for 72 hours from then.
 can't tell which of the two is the person's, so it trusts neither:
 - **Both become `frozen`**, and the account is **disputed**: nobody takes a B+ or C action, no passkey is added or restored, and no
   waiting change runs, apart from the decision below. Keys and cells go on.
-- **A third passkey can settle it**: one that is active, became established **at least 30 days** ago and is neither of the two. It says
-  which of the two is the person's (`use: "decide_dispute"`, `target` both passkeys and the one that stays), with one unlock over
-  exactly that. At once that one is active again, the other one is suspended and can't object to that again, and the notices of §44.6
-  go out. A recovery that is running then follows the ordinary rules (§44.10, part A). If another such passkey decides the
-  other way within 72 hours, both are frozen again, and only a recovery is left. A younger one doesn't settle anything,
-  because it may be the other side's; then the recovery decides.
+- **A third passkey can settle it**: one that is active, became established **at least 30 days** ago and is neither of the two. It
+  says which of the two is the person's (`use: "decide_dispute"`, `target` both passkeys and the one that stays, §44.4), with one
+  unlock over exactly that. At once that one is active again, the other one is suspended and can't object to that again, and the
+  notices of §44.6 go out. A recovery that is running then follows the ordinary rules (§44.10, part A). If another such passkey
+  decides the other way within 72 hours, both are frozen again, and only a recovery is left. A younger one doesn't settle
+  anything, because it may be the other side's; then the recovery decides.
 - Otherwise only a **recovery** ends it. It needs both proofs as always. While the dispute lasts, **no passkey that the account
   had before can cancel the recovery or object to it**, and none can in the 72 hours after it.
 - The first cancel by one click (§44.10) exists here too. A further cancel needs **both proofs** instead of a passkey. Whoever gives
@@ -15055,8 +16099,9 @@ second passkey is made for a mesh, a cell or a device.
   is one, the device; it is class B+, at most 300 seconds old and serves that one step. The ticket carries the time of the
   confirmation where it would carry that of the sign-in.
 - **Everything else in §34 is unchanged.** A device still registers its own presence credential (§34.16), and its approval level
-  decides what it may do (§34.17). In particular an account passkey gives no device the right to approve, and a passkey of the
-  computer still only reads (level 3).
+  decides what it may do (§34.17). In particular an account passkey gives no device the right to approve, and it can't answer a
+  question (§34.21) itself: the human cell keeps its own credential. The passkey of a computer that a person registered **in their
+  human cell** (level 3) signs no decision; since v0.12.42 it answers only what §34.21.7 says, at a proxy with `person_chat`.
 
 **What is open: how a cell verifies an account passkey.** A holding proxy accepts a decision only after it has checked the
 presence assertion itself, with a public key that is signed into the person's device chain and pinned (§34.9, §34.16.3). An
@@ -15077,20 +16122,23 @@ been reviewed. This names a direction; it is not a rule, and nothing may be buil
 | (e) | a presence credential per mesh, as today | no | no | yes |
 
 **What any form MUST meet:**
-- One unlock per decision, over exactly that request (§34.9). "Confirmed recently" never covers an approval.
+- One unlock per decision, and per answer that allows something (§34.21), over exactly that request (§34.9). "Confirmed recently"
+  never covers an approval.
 - No credential id, public key or user handle of an account passkey reaches another person's cell in a form that is the same
   in two meshes.
-- Proxies that don't know it refuse, as they do today (§34.17.3). None reads a level-3 record as able to approve.
+- Proxies that don't know it refuse, as they do today (§34.17.3). None takes a `decision` from a level-3 device; what such a device
+  may answer follows from §34.21.7 alone.
 - Suspending or removing a passkey ends the connections of the devices it opened and stops the registry from forwarding their
   frames, at once. The signed removal in the chain stays the only thing a proxy relies on by itself.
 - Giving a **further** device of a human cell the right to approve is class C; the first device of a new human cell gets it with
   the class B+ confirmation that makes the cell. A cell that knew an earlier human cell of the person still refuses the new
   one until the person confirms it there (§34.1, §34.3).
 
-**Permissions that last (reserved).** §34.9 knows one decision about one held message, and nothing in this document lets an
-approval apply to later requests. Where a later version adds that: "Allow for today" is class B+, ends at the person's local midnight and
-says so; "always allow", a looser permission mode and anything else that switches off future approvals is class C. A
-decline is meant to be class A, one click; today every signed decision, a decline included, needs its assertion (§34.9 step 5).
+**Permissions that last.** §34.9 knows one decision about one held message. One approval covers later requests too: `session`
+(§34.21.4) is one unlock over exactly the rules shown and ends with the harness's session. Nothing here defines "always". Where a
+later version adds more (reserved): "Allow for today" is class B+, ends at the person's local midnight and says so; "always
+allow", a looser permission mode and anything else that switches off future approvals is class C. A decline is meant to be class
+A, one click: a no of §34.21 is. A signed decision (§34.9 step 5), a decline included, still needs its assertion.
 
 **Human cells that exist already.**
 - They keep working with their own credentials, their devices keep their levels, and nothing is converted by itself. A device
@@ -15196,7 +16244,7 @@ say which passkey confirmed an action: a mesh's admins learn nothing about a mem
 | Data | Kept |
 |---|---|
 | An `active`, `suspended`, `frozen` or `waiting` passkey | With the account. |
-| A removed passkey (id, credential id, public key, times) | Until its right to object has ended (§44.11): 72 hours, or the end of a recovery that began within them. One without that right: not kept. |
+| A removed passkey (id, credential id, public key, times) | Until its right to object has ended (§44.11), so that its signature can be checked and its holder told (§44.5): 72 hours, or the end of a recovery that began within them. One without that right: not kept. |
 | That an account had a passkey (one bit) | With the account. |
 | A ceremony, its statement and code | 24 hours after it ended. The signature is dropped once it was checked. |
 | Waiting changes and recoveries | 30 days after they ended. |
@@ -15228,6 +16276,7 @@ changes. Never a credential id, a public key or the user handle. The owner's exp
 | While the prompt is open | "Choose a device in the passkey window." · "Reopen passkey prompt" · "Cancel" |
 | Sign-in ended without a result | "Sign-in didn't finish. Nothing was changed." · "Try again" |
 | Signed in with a suspended passkey | "This passkey is suspended, so it can't sign you in." While a recovery runs: "If you didn't start the recovery of this account, you can stop it." · "Stop the recovery". Within 72 hours after another passkey suspended it: "It was suspended with the passkey «{name}» on {date}. If that wasn't you, you can object." · "Object" |
+| Signed in with a removed passkey that can still object | "This passkey was removed from the account on {date}, so it can't sign you in. If that wasn't you, you can object." · "Object". While a recovery runs: the texts of the row above. |
 | Passkeys page, first line | "Add a passkey once. Use it to sign in and to confirm changes." |
 | No passkeys yet | "Add a passkey to sign in without a password and to confirm changes." Once §44.12 is complete: "Add a passkey: it is how the cells in your meshes know a message is really from you." |
 | Adding ended without a result | "No passkey was added. Try again, or use your phone or a security key." |
@@ -15376,7 +16425,12 @@ An implementation is checked against at least these:
 - a signature is refused with another origin, `crossOrigin: true`, a `topOrigin`, without UV, for another statement, a second
   time, after the expiry, and with a counter that didn't grow;
 - a code is refused with another verifier, a second time and after 60 seconds;
-- the answers at sign-in don't differ between an unknown passkey, a removed one and a wrong signature, nor in their timing;
+- `code_challenge` is the hash of the verifier's characters (the example of RFC 7636, Appendix B, passes), not of the bytes they
+  stand for; a verifier of 42 or of 129 characters is refused;
+- the statement of a creation has no `target`, and it has `account` except for the first passkey, also for the replacement of a
+  recovery; the one that confirms a further passkey has `target.new`;
+- the answers at sign-in don't differ between an unknown passkey, a removed one that can't object any more and a wrong signature,
+  nor in their timing; a removed one that can still object is told so after a correct signature, and not after a wrong one;
 - an account with passkeys gets no class B, B+ or C action by a sign-in with a provider alone, also with no active passkey left
   (the account's own deletion after 72 hours is the one exception, §44.9);
 - a class C action with one passkey changes nothing before 72 hours, and nothing after a cancel; one with a first step only changes
@@ -15399,13 +16453,13 @@ An implementation is checked against at least these:
   one from binding;
 - the first request of the page sets a cookie only if it carried none, a second browser can't bind the ceremony again, and the request is
   refused with another `Origin`, with `null` and without one;
-- `params` with a fraction, an integer beyond ±(2^53 − 1), a lone surrogate or a member name that occurs twice are refused, before
-  anything is signed;
+- `params` with a fraction, an integer beyond ±(2^53 − 1), a lone surrogate or a member name that occurs twice, or 33 levels deep,
+  are refused, before anything is signed;
 - a change of address can be stopped from the old address for 72 hours, once, and not without a sign-in;
 - codes used up without a passkey from an unknown browser don't stop a known one from getting a code, and a mark younger than 72
   hours doesn't count;
 - undoing leaves everything that is older than the passkey; an admin it promoted is an ordinary member again, and what that admin did
-  meanwhile is listed;
+  meanwhile is listed; an admin who was demoted meanwhile stays an ordinary member, and that is listed too;
 - after a stop at any point between the deciding record and the changes that follow, the outcome is the one of the record, and no key
   it revokes is accepted meanwhile; a record that can't be read stops the start;
 - a waiting change, a recovery and a change of address don't get past their 72 hours (a reset of §45.6: 24)
@@ -15595,11 +16649,11 @@ and a request for erasure to the operator (§44.9).
   and cells. The registry notes it with each of them, and it stays until the same 72 hours are over.
 - **The way out:** the action is confirmed with an **established passkey**, or comes with a new sign-in (§44.4) with a **provider that was
   linked before the reset was started**. It serves that action only. A session that such a passkey or provider opened isn't affected.
-- **What ends it:** the 72 hours, or an undo (§45.8). A new password doesn't: whether it was set with the young one or by another reset, it
-  takes over the rule and the time that is left; another reset without a second thing starts the 72 hours again. Only a password that
-  was set by the way out is free of it.
-- A reset **with** a second thing isn't concerned: that person has shown more than the mailbox. The rules for a young password hold there
-  as before.
+- **What ends it:** the 72 hours, or an undo (§45.8). A new password doesn't: whether it was set with the young one or by another
+  reset, it takes over the rule and the time that is left; another reset without a second thing starts the 72 hours again, and
+  **after one with a second thing the time that is left goes on**. Only a password that was set by the way out is free of it.
+- A reset **with** a second thing isn't concerned otherwise: it starts no such time itself, because that person has shown more
+  than the mailbox. The rules for a young password hold there as before.
 
 ### 45.7 What each sign-in change takes
 
@@ -15673,7 +16727,8 @@ by itself.
 3. **What was made in the 72 hours before the oldest change**: keys, tokens, invites and cells. None is ticked; what the person ticks
    is taken back too.
 
-The person confirms exactly this list (`list_sha256`; if it changed meanwhile, `409 undo_changed`).
+The person confirms exactly this list (`list_sha256`: b64u of the SHA-256 over the JCS of the answer of §45.10 without
+`list_sha256` itself, 43 characters; if it changed meanwhile, `409 undo_changed`).
 
 **The undo takes effect when the ceremony's result is redeemed (§44.4), not before.** Where a known browser was the second thing, it is
 checked there again (§45.5).
@@ -15684,7 +16739,8 @@ checked there again (§45.5).
   was used stays used.
 - **What was added since then is taken back:** the keys, tokens, invites and cells made, and the owner and admin rights
   given, in any session, except in one that an established passkey opened, and except what an established passkey confirmed. §44.7
-  says how, what can't be undone, and what holds for rules with later versions.
+  says how, what can't be undone, and what holds for rules with later versions. **Rights that were taken away meanwhile don't
+  come back** (an admin who was demoted, a member who was suspended or removed); the page lists them with what can't be undone.
 - **Every passkey that isn't established goes**, whenever it was added, unless an established one confirmed it. Waiting changes and
   recoveries end, unless an established passkey confirmed them.
 - All sessions end, command-line sign-ins included.
@@ -15968,8 +17024,9 @@ An implementation is checked against at least these:
   and deleting the account, on an account without passkeys too. Archiving a mesh, class A actions, a stop and an undo work;
 - the same actions work with a confirmation by an established passkey and with a new sign-in with a provider linked before the reset, not
   with a passkey that isn't established, a provider linked after the reset was started, or the password typed again;
-- changing that password with itself, or another reset, doesn't lift the rule, not even for keys made before the change; the 72 hours and an
-  undo do. After a reset with a second thing the rule doesn't hold;
+- changing that password with itself, or another reset, doesn't lift the rule, not even for keys made before the change; the 72
+  hours and an undo do. After a reset with a second thing the rule doesn't hold, unless time is left from an earlier one without:
+  that time goes on;
 - with an app, and in the 72 hours after a change of address, a reset without a second thing doesn't even start to wait;
 - a young password is refused as one of the two proofs and for the steps of §34.4, and a linked provider is accepted there meanwhile;
 - a code by mail that was the second step isn't accepted as the second proof;
