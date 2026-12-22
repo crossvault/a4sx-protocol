@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.44
+# Known issues — a4sx mesh registry DRAFT v0.12.45
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
 are known and open; each names the section it affects. [`THREAT-MODEL.md`](THREAT-MODEL.md) says what the human cell protects
@@ -133,6 +133,8 @@ follows this version shows no link of §34.22.1. The review gate of §34.11 hold
 The additions and changes of v0.12.44 are not confirmed as implemented in the reference registry, proxies and client yet: replacing
 a cell (§20.4a), `claim_accepts` (§39.3), the end of a message without `exp` or `ts` (§28.8), the end of a wait at the computer
 (§34.21.3), and the ticket's time, the session epoch, the record's hash and the last 5 minutes of a key-origin session (§34.4).
+The same holds for those of v0.12.45: the second link in a browser and the notice for a paused cell (§34.22.1), the scope of a
+connection (§34.22.4), the limit of its own for sessions that are over (§34.4), and the code for a handshake that ran out (§6.3).
 
 The reference client doesn't offer §43 (updating and restarting a cell on request, v0.12.16) yet: it neither announces
 `update` nor answers `update_req`, and its local update hook is switched off. Since a4sx CLI 1.0.0 its releases come

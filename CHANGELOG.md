@@ -6,6 +6,32 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed" or "Removed".
 
+## v0.12.45 — what a connection agrees to
+
+Makes the connection of a computer to its person stricter and clearer, before anybody uses it. No new flag, no new route and no new
+required field; one new reason and one optional detail.
+
+Added
+- §34.22.4: a connection has a **scope**. It covers only what was switched on and named to the person on the computer at that moment.
+  Where it doesn't cover a yes, the computer asks again before the first one counts. The eight words cover the chat and held
+  messages; a missing scope means the chat only.
+- §34.9, §34.6.5: the reason `scope` in a `decision_result`, for a yes that the connection doesn't cover.
+- §34.22.1: what the page does when a second link for the same cell is opened. After the person's click, a new link changes nothing
+  without a choice by the person, and never touches the first one's wait.
+- §34.4: a session that is unknown or over counts against a limit of its own, which never holds up anything valid.
+- §34.4: `401 device_pop_invalid` may carry `details: {"reason": "clock"}` when the signature is right and only the clock is off.
+- `THREAT-MODEL.md`: what "connected" doesn't prove when somebody else made the link.
+- §34.21.14: what to check for these points.
+
+Changed
+- §34.22.1: the page also says "If someone sent you this link, close this page."
+- §34.22.1: where the page knows that the cell is paused, it doesn't connect it and says so (was: a hint, and the connection waited).
+  Where it doesn't know, nothing changes.
+- §6.3: `keepalive_timeout` also covers a handshake that ran out of time while waiting for the other side. A late `protocol_error` as
+  the first frame of an accepted link is shown as this code.
+
+Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.45; `vectors/discovery-example-1.json` `protocol.version`: 0.12.45.
+
 ## v0.12.44 — message limits, moving and replacing a cell
 
 Gives every message a limit at the receiver, and says how a session moves to another mesh and how a new cell replaces an old one.
