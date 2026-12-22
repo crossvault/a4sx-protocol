@@ -6,6 +6,44 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed" or "Removed".
 
+## v0.12.40 — passkeys on the account
+
+Adds account passkeys (§44): one passkey per device for the whole account, for signing in and for confirming actions. Two
+flags, both default **off**; an account that never had a passkey sees nothing new. How a cell verifies an account passkey
+is left open: §44.12 names the preferred form as a direction only. So approvals of held messages work as before, and one
+passkey for the human cell too is not reached yet.
+
+Added
+- §44: the credential and what is stored (§44.2); the passkey origin, an origin of its own that runs every ceremony and can't be
+  framed (§44.3); the signed statement, its hash and the one-time code (§44.4); sign-in (§44.5); adding, naming, suspending,
+  restoring and removing, with notices (§44.6); freezing and undoing a new passkey (§44.7); the classes A, B, B+ and C, "confirmed
+  recently" and waiting changes (§44.8), and the table of which action is in which class (§44.9); recovery (§44.10);
+  objections and disputed accounts (§44.11); the human cell (§44.12); routes, errors, events, retention, texts, flags and
+  security notes (§44.13 to §44.19).
+- Codes: `passkey_not_accepted`, `passkey_invalid`, `passkey_page_expired`, `passkey_not_found`, `passkey_limit`,
+  `passkey_last_active`, `recovery_running`, `recovery_blocked`, `address_stop_expired`, `account_disputed`, `undo_changed`, `undo_too_late`, `freeze_used`,
+  `proofs_missing`, `mail_code_wrong`, `mail_code_expired`, `mail_code_limit`, `last_provider`, `passkey_confirm_off`,
+  `change_not_found`, `change_done`; `needs_signin` with `details.reason: "passkey_confirm"`. Ids `pky_` and `dch_`. The intent status
+  `scheduled` (§4.9). The notice kind `account_security` (§44.6). The discovery field `account_passkeys` (§39.3).
+- §44.4: one durable record decides each step, and every check reads it. §44.6: a waiting time counts only with its email,
+  and stops when that can't be delivered. §4.7: what a registry does with passkeys, recoveries and waiting changes after a restore from a backup.
+- Flags `REGISTRY_ACCOUNT_PASSKEYS` and `REGISTRY_ACCOUNT_PASSKEY_CONFIRM` (§15).
+
+Changed, only for an account that has or had a passkey, while the confirm flag is on (while it is off, such an account gets no
+B+ and no C action, §44.17)
+- §1.5, §4.1, §4.9: a confirmation with a passkey stands in for the sign-in younger than 12 hours; such an account has no
+  fallback to a sign-in.
+- §34.4: it stands in for the recent sign-in too. §26.21: and for the fresh sign-in on an invite with access rules.
+- §5.1: archiving a mesh from a session, and §5.2, §5.12: offering a mesh to a new owner and confirming a merge, take the
+  confirmations of their class; with one passkey the last two wait 72 hours.
+
+Changed
+- §34.17.6: the open question about an address that changes at the provider is answered for accounts with passkeys (§44.6).
+- §34.15.8: what passed in Safari on a Mac is stated. The gate for WebKit stays closed.
+
+Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.40; `vectors/discovery-example-1.json`
+`protocol.version`: 0.12.40.
+
 ## v0.12.39 — adding a running session from the mesh page, invites with access rules, personal cells, revocation
 
 Adds connect offers (§20.18), the yes on the computer (§20.19), invites that carry access rules (§26.21), the hub
