@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.38 (public Draft)
+# a4sx mesh registry — v0.12.39 (public Draft)
 
-> **Status: DRAFT v0.12.38 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.39 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
@@ -55,7 +55,7 @@ A signed-in person, or an agent acting for that person with a scoped key, can:
 | Keys | keys admit only the user's own agent instances. Admitting other people, workspace links, federation and merge need a signed-in human. | §4.1 |
 | Platforms | cells (proxies in mesh mode) run on the hosts §8.8 lists: Linux (native, WSL, Remote-SSH, dev containers) and the later hosts named there. Management works from anywhere. Isolation comes in tiers: sandbox, separate uid, or reduced with explicit opt-in (so plain dev containers are supported); cells run in the reduced tier today (§8.8). | §8.8 |
 | Limits | No protocol limits on meshes, members, instances or federations; a deployment may set limits (§27). The protocol fixes only the `429` answer and the size caps (§14.1). | §14, §27 |
-| Claim code | The user code is always typed on the claim page; there is no one-click pre-filled link and no same-computer hand-off. | §20.15 |
+| Claim code | The user code is always typed in the browser, on the claim page or on the mesh page that made a connect offer; there is no one-click pre-filled link, and no code is ever looked up across all claims. | §20.15, §20.18 |
 
 ### 1.4 Out of scope
 
@@ -78,16 +78,18 @@ A signed-in person, or an agent acting for that person with a scoped key, can:
   `inv_` (invite), `jrq_` (join request), `ins_` (instance; a human cell's is derived from its root keys, §34.1),
   `wsl_` (workspace link), `fed_` (federation), `mrg_` (merge), `rdv_` (rendezvous), `cfi_` (a confirm intent,
   `intent_id`, §4.9), `trf_` (a transfer offer, §18.3), `pch_` (a policy change, §25), `clm_` (a cell claim, §20),
-  `mky_` (a key's pseudonymous registry id, §2.5), `rl_` (a relay link, §24.2), `mpc_` (a pairing code's record,
+  `cof_` (a connect offer, §20.18),
+  `mky_` (a key's pseudonymous registry id, §2.5), `rl_` (a relay link, §24.2), `itr_` (an introduction, §26.22),
+  `mpc_` (a pairing code's record,
   `precode_id`, §17.12; the code itself is a secret, below), and, derived rather than random,
-  `mcr_` (a claim's event reference, §20.11). `mrk_` (a removal marker, §2.2) is internal and never returned. Ids of
+  `mcr_` (a claim's event reference, §20.11) and `cor_` (a connect offer's event reference, §20.18). `mrk_` (a removal
+  marker, §2.2) is internal and never returned. Ids of
   other shapes: `uid_h` is `h_` + 16 base64url characters (§2.2); a human-cell device id is `dev_` + 16 hex (§34.2);
   a sealed frame's `msg_id` and a `vs_id` are 128 random bits as base64url (22 characters); a human cell's hold id
   (`hold_id`, the proxy's own, §34.9) is prefixed: `h_` + 128 random bits as base64url (24 characters in all); the id
   of a message between cells, as a held item carries it (`item.id`, §34.9), is the sending proxy's: a ULID, `.`, and
   the 16 lowercase hex characters of that proxy's launch (43 characters); a conversation id (`conv`, §26.8) is a ULID (26 characters of Crockford
-  base32); a reach hold's `hold_id` (§34.1) is an opaque string of at most 64 characters from the base64url
-  alphabet. Ids the registry takes from elsewhere keep their own shape: `tenant_id` names a platform workspace (§2.8,
+  base32). Ids the registry takes from elsewhere keep their own shape: `tenant_id` names a platform workspace (§2.8,
   an opaque string), `launch_id` is the proxy's (22–64 base64url characters, §5.6), and a `launch_profile_id` is 1–64
   characters of `a`–`z`, `0`–`9`, `_` and `-`, starting with a letter or digit (§20.14). Codes and secrets
   (`a4sx_mpc_…`, `a4sx_mcc_…`, `a4sx_mpt_…`, `a4sx_hho_…`, `a4sx_mlink_…`) are not ids. Ids are opaque: clients MUST
@@ -167,7 +169,7 @@ Every object carries `created_at` and `updated_at`. Fields marked *internal* are
 | `instance_approval` | enum | §17.11: `off` (default; also when absent) · `admins`. With `admins`, every newly registered instance lands `pending` until an admin approves it. Shown to admins on the card. |
 | `traffic_policy` | enum? | §23: `open` · `own` · `closed`. Absent means `closed`. Who may start messages to whom inside the mesh without an explicit flow. Set by an admin; served to every active member on the card. |
 | `policy_rev` | int | §25.5: starts at 0; bumped by every policy change: every traffic-policy change, including the one a merge makes (§11.5), whatever the tags flag says, so it never misses one; and every tag change of the mesh's cells. Served on the card to every active member while the tags flag is on. A tag change doesn't bump `rev` (instances never do, §5.0). |
-| `policy_mode` | enum? | §26.4: `preset` · `grants`. Stored and served on the card (absent means `preset`) while the grants flag is on; changed only through `PUT …/policy/mode`, never as a field of another request (there it answers `400 reserved_field` while the tags flag is on). While the grants flag is off it is not stored or served: in a registry request it answers `400 reserved_field` while the tags flag is on, and is an unknown field while that flag is off. |
+| `policy_mode` | enum? | §26.4: `preset` · `grants`. Stored and served on the card (absent means `preset`) while the grants flag is on; changed only through `PUT …/policy/mode` or by an invite with grants (§26.21), never as a field of another request (there it answers `400 reserved_field` while the tags flag is on). While the grants flag is off it is not stored or served: in a registry request it answers `400 reserved_field` while the tags flag is on, and is an unknown field while that flag is off. |
 | `loosen_by` | enum? | §26.9: `admins` (default; also when absent) · `owner`. Who may confirm a loosening policy change. Set by the owner only. Served to admins while the grants flag is on. |
 
 ### 2.2 Member
@@ -209,8 +211,11 @@ erasure.
 | `bound_uid` | string? | *internal*. If set, only that person may redeem it. |
 | `bound_email_hash` | string? | *internal*. SHA-256 of the lower-cased verified email; only an account with that verified email may redeem it. |
 | `role` | enum | `member` (default) · `admin`. Only the owner may create `admin` invites, and an `admin` invite MUST be bound (`bound_handle` or `bound_email`) with `max_uses: 1` (`400 bad_field` otherwise). |
-| `note` | string? | 0–140 chars, scrubbed; shown to the redeemer on the confirm page. |
-| `created_by` | string | The creating member's `member_id`. |
+| `note` | string? | 0–140 chars, scrubbed; shown to the redeemer on the confirm page. On the confirm page of an invite with `grants` (§26.21), a note that came with a key's request is shown as "text by the requester". |
+| `grants` | [object]? | §26.21, while the invite-grants flag is on: 0–8 entries `{"with", "direction", "cap"}`, the access rules the join adds for the person who redeems the invite. `with` is `cell:<instance_id>`, `group:<name>` or `*`; `direction` is `both` · `to_joiner` · `from_joiner`; `cap` is a non-empty subset of `["message", "reply"]`. Absent means `[]`. |
+| `created_by` | string | The creating member's `member_id`. For an invite made through a confirm intent, the user of the credential that asked for it. |
+| `confirmed_by` | string? | The `member_id` of the person who confirmed the invite on the confirm page (§4.9). Always set on an invite with `grants`. |
+| `grants_state` | enum? | Only with `grants` (§26.21): `ready` · `on_hold`. With `on_hold`, `hold_reason` says why. |
 | `status` | enum | `active` · `used_up` · `expired` · `revoked`. |
 
 ### 2.4 Join request
@@ -379,6 +384,7 @@ Rules:
 - Approval is a human act: the approve and deny routes need a human session (H). An agent may only ask for
   one through a confirm intent (§4.9).
 - An archived mesh accepts no joins (`409 mesh_archived`).
+- An invite may also carry access rules for the person who joins (§26.21). They never decide whether the join works.
 
 ### 3.3 Roles
 
@@ -409,8 +415,12 @@ Roles are per mesh. An admin of mesh A has no rights in a mesh B federated with 
   They still can't see its members or sessions. You can turn the link off or replace it at any time."
 - **Invite created:** "Share this invite only with the people it's for. It works {n} time(s) until {date}. You
   won't be able to see it again."
+- **Join through an invite with access rules (§26.21):** before the join, next to the join text: the mesh, who invites,
+  "Can message your cells: {list}." and "Your cells can message: {list}.", what admins can do
+  ("Admins of «A» can change these rules later, remove you, and see which of your sessions are in «A»."), and
+  "This doesn't include anyone's personal cell."
 - **Approve a request:** "Let {name} into «A» as a member? They'll see the members and sessions of «A»."
-- **Remove a member:** "Remove {name} from «A»? Their sessions are disconnected within a minute."
+- **Remove a member:** "Remove {name} from «A»? Their sessions are disconnected within about a minute."
 - **Link a workspace (mesh side):** "Link «A» with the workspace «W»? Once an admin of «W» confirms, members of «W»
   can see «A» and ask to join. The mesh stays yours and keeps working if the link is removed."
 - **Link a workspace (workspace side):** "Link the workspace «W» with the mesh «A»? Members of «W» will be able to
@@ -454,7 +464,7 @@ client hint.
 
 | Area | Human-only actions |
 |---|---|
-| Admitting people | Creating invites; approving or denying join requests; promoting a member; lifting a suspension; turning on `open_join`; joining **through** `open_join` (otherwise a stolen key could enrol its user into every open mesh of their workspaces). |
+| Admitting people | Creating invites (one with `grants` always through the confirm page, §26.21); approving or denying join requests; promoting a member; lifting a suspension; turning on `open_join`; joining **through** `open_join` (otherwise a stolen key could enrol its user into every open mesh of their workspaces). |
 | Steering a mesh | Changing `protocol`, `protocol_version`, `manifest_digest` or `manifest_ref`. These go into every member token (`proto`, `proto_v`, `mdig`), and cells may use them to pick what they run. Owner only. |
 | Widening a mesh | `visibility` → `unlisted`; creating or rotating the unlisted link; `join_policy` → `request`; any `PATCH` field other than the tightening ones in §4.2; restoring an archived mesh. |
 | Workspace links | Starting, confirming, setting `discoverable: true`; detaching with `remove_link_members`. |
@@ -572,7 +582,7 @@ and never offered over OAuth. Consent text:
 | DELETE | `/meshes/{mesh_id}/invites/{invite_id}` | |
 | PATCH | `/meshes/{mesh_id}/workspaces/{tenant_id}` | `open_join: false` or `discoverable: false` only. |
 | DELETE | `/meshes/{mesh_id}/workspaces/{tenant_id}` | Without `remove_link_members`. |
-| POST | `/meshes/{mesh_id}/archive` | Restorable for 30 days, by a human session only (§5.1). The owner and admins are notified. |
+| POST | `/meshes/{mesh_id}/archive` | Restorable for 30 days, by a human session only (§5.1). The owner and admins are notified. A mesh whose rules ever named a hub (§26.22): `409 needs_signin`. |
 | POST | `/meshes/{mesh_id}/tags` (§25.3) | Removing tags only; a request that adds one answers `409 needs_signin` with a confirm intent. |
 | GET | `/meshes/{mesh_id}/policy/effective` · `/meshes/{mesh_id}/policy/changes` (§25.4, §25.5) | |
 | GET · POST | §26.10: `/meshes/{mesh_id}/policy` · `…/policy/explain` · `…/policy/versions[/{version}]` · `…/policy/local` (GET); `…/policy/test` (POST) | Read-only. |
@@ -583,6 +593,13 @@ The three §25 routes are on no other key's list: `mesh:join`, `mesh:read` and c
 `403 scope_denied` there (§25.3, §25.4). The same holds for every §26.10 route, except the member-token
 report `PUT …/policy/local` (§26.12) and `PUT /me/mesh/cells/{instance_id}/attended` with `attended: false`, which
 a cell key may send for its own cell (§26.7).
+
+**Invites with `grants` (§26.21).** `POST /meshes/{mesh_id}/invites` with a non-empty `grants` changes the access rules,
+so it follows the admin rule of §26.9: a `mesh:admin` key may prepare one (`409 needs_signin` with a confirm intent),
+and every other key answers `403 scope_denied`. `POST /meshes/{mesh_id}/invites/{invite_id}/release-grants` takes the
+same credentials. The credentials of the introduction routes are in §26.22; accepting and declining are on no key's
+list. The connect-offer routes (§20.18) and `GET` and `POST /me/mesh/cells/{instance_id}/first-contact` (§26.21) are on no key's
+list.
 
 Every check-and-mutate on these routes MUST run without an `await` between the check and the write, so a
 concurrent role change cannot slip in between.
@@ -835,7 +852,8 @@ token.
 
 ### 4.7 Revocation
 
-**Sources.** Each of these writes a revocation entry (§2.7) within 5 s of the change:
+**Sources.** Each of these writes a revocation entry (§2.7). The registry MUST write the entry in the **same
+transaction** as the change, so no change is ever in force without its entry (v0.12.39):
 
 | Change | Entry |
 |---|---|
@@ -856,6 +874,17 @@ token.
 - Verifiers match entries **only** against a token's `sub` (instance) and `mbr` (member), and against a link
   token's `sub` (`fed_id`). Member tokens carry no key id. Key revocation works through the `instance` entries
   it cascades (§4.7 sources), which the registry writes in the same transaction as the `key` entry.
+- **More than one server (v0.12.39).** A registry that runs on more than one server MUST NOT date an entry earlier than
+  the latest `iat` it issued for that subject, on any of its servers: `at` is at least that `iat`. Without a shared record
+  of the issued times, it MAY set `at` to the current time plus the largest clock difference that its operator guarantees
+  between the servers. The list number `seq`
+  MUST come from one counter that all its servers share, so two servers never sign different lists under one number and
+  a later list never carries a lower one.
+- **After a restore from a backup (v0.12.39).** A restored registry has forgotten the revocations made since the backup,
+  and its `seq` would run again through numbers it already used. Before it serves again, it MUST continue with a `seq`
+  higher than any it may have issued, and the operator MUST repeat the revocations made since the backup and revoke
+  every credential for which that can't be checked. Otherwise a removed cell's key would work again, and running proxies
+  would refuse the new lists as too old.
 - **Fail closed.** If a verifier can't evaluate the rule (no fresh list, an unparsable entry, a list whose `seq`
   went backwards), it refuses the peer.
 - Entries hold only pseudonymous ids (`member_id`, `instance_id`, `fed_id`, `mesh_id`), never uids or names,
@@ -882,11 +911,37 @@ actively federated mesh. Each list is a JWS with header `typ: a4sx-mesh-revocati
 
 `wait` (0–25 s) long-polls until `seq` exceeds `since`.
 
+**Storing a list (normative, v0.12.39).** A proxy that holds a list MUST check the new list's `seq` again at the moment
+it stores it, in one step with the store, and refuse a lower one. Checking only when the list arrives is not enough:
+when several lists arrive at once (a long-poll and a plain fetch), an older one could otherwise overwrite a newer one.
+
+**The highest number is kept in memory only.** A proxy keeps the highest `seq` it accepted per mesh in memory, not on
+disk. After a restart it has none, so it accepts the first list that verifies and is fresh, even one with a lower number
+than it saw before the restart. Such a list is at most 15 minutes old (its `exp`), and it must still be signed by the
+registry and reach the proxy over the registry's TLS. This rule doesn't protect against whoever can replay the
+registry's answers to a proxy that just restarted: for up to those 15 minutes a revocation could stay unseen there.
+
+**A clock set back (normative, v0.12.39).** When a proxy's clock was set back by more than **5 seconds in total** since it
+stored a list, it MUST treat that list as stale until a fresh one arrives: by the changed clock an old list would look
+fresh for longer than it is. The proxy notices it by comparing how far its wall clock and a clock that never steps back
+(a monotonic clock) have moved since the list was stored. The total counts, so that many small steps can't add up
+unseen; a smaller difference is ordinary time correction and changes nothing. The comparison clock SHOULD keep counting
+while the computer sleeps, where the system has one: otherwise sleep can hide a step back. The proxy then fetches the
+list at once and without `since`, because a long-poll with `since` would wait for a higher `seq`. A list with the same
+`seq` as the held one is accepted.
+
 **Propagation bound (normative).** A proxy MUST fetch its lists at least every 60 s (or keep a long-poll open), and
-MUST apply a new list to open links and queued messages immediately. Together with the 5 s write bound, every
-proxy that can reach the registry refuses a revoked subject within **≤60 s** of the change. A proxy that has had
-no fresh list for **15 minutes** (the list `exp`) MUST fail closed for that mesh: close its peer links and refuse
-messages until a fresh list arrives. In any case a revoked token stops working at its own `exp` (≤10 min).
+MUST apply a new list to open links and queued messages immediately. The entry is written with the change
+(above), so every proxy that can reach the registry refuses a revoked subject within **60 seconds plus the transfer time
+of the list**. Where this document says "the §4.7 bound", it means this. A change of the access rules takes up to 5 s
+longer (§26.5). A proxy that has had no fresh list for **15 minutes** (the list `exp`) MUST fail closed for that mesh:
+close its peer links and refuse
+messages until a fresh list arrives. In any case a revoked token stops working at its own `exp` (≤10 min; for a new
+handshake up to 30 s later, below).
+
+**Expiry, one rule (normative, v0.12.39).** A **new handshake** allows for a clock difference of 30 s: it accepts a
+token until 30 s after its `exp` (§4.8 step 4). A **message** gets no such allowance: a proxy accepts or sends one only
+while the `exp` of the peer's current token on that link is still ahead of its own clock (§4.8 step 9).
 
 ### 4.8 Offline verification (normative)
 
@@ -900,7 +955,8 @@ reason code in brackets (§6.3):
    `pop_spki_s256`. [`pin_mismatch`]
 2. Parse the member token. The header `alg` is `RS256` and `typ` is `a4sx-mesh-member+jwt`. [`token_malformed`]
 3. The `kid` is in the cached JWKS (after at most one rate-limited refetch). The signature verifies. [`token_signature`]
-4. `iss` equals the configured registry issuer. `iat ≤ now + 30 s`, `exp > now − 30 s`, `exp − iat ≤ 600`. [`token_expired`]
+4. `iss` equals the configured registry issuer. `iat ≤ now + 30 s`, `exp > now − 30 s`, `exp − iat ≤ 600`. The 30 s are
+   for the handshake only (§4.7 "Expiry, one rule"). [`token_expired`]
 5. `cnf.spki_s256` equals the value from step 1, and the token's `aid` equals the mesh aid derived from that
    SPKI (§2.5; the raw Ed25519 key is the last 32 bytes of the 44-byte DER SPKI). [`pin_mismatch`]
 6. **Same mesh:** `aud` equals the proxy's own `mesh_id`; continue at step 8.
@@ -913,7 +969,9 @@ reason code in brackets (§6.3):
    `mbr`; key revocations arrive as cascaded `instance` entries. For a foreign peer, no `fed` entry in either list
    may match the link token's `sub` with `linktoken.iat ≤ at`. [`revoked`]
 9. Record the peer's `aud`, `sub`, `mbr`, `role` and `exp` on the link. Re-run steps 8 on every new list and close
-   the link when the token's `exp` passes without an in-band refresh. [`token_expired`]
+   the link when the token's `exp` passes without an in-band refresh, with no clock allowance: from `exp` on, no message
+   is accepted or sent on it. A handshake that step 4 let in after the token's `exp` therefore carries no message until
+   the peer has sent a fresh token in-band, and is closed when the 30 s pass without one. [`token_expired`]
 
 A verifier needs only: the JWKS, the lists, SHA-256, RSA PKCS#1 v1.5 verification (stdlib `pow`), and the peer
 certificate in DER form (`ssl.SSLSocket.getpeercert(binary_form=True)`).
@@ -949,7 +1007,7 @@ prompt-injection path, so it is specified in full.
 - The page shows the full action in words, and **every** parameter:
   - mesh name and id;
   - for federation: the peer mesh's name, id, protocol and owner display name (when public);
-  - role, `max_uses`, expiry and binding (an email shown masked) for invites;
+  - role, `max_uses`, expiry and binding (an email shown masked) for invites, and every entry of `grants` (§26.21);
   - visibility, join policy, `discoverable` and `open_join` values before and after;
   - the target member's display name and mesh handle; for a join request, the requester's display name labelled
     as self-chosen, with the request's id and date;
@@ -988,6 +1046,7 @@ their 10 minutes (§12.3).
 |---|---|
 | Create a mesh that is not `private` + `invite`; widening or owner-only `PATCH` fields (including `protocol*` and `manifest_*`); create or rotate the unlisted link; restore | yes |
 | Create an invite; approve or deny a request; promote; lift a suspension; join through `open_join` | yes |
+| §26.21: create an invite with `grants` (**always**, an H included); release an invite's waiting grants (`invite_grants_release`); let an invite's cells message one's own cell first (`first_contact`, only its own person) | yes |
 | Start or confirm a workspace link; set `discoverable` or `open_join` to `true`; detach with `remove_link_members` | yes |
 | Propose, accept, decline or end a federation | yes |
 | Start a transfer; accept a transfer (only for the receiver's own credential) | yes |
@@ -1036,7 +1095,7 @@ An **admin** card adds: `owner_member_id`, `workspace_link_count`, `federation_c
 | `PATCH /meshes/{mesh_id}` | S(admin) only for `description`, the one neutral field; H(admin) for widening (§4.1); H(owner) for `name`, `owner_display: true`, and **every field copied into member tokens**: `protocol`, `protocol_version`, `manifest_digest`, `manifest_ref`; A tightening only (§4.2) | any create field | `200 card` | `400` as create; `409 name_taken` · `needs_signin` · `mesh_archived`; `403 mesh_role_required` |
 | `POST /meshes/{mesh_id}/unlisted-link` | H(admin) | — (creates or rotates) | `200 {unlisted_link}` (shown once) | `409 needs_signin` · `not_unlisted` |
 | `POST /meshes/lookup` | S · J | `{unlisted_link}` | `200 card` | `404 mesh_not_found` (wrong, rotated or deleted link — the same answer) |
-| `POST /meshes/{mesh_id}/archive` | S(admin) · A | `{reason?}` (≤140) | `200 card` (`status: archived`); **pauses** every active federation (no link tokens, out of `feds`, so cross-mesh links close within ≤60 s), cancels a pending merge, and notifies the owner and admins ("«A» was archived by {key name or person}. You can restore it for 30 days; after that it's deleted.") | `409 mesh_archived` |
+| `POST /meshes/{mesh_id}/archive` | S(admin) · A | `{reason?}` (≤140) | `200 card` (`status: archived`); **pauses** every active federation (no link tokens, out of `feds`, so cross-mesh links close within the §4.7 bound), cancels a pending merge, and notifies the owner and admins ("«A» was archived by {key name or person}. You can restore it for 30 days; after that it's deleted.") | `409 mesh_archived` |
 | `POST /meshes/{mesh_id}/restore` | H(admin); H(owner) if the owner archived it | — | `200 card`; paused federations resume with a bumped `epoch` | `409 not_archived` · `restore_expired` · `name_taken` |
 | `DELETE /meshes/{mesh_id}` | H(owner) | `{confirm_name}` (must equal `name`) | `204`; the mesh becomes a `deleted` tombstone | `400 confirm_mismatch`; `409 needs_signin` · `merge_pending` |
 
@@ -1055,11 +1114,12 @@ Changing `protocol` or `protocol_version` bumps the `epoch` of every active fede
 
 | Route | Auth | Body | Response | Errors |
 |---|---|---|---|---|
-| `GET /meshes/{mesh_id}/invites` | S(admin) · A | `status?` | `200 {invites: [invite without secret]}` | |
-| `POST /meshes/{mesh_id}/invites` | H(admin); `role: admin` needs H(owner) | `{max_uses?, expires_in_s?, bound_handle?: {mesh_id, uid_h} \| bound_email?, role?, note?}` | `201 {invite, secret, url}`: `secret` and `url` shown once. An admin invite (`role: admin`, owner only, bound and single-use) is a widening action: from an H it answers `202 {intent_id, confirm_url, expires_at}` and is created on the confirm (§17.1). The body is identical whatever the binding resolves to (§5.3 note). | `400 bad_field`; `409 needs_signin` · `mesh_archived`; `403 mesh_role_required` · `owner_required` |
-| `DELETE /meshes/{mesh_id}/invites/{invite_id}` | S(admin) · A | — | `204` | `404 invite_not_found` |
-| `POST /meshes/invite-preview` | S · J | `{invite}` (the secret) | `200 {card, role, note, expires_at}`; redeems nothing (the §3.4 join confirm text is shown from this) | `404 invite_not_found`; `410 invite_expired` · `invite_used_up`; `403 invite_bound` |
-| `POST /meshes/join` | S · J | `{invite}` (the secret) | `200 card` (member view) | `404 invite_not_found` (unknown or revoked); `410 invite_expired` · `invite_used_up`; `403 invite_bound`; `409 already_member` · `member_suspended` · `mesh_archived` |
+| `GET /meshes/{mesh_id}/invites` | S(admin) · A | `status?` | `200 {invites: [invite without secret]}`; while the invite-grants flag is on also the top-level `invite_grants: true`, and on each invite with grants `grants`, `confirmed_by`, `grants_state`, `hold_reason?` and `waiting` (the number of people whose grants wait), §26.21 | |
+| `POST /meshes/{mesh_id}/invites` | H(admin); `role: admin` needs H(owner) | `{max_uses?, expires_in_s?, bound_handle?: {mesh_id, uid_h} \| bound_email?, role?, note?, grants?}` (`grants`: §26.21, only while the invite-grants flag is on) | `201 {invite, secret, url}`: `secret` and `url` shown once. An admin invite (`role: admin`, owner only, bound and single-use) is a widening action: from an H it answers `202 {intent_id, confirm_url, expires_at}` and is created on the confirm (§17.1). An invite with a non-empty `grants` answers the same way for every role. The body is identical whatever the binding resolves to (§5.3 note). | `400 bad_field`; `409 needs_signin` · `mesh_archived`; `403 mesh_role_required` · `owner_required`; with `grants` also `400 bad_policy`, `409 merge_pending` · `policy_changed` (confirm only), `413 policy_too_large` and a deployment's limit codes (§27.3) |
+| `DELETE /meshes/{mesh_id}/invites/{invite_id}` | S(admin) · A | — | `204`; drops the invite's waiting grants (§26.21) | `404 invite_not_found` |
+| `POST /meshes/{mesh_id}/invites/{invite_id}/release-grants` (§26.21) | S(admin) opens a confirm intent; H confirms (with `loosen_by: owner` only the owner) · A: `409 needs_signin` | empty, or `{}` | `202 {intent_id, confirm_url, expires_at}`; on confirm `200 {version, change_id, released: n, left_out: [...]}` | `403 mesh_role_required`; `404 invite_not_found`; `409 invite_not_on_hold` · `policy_changed` (confirm only) · `merge_pending` · `mesh_archived`; `413 policy_too_large`; `422 policy_test_failed` |
+| `POST /meshes/invite-preview` | S · J | `{invite}` (the secret) | `200 {card, role, note, expires_at}`; redeems nothing (the §3.4 join confirm text is shown from this); for an invite with `grants` also `invited_by` and `grants` in words (§26.21) | `404 invite_not_found`; `410 invite_expired` · `invite_used_up`; `403 invite_bound` |
+| `POST /meshes/join` | S · J | `{invite}` (the secret) | `200 card` (member view); for an invite with `grants` also `invite_grants` (what was added, what was left out, whether it waits, §26.21) | `404 invite_not_found` (unknown or revoked); `410 invite_expired` · `invite_used_up`; `403 invite_bound`; `409 already_member` · `member_suspended` · `mesh_archived` |
 
 **Bindings are meant to reveal nothing.**
 - `bound_email` binds an invite to a verified email, stored hashed. `bound_handle` binds it to the person with that
@@ -1270,6 +1330,9 @@ Rules:
 | 404 | `precode_not_found` | §17.12: an unknown, already used or revoked pairing code, or one for another mesh. | "That pairing code isn't valid." |
 | 410 | `precode_expired` | §17.12: a pairing code past its expiry. | "That pairing code has expired. Create a new one." |
 | 404 · 410 · 409 | `cell_code_not_found` · `cell_code_expired` · `cell_name_taken` · `cell_in_use` | §19.11: cell-first pairing. | §19.11 |
+| 404 · 410 · 409 · 429 | `connect_offer_not_found` · `connect_offer_expired` · `connect_offer_used` · `connect_offer_claim_limit` | §20.12: connect offers (§20.18). | §20.12 |
+| 409 · 409 · 429 · 404 · 403 | `introductions_off` · `introduction_refused` · `introduction_limit` · `introduction_not_found` · `introduction_not_yours` | §26.22: introductions. | §26.22 |
+| 409 | `invite_not_on_hold` | §26.21: releasing the grants of an invite that has none waiting. | "This invite has no access rules waiting to be released." |
 | 409 | `instance_not_pending` | §17.11: approving or denying an instance that isn't `pending`. | "This session isn't waiting for approval." |
 | 403 | `mesh_inactive` | The mesh is archived, merged or deleted. | "This mesh is no longer active." |
 | 404 | `mesh_not_found` | The mesh is missing **or not visible to the caller** — one answer for both. | "No mesh found." |
@@ -1340,7 +1403,7 @@ Rules:
 | 400 | `bad_policy` | §26.2: the grants document isn't valid. `details: {path, reason}` (e.g. `grants[3].dst`, `unknown_cell`). | "The access rules aren't valid at {path}: {reason}. Nothing was saved." |
 | 422 | `policy_test_failed` | §26.2: a test in the document fails against the compiled rules. `details.failed`: up to 20 `{test, src, dst, cap, expected, got, rule?}`. | "A test in the access rules failed, so nothing was saved: {src} → {dst} should be {expected}, but is {got}." |
 | 413 | `policy_too_large` | §26.2: over a document limit, or the mesh has more live cells than grants mode supports. `details.limit` names it. | "The access rules are too large ({limit}). Nothing was saved." |
-| 409 | `policy_mode_preset` | §26.10: a grants save, rollback or `--explain` of grants while the mesh uses a preset. | "«{mesh}» uses the {preset} preset. Switch it to access rules first." |
+| 409 | `policy_mode_preset` | §26.10: a rollback or `--explain` of grants while the mesh uses a preset (a save switches the mesh instead, §26.4); §26.21: a first-contact permit in such a mesh. | "«{mesh}» uses the {preset} preset. Switch it to access rules first." |
 | 404 | `version_not_found` | §26.9: no stored version with that number (or it was pruned). | "That version of the access rules isn't stored (any more)." |
 | 409 | `client_update_required` | §26.5: a credential mint without `"rules"` in `features` for a mesh stored in grants mode, whatever the grants flag says (with the grants-relay flag on, also without `"via"` once its document uses `via`, §26.16). | "«{mesh}» uses access rules, which this a4sx version can't enforce. Update a4sx; until then this cell stays offline in «{mesh}»." |
 | 403 | `not_cell_owner` | §26.7: marking a cell attended by anyone but the cell's own person. | "Only the person a cell belongs to can mark it attended." |
@@ -1388,7 +1451,7 @@ A caller can see a mesh's card if **any** of these holds:
 | V-3 | The caller presents the mesh's current unlisted link to `POST /meshes/lookup`. | Non-member card, for that response only. The mesh does not then appear in `GET /meshes`. |
 | V-4 | The caller is an active member of a mesh with an `active` federation to this one. | Partner card: the non-member card plus `federated_via: <own mesh_id>`. |
 | V-5 | The caller is an admin of a mesh with a `proposed` federation from or to this one. | Non-member card, while the proposal is open. |
-| V-6 | The caller presents a valid invite secret to the invite preview or join route (§5.3). | Non-member card plus the invite's `role` and `note`, for that response only. |
+| V-6 | The caller presents a valid invite secret to the invite preview or join route (§5.3). | Non-member card plus the invite's `role` and `note`, and for an invite with `grants` who invites and what the grants say (§26.21), for that response only. |
 
 `GET /meshes` lists V-1, V-2 and V-4 meshes. V-3, V-5 and V-6 meshes are reachable by id or link only.
 
@@ -2458,7 +2521,8 @@ says, once, what the agent can read with it, and that removing the cell doesn't 
   person's desktop session. An agent that can drive a browser the person is signed in to (the same OS user's
   browser, or one it starts with that profile) can complete confirm intents and other browser-only steps (H, §4.1)
   as the person (§17.1). Where this document says a change "needs the browser", that is a step such an agent can
-  take; it is no boundary against it.
+  take; it is no boundary against it. The same holds for the question on the computer (§20.19): an agent that controls
+  the desktop can answer it.
 - **What it can't do on a plain `--mesh` launch with no sign-in saved on the host and no signed-in browser the
   agent can drive** (only there; a `--cell` launch that keeps no sign-ins gets the same list, plus the
   cell-key exception below; a `--cell` launch that keeps sign-ins, a host where the person ran `a4sx login`, or a
@@ -2472,7 +2536,8 @@ says, once, what the agent can read with it, and that removing the cell doesn't 
   - It can't do anything that needs H, unless it can drive a signed-in browser (above).
 - **Receiving proxies still apply the inbound gate.** Every peer proxy enforces it on everything it receives:
   token signature, PoP pin, `aud` and the link rule, revocation, and membership (§4.8, §8.5). An admin can revoke
-  the key and its instances within ≤60 s. So C-4's inbound gate holds at the receiving proxies (where those run in
+  the key and its instances within the §4.7 bound. So C-4's inbound gate holds at the receiving proxies (where those
+  run in
   reduced isolation, their own agents can change them too); the outbound policy of that host's sessions in that mesh
   is advisory.
 
@@ -2633,7 +2698,7 @@ proxies can find and reach each other. It never merges memberships, roles or set
   any time."
 - Protocol warning: "«A» uses {protocol A} and «B» uses {protocol B}. Their sessions may not understand each other."
 - End: "End the connection between «A» and «B»? Sessions in the two meshes will be disconnected from each other
-  within a minute. To connect again, an admin has to send a new request."
+  within about a minute. To connect again, an admin has to send a new request."
 
 ### 10.3 The link token
 
@@ -2648,7 +2713,8 @@ The `epoch` is bumped when either mesh changes its `protocol` or `protocol_versi
 federation's state. A protocol change notifies the other side's owner and admins. If it creates a mismatch the
 link didn't have (§10.2), the federation becomes `paused` until an admin of the other side, signed in,
 acknowledges it again (`POST …/accept {acknowledge_protocol_mismatch: true}` on the paused link). The new epoch appears in both meshes' revocation lists (`feds`) and in new link tokens. A link
-token with an older epoch fails §4.8 step 7 once the new list has propagated (≤60 s), and its holder fetches a new
+token with an older epoch fails §4.8 step 7 once the new list has propagated (the §4.7 bound), and its holder fetches
+a new
 one.
 
 ### 10.5 Cross-mesh discovery and connection
@@ -2669,7 +2735,7 @@ one.
   erasing or merging away either mesh ends it too (`end_reason`), and so does the purge of an archived mesh.
   Archiving only **pauses** it (§2.9); a restore resumes it with a new `epoch`.
 - The `fed_id` enters **both** meshes' revocation lists and leaves both lists' `feds`. Every proxy closes the
-  cross-mesh links and refuses cross-mesh messages within **≤60 s** (§4.7). Pending rendezvous across it are
+  cross-mesh links and refuses cross-mesh messages within the §4.7 bound. Pending rendezvous across it are
   cancelled. Link tokens (≤10 min) cap the window even if a proxy misses a poll; a proxy without a fresh list for
   15 minutes fails closed.
 - An ended federation can't be reopened; reconnecting takes a new proposal and a new `fed_id`.
@@ -2769,7 +2835,8 @@ While a merge is `proposed` or `confirmed`, **only these** operations succeed on
 
 - removing, suspending or demoting a member; a member leaving;
 - revoking an instance; a member registering, or deleting, their own instances;
-- revoking an invite; denying a join request; a requester withdrawing their own request;
+- revoking an invite (its waiting grants go with it, §26.21); denying a join request; a requester withdrawing their
+  own request;
 - detaching a workspace link; setting a link's `discoverable` or `open_join` to `false`;
 - `PATCH` to `visibility: private`, `join_policy: invite` or `owner_display: false`;
 - ending a federation other than the merging one;
@@ -2822,7 +2889,7 @@ among that owner's meshes, otherwise their confirmation answers `409 name_taken`
 |---|---|
 | Members | Moved with the mapped roles, minus exclusions; `joined_via: merge:<merge_id>`; `joined_at` kept; `admin_since` per §11.4. |
 | Instances | Re-registered in the result with the **same key** (so the same mesh aid), a new `instance_id`, and the **same `registered_by`**, so a later key revocation still cascades. The old instances are revoked. |
-| Pending invites and join requests | Cancelled; holders and requesters get a notice. |
+| Pending invites and join requests | Cancelled; holders and requesters get a notice. An invite's `grants`, waiting ones included, go with it (§26.21). |
 | Workspace links | **Not carried over.** For each, the registry creates a **re-offered** link to the result in `pending_both`, with `discoverable: false` and `open_join: false`. It becomes active only after the result's **owner** and the workspace's admin both confirm (H), and expires after 14 days. `open_join` is never carried over. |
 | Other federations | Ended (`end_reason: merged`). In `new` mode this applies to both meshes. |
 | The merging federation | Becomes `merged`. |
@@ -2941,16 +3008,19 @@ free text, emails or uids.
 | `mesh.transfer.offered` · `.accepted` · `.cancelled` | `transfer_id`, and `to_member_id` (offered, accepted) or `reason` (cancelled, as `cancel_reason`) (§18.6) |
 | `mesh.exported` | — |
 | `mesh.unlisted_link.rotated` | — |
-| `mesh.invite.created` · `.revoked` · `.redeemed` · `.expired` | `invite_id`, `role`, `max_uses`, `bound` (bool) |
+| `mesh.invite.created` · `.revoked` · `.redeemed` · `.expired` | `invite_id`, `role`, `max_uses`, `bound` (bool); `grants` (the number of entries) for an invite with grants (§26.21) |
+| `mesh.invite.grants_held` · `.grants_released` (§26.21) | `invite_id`; `reason` for `held`; `change_id` and `released` (a count) for `released` |
 | `mesh.request.created` · `.approved` · `.denied` · `.withdrawn` · `.expired` | `request_id`, `member_id?` |
 | `mesh.member.joined` · `.left` · `.removed` · `.suspended` · `.unsuspended` · `.role_changed` | `member_id`, `joined_via` / `role_from`, `role_to` |
 | `mesh.instance.registered` · `.revoked` | `instance_id`, `member_id`, `registered_by.kind`; `pending` (bool, always present) on `registered` |
 | `mesh.instance.renamed` | `instance_id`, `member_id` (never the old or new name) |
 | `mesh.instance.tags_changed` (§25.3) | `instance_id`, `member_id`, `change_id`, `added`, `removed` (counts only; the tag values are in the policy change log, §25.5) |
-| `mesh.policy.saved` (§26.9) | `change_id`, `version`, `kind` (`grants` · `rollback` · `mode`), `widening` (bool), `gained`, `lost` (pair counts only; never a rule, group name or cell) |
+| `mesh.policy.saved` (§26.9) | `change_id`, `version`, `kind` (`grants` · `rollback` · `mode` · `invite`), `invite_id` (for `invite`), `widening` (bool), `gained`, `lost` (pair counts only; never a rule, group name or cell) |
 | `mesh.instance.attended_changed` (§26.7) | `instance_id`, `member_id`, `attended` (bool), `reason` (`marked` · `unmarked` · `relaunched` · `launch_mode` · `profile_bypass`) |
 | `mesh.instance.approved` · `.denied` | `instance_id`, `member_id` |
 | `mesh.precode.created` · `.redeemed` | `precode_id`; `key_id` for `redeemed` (never the code) |
+| `mesh.introduction.proposed` · `.live` · `.not_accepted` · `.ended` (§26.22) | `intro_id`; `a`, `b` (instance ids) for `proposed`; never the reason |
+| `mesh.connect_offer.created` · `.used` · `.ended` (§20.18) | `offer_ref`; `claim_ref` for `used`; `reason` (`expired` · `wrong_codes`) for `ended` |
 | `mesh.workspace.link_requested` · `.linked` · `.updated` · `.unlinked` | `link_id`, `tenant_id`, `side`, `fields` |
 | `mesh.federation.proposed` · `.accepted` · `.declined` · `.expired` · `.ended` | `fed_id`, `peer_mesh_id`, `end_reason?` (logged in both meshes) |
 | `mesh.federation.paused` · `.resumed` (§10.7) | `fed_id`, `peer_mesh_id`, `reason` (`archived` · `restored` · `protocol_mismatch` · `protocol_match` · `acknowledged`) (logged in both meshes) |
@@ -2982,7 +3052,9 @@ implementation MUST NOT keep an object longer than its row says.
 | `left` / `removed` member rows | 30 days after the change. |
 | Removal markers (§2.2) | For the life of the mesh; dropped on the person's account erasure or when lifted. |
 | Revoked instances | 30 days after revocation (the revocation entry outlives none of its tokens). |
-| Invites: revoked, expired, used up | 30 days after reaching that status. |
+| Invites: revoked, expired, used up | 30 days after reaching that status. Grants of an invite that still wait (§26.21) go with its row. |
+| Introductions (§26.22) | While open; 31 days after they ended, were declined or lapsed; with the mesh's tombstone. |
+| Connect offers (§20.18) | 24 hours after they ended (used, expired, or ended by wrong codes). |
 | Join requests: approved, denied, withdrawn, expired | 30 days. |
 | Workspace links: detached or expired | 30 days. |
 | Federations: declined, expired, ended | 30 days. Their `fed` revocation entries follow the revocation-entry row. |
@@ -3012,7 +3084,7 @@ implementation MUST NOT keep an object longer than its row says.
 When a person's account is erased:
 
 - Every member row of theirs is removed, every instance of theirs revoked (revocation entries written, so proxies
-  refuse them within ≤60 s), and their pending requests and bound invites deleted.
+  refuse them within the §4.7 bound), and their pending requests and bound invites deleted.
 - Every internal field that names them is scrubbed, so the uid no longer appears in the registry's objects:
   - `confirmed_mesh_side_by` and `confirmed_workspace_side_by` on links;
   - `proposed_by` and `accepted_by` on federations;
@@ -3022,6 +3094,10 @@ When a person's account is erased:
   - their rows in any merge preview;
   - transfer records;
   - removal markers.
+- Their introductions (§26.22) end; the rows keep pseudonymous ids and the hub's reason until they are dropped (§12.3).
+- Their connect offers are deleted (§20.18). Grants of an invite that wait for them (§26.21) are dropped. An invite they
+  confirmed keeps the pseudonymous `confirmed_by`, like `created_by`; its grants are no longer added at a join, because
+  its confirmer may no longer loosen (§26.21).
 - Pending transfers to or from them are cancelled.
 - Events keep the pseudonymous `member_id`, which is still personal data; they carry no other identifier of the
   person, so nothing else is removed from them.
@@ -3053,10 +3129,12 @@ Erasing a workspace never deletes a mesh and removes no members: its links becom
 
 - **Owner export** (`GET /meshes/{mesh_id}/export`, owner session): the card and settings; members (`member_id`,
   `uid_h`, display name, role, status, `joined_via`, `joined_at`); instances (`instance_id`, `aid`, name, status,
-  dates, `pop_spki_s256` but no key material); invites (without secrets); join requests; workspace links;
+  dates, `pop_spki_s256` but no key material); invites (without secrets, with their `grants`, `confirmed_by` and
+  `grants_state`); join requests; workspace links;
   federations (partner `mesh_id` and name); merges; and the mesh's events. Logged as `mesh.exported`.
 - **Account export**: each person's own memberships (mesh id and name, role, status, `joined_at`), their own
-  instances (with `os` and `client_version`) and their own requests.
+  instances (with `os` and `client_version`), their own requests, and their connect offers (`offer_id`, `mesh_id`,
+  `status`, `created_at`; §20.9).
 - Neither export contains tokens, secrets, invite or unlisted-link values, endpoints, candidates, peer records,
   other people's uids or emails.
 
@@ -3096,6 +3174,7 @@ The size caps are part of the protocol:
 | Request body of `POST /me/mesh/human/handoff/reply` (§34.17.2; not served in this version) | 16 KiB + 256 bytes (16 640), its `reply` at most 16 KiB as compact JSON |
 | Request body of `POST …/human` (`{"root": …}`) and `POST …/human/{instance_id}/chain` (`{"record": …}`) | 16 KiB (one record ≤ 12 KiB as JCS, §34.15.6) |
 | `name` | 64 |
+| `grants` of an invite (§26.21) | 8 entries; `max_uses` × the sum of the entries' directions (`both` counts 2) ≤ 100 |
 | `description` · join `message` | 280 |
 | `note` (invite) · `reason` (archiving a mesh, denying a join request) | 140 |
 | a federation's `note`; `reason` (declining or ending a federation) | 280 |
@@ -3117,6 +3196,10 @@ per mesh); their values are not part of this protocol. Over any of them it MUST 
 any particular value. These rules are part of the protocol:
 
 - one pending join request per person per mesh (`409 join_pending`);
+- at most 5 open connect offers per account (`429 rate_limited`), at most 3 waiting claims per offer (`429
+  connect_offer_claim_limit`), and 5 wrong codes end an offer (§20.18);
+- matching a code to a connect offer is limited per account and MUST NOT be limited per IP address, since a whole office
+  can share one (§20.18);
 - one long-poll per instance per route (`peers`, `revocations`, `rendezvous`): a new one ends the older at once with
   an empty answer;
 - one relay listen connection per instance: a newer one replaces the older (§24.2);
@@ -3142,7 +3225,7 @@ away).
 | console: `REGISTRY_MESH_CONSOLE` | §17: the console routes, the presence fields of §17.5, accepting and serving `os` / `client_version`. | `REGISTRY_MESH` | Every console route answers the unknown-path `404` before any credential is checked, for every method (HEAD and OPTIONS included). `os` and `client_version` are unknown registration fields (`400 bad_field`) and are left out of every answer; values already stored are kept. No presence field is served. The cell-approval routes (approve, deny, `instance-approval`, §17.11) answer like unknown paths too; a mesh whose `instance_approval` is `admins` keeps landing new cells `pending`. |
 | pairing-codes: `REGISTRY_MESH_PRECODES` | §17.12: creating and redeeming pairing codes. | `REGISTRY_MESH_CONSOLE` and `REGISTRY_MESH_SCOPES` (a code mints a mesh key) | Both code routes answer the unknown-path `404` before any credential is checked. Keys minted by codes keep working, and their cells keep landing `pending`. |
 | cell-first: `REGISTRY_MESH_CELL_FIRST` (§19) | Creating and redeeming cells; with `REGISTRY_MESH_HOST_PAIRING` off, the cell-first instance-capable rule (§19.6). Default off (opt-in). | `REGISTRY_MESH` and `REGISTRY_MESH_SCOPES` (a code mints a mesh key) | Both cell routes answer the unknown-path `404` before any credential is checked, and pairing / mesh-pinned keys register new instances as in §4.2. Cell-pinned keys stay limited to their one cell, and reserved cells keep their status and cascades; their expiry (§19.2) pauses and runs on the first sweep once the flag is on again (the retention backstop still drops an unredeemed one 30 days after it would have expired). |
-| cell-claim: `REGISTRY_MESH_CELL_CLAIM` (§20) | Cell claims (browser-approved cells: start, poll, the claim page, approve, deny) and standalone cells (attach, remove, their rows in the cell list, §17.4). | `REGISTRY_MESH_CELL_FIRST` (so `REGISTRY_MESH` and `REGISTRY_MESH_SCOPES`: a claim mints a cell-pinned key) | All eight §20 routes answer the unknown-path `404` before any credential is checked, for every method (HEAD and OPTIONS included). A claim can't be started, answered or collected; the cell list (§17.4) lists no standalone cell; the claim expiry sweep pauses. Keys already collected keep their limits (a standalone key still reaches nothing), standalone cells keep their status and cascades, and retention still drops ended claims. |
+| cell-claim: `REGISTRY_MESH_CELL_CLAIM` (§20) | Cell claims (browser-approved cells: start, poll, the claim page, approve, deny) and standalone cells (attach, remove, their rows in the cell list, §17.4). | `REGISTRY_MESH_CELL_FIRST` (so `REGISTRY_MESH` and `REGISTRY_MESH_SCOPES`: a claim mints a cell-pinned key) | All §20 routes answer the unknown-path `404` before any credential is checked, for every method (HEAD and OPTIONS included). A claim can't be started, answered or collected; the cell list (§17.4) lists no standalone cell; the claim expiry sweep pauses. Keys already collected keep their limits (a standalone key still reaches nothing), standalone cells keep their status and cascades, and retention still drops ended claims. |
 | provisioning-tokens: `REGISTRY_MESH_PROVISION_TOKENS` (§29) | Cell provisioning tokens: issuing, listing and revoking them (`…/provisioning-tokens`) and `POST /meshes/cells/provision`. Default off. | `REGISTRY_MESH_CELL_FIRST` (a provisioned cell is a cell-first cell) | Every provisioning-token route answers the unknown-path `404` before any credential is read, for every method. A provisioning token is refused on every other route whatever the flag says (`403 provisioning_token_not_allowed`, §29.2). |
 | cell-model-access: `REGISTRY_MESH_CELL_ROUTER` (§21) | Cell model access (deployment-specific, §21): `POST /meshes/cells/self/router-token`. | `REGISTRY_MESH_CELL_FIRST` (so `REGISTRY_MESH` and `REGISTRY_MESH_SCOPES`: only a cell key mints) | The route answers the unknown-path `404` before any credential is checked, for every method. Nothing else changes. |
 | host-pairing: `REGISTRY_MESH_HOST_PAIRING` (§19.6) | Whether pairing keys and mesh-pinned keys stay instance-capable while `REGISTRY_MESH_CELL_FIRST` is on. **Default on**. | — (it has an effect only while `REGISTRY_MESH_CELL_FIRST` is on) | Strict mode: while `REGISTRY_MESH_CELL_FIRST` is on, only cell-pinned keys register new instances (§19.6). With cell-first off, this flag changes nothing. |
@@ -3161,6 +3244,10 @@ away).
 | pause: `REGISTRY_MESH_PAUSE` (§35) | The per-cell pause: `PUT /me/mesh/cells/{instance_id}/pause` and every check of §35.3. | `REGISTRY_MESH_CONSOLE` | The route answers the unknown-path `404`; a stored `paused` is inert (kept, ignored by every check, in force again once the flag is on). Revocation entries already written run out as usual (§4.7). |
 | condition: `REGISTRY_MESH_CELL_CONDITION` (§42) | A cell's condition: the optional `condition` field of `PUT …/peers/self`, its `accepts` entry, and the field on the rows of §42.4. | `REGISTRY_MESH_DASHBOARD` | `condition` is an unknown field (`400 bad_field`), `accepts` doesn't list it and no answer carries it. Conditions already kept stop being read and are removed within their 7 days (§42.5). |
 | cell-instructors: `REGISTRY_MESH_CELL_INSTRUCTORS` (§20.16, §34.20, v0.12.28) | Generalised `instructors` on any cell (`PUT /me/mesh/cells/{instance_id}/instructors`), top-level `instructors` in `/peers` for non-provisioned cells, and claim-time `own_cells`, `run_on_its_own`, `instructors` and `bootstrap_nonce` (§20.4, §20.5). **Default off.** | `REGISTRY_MESH_CONSOLE` (and `REGISTRY_MESH_CELL_CLAIM` for §20 claim fields) | `PUT /me/mesh/cells/{instance_id}/instructors` keeps its v0.12.27 scope (provisioned unattended cells only, §29.2); `run_on_its_own` and `instructors` on `POST /me/mesh/claims/{claim_id}/approve` answer `400 bad_field`; no `own_cells` or `bootstrap_nonce` is served. |
+| claim-local-yes: `REGISTRY_MESH_CLAIM_LOCAL_YES` (§20.19, v0.12.39) | The question on the computer for the attach of a running session: `local_yes` on `POST /meshes/cells/claim`, the claim state `awaiting_local_yes`, `POST /meshes/cells/claim/{claim_id}/collect`, and the additions to `landing`. **Default off.** | `REGISTRY_MESH_CELL_CLAIM` | `local_yes` is an unknown field (`400 bad_field`, `details.field: "local_yes"`) and the collect route answers the unknown-path `404` before anything is read. A claim started while the flag was on can't be collected while it is off (its poll answers `pending` or `awaiting_local_yes`, never a key) and runs out as usual. Every other claim behaves exactly as in v0.12.38. |
+| connect-offers: `REGISTRY_MESH_CONNECT_OFFERS` (§20.18, v0.12.39) | Connect offers: `POST /me/mesh/connect-offers`, `…/{offer_id}/match`, `offer_id` on `POST /meshes/cells/claim`, and `connect_offers` in the cell list (§20.7). **Default off.** | `REGISTRY_MESH_CLAIM_LOCAL_YES` | Both routes answer the unknown-path `404` before any credential is read; `offer_id` is an unknown field (`400 bad_field`, `details.field: "offer_id"`); no answer carries an offer field. A waiting claim that carries an offer can't be approved (`410 claim_expired`). Every other claim is unchanged. |
+| invite-grants: `REGISTRY_MESH_INVITE_GRANTS` (§26.21, v0.12.39) | Invites that carry access rules: `grants` on `POST /meshes/{mesh_id}/invites`, the additions to the invite list, preview and join, `…/release-grants`, `GET` and `POST /me/mesh/cells/{instance_id}/first-contact`, and `first_contact` on the claim page and its approve. **Default off.** | `REGISTRY_MESH_GRANTS` | `grants` on an invite and `first_contact` are unknown fields (`400 bad_field`); the three routes answer the unknown-path `404`; no answer carries the fields. An invite made with grants while the flag was on still admits its person, but adds no rule: its grants wait (`on_hold`, `flag_off`) until the flag is on again and an admin releases them. Grants already added are ordinary grants and stay. |
+| hub: `REGISTRY_MESH_HUB` (§26.22, v0.12.39) | The hub extension: `hub` and `introductions` in the grants document, `role:hub` and `role:member`, the hub layer, and the introduction routes. **Default off.** | `REGISTRY_MESH_GRANTS` | A document with `hub` or `introductions` is refused (`400 bad_policy`, `unknown_field`), one with `role:` too (`unknown_identity`); the introduction routes answer the unknown-path `404`. A stored document keeps them and is read closed: no hub layer, no introduction, `role:` in a grant matches nothing and in a deny every live cell. |
 | cell-billing-account: `REGISTRY_MESH_CELL_BILLING_ACCOUNT` (Appendix A, Phase 2, v0.12.28) | Optional per-cell owner-only `billing_account` reporting (`PUT /me/mesh/cells/{instance_id}/billing-account-reporting`, allow-listed self-report fields, and `/me/mesh/cells` display). **Default off.** | `REGISTRY_MESH_CONSOLE` | The route answers the unknown-path `404` before any credential is read; `billing_account` is refused (`400 bad_field`); nothing is stored or returned on `/me/...`. |
 
 Every new flag defaults **off**; turning any flag on is strictly the owner's decision.
@@ -3169,8 +3256,9 @@ Every new flag defaults **off**; turning any flag on is strictly the owner's dec
 caller the mesh flag then reads as off for that request, so it gets exactly the flag-off behaviour of the whole
 family: every mesh route answers the unknown-path `404` before any auth check, no mesh scope is offered and no mesh
 field is served. The caller is the account behind the request's credential (a session, a library or mesh key, cell
-keys included). A request with no credential reaches only the credential-less mesh routes (claim start and poll,
-§20.3 / §20.5; the pairing-code and cell-code redemptions, §17.12 / §19.4; the JWKS); a redemption whose code belongs
+keys included). A request with no credential reaches only the credential-less mesh routes (claim start, poll and collect,
+§20.3 / §20.5 / §20.19; the pairing-code and cell-code redemptions, §17.12 / §19.4; the JWKS); a redemption whose code
+belongs
 to an account that isn't listed answers as an unknown path. The rendezvous echo listener (§9) has no account; it
 stays controlled by the mesh and rendezvous flags alone. Where a deployment applies limits (§27), they fail closed.
 
@@ -3217,6 +3305,11 @@ stays controlled by the mesh and rendezvous flags alone. Where a deployment appl
     to `rules` (§26.5); a client that ignores the new card fields of §26 is unaffected; preset meshes are unchanged;
   - proxies that don't know human cells ignore human records and the receipt details `person` and `person_stop`; a
     paused cell's proxy is refused like any other (`403 cell_paused`, and the revocation entry, §35);
+  - a client sends `local_yes` and `offer_id` (§20.18, §20.19) only to a registry that advertises v0.12.39 or later; a
+    client that sends neither gets §20 unchanged, and a registry that doesn't know them, or has their flags off, refuses
+    them with `400 bad_field`, so neither side ever believes in a question that isn't asked;
+  - a client that ignores `grants` on an invite's preview (§26.21) shows the join text without the rules and joins as
+    before; an admin's client that doesn't know them keeps making invites without them;
   - a client that ignores unknown fields and sealed bodies (§34.6.5) sees no difference from the human cell's later
     additions (the handoff routes, `decision_result`, the `why` field on removed peer entries).
 - **The sealed frame** of the human cell is versioned on its own (`v: 1`, `a4sx-mesh-sealed/1`): changing its suite
@@ -3270,7 +3363,8 @@ browser can still click Confirm.
 `role: admin` from an H doesn't create the invite directly: after every other check it answers
 `202 {intent_id, confirm_url, expires_at}` (the identical pending intent again on a repeat), and the invite is
 created only when the person confirms on the confirm page with the typed mesh name (§4.9). Other credentials get
-`409 needs_signin` with the intent; member invites from an H stay direct (`201`). A client that doesn't know this
+`409 needs_signin` with the intent; member invites without `grants` from an H stay direct (`201`), and an invite with
+`grants` takes the confirm page for every role (§26.21). A client that doesn't know this
 answer treats the `202` as "open `confirm_url`".
 
 ### 17.2 The flag
@@ -4002,10 +4096,14 @@ link and a short code; the person, signed in, opens the link and chooses what ha
 one of their meshes**, **create a new mesh with it**, or **keep it standalone** (no mesh yet). The command line then
 receives the cell-pinned key (§19.5) and starts.
 
-This section adds a store kind (`claim`), eight routes, one instance shape (the standalone cell, §20.6), one key
-shape (the standalone cell key), four error codes and five events; it changes the meaning of nothing in §1–§19. The paths that skip the claim stay exactly as they are: `--cell <stored name>` (a cell
+This section adds a store kind (`claim`), its routes (§20.8), one instance shape (the standalone cell, §20.6), one key
+shape (the standalone cell key), its error codes (§20.12) and events (§20.11); it changes the meaning of nothing in
+§1–§19. The paths that skip the claim stay exactly as they are: `--cell <stored name>` (a cell
 key already stored on the host), `--cell -` (a console cell code, §19.4) and host pairing (`mesh pair`, §19.6).
 
+Since v0.12.39 a session that **already runs** can be attached with one paste, starting from the mesh page: a **connect
+offer** (§20.18). Every attach of a running session, by offer or by link, asks the person **on the computer** before any
+key exists (§20.19). Both sit behind their own flags (§15).
 
 ### 20.1 The flow
 
@@ -4020,7 +4118,9 @@ key already stored on the host), `--cell -` (a console cell code, §19.4) and ho
    hours (H, §1.5); denying (`…/deny`) any sign-in (S) and no code.
 3. **Collect.** The CLI polls `GET /meshes/cells/claim/{claim_id}` (§20.5) with the poll secret in a header. The
    first poll after the approval receives the key and `landing` (the mesh, or standalone, and who approved it), so
-   the CLI can show where the cell landed and confirm before it launches; `denied` and `expired` are final answers.
+   the CLI can show where the cell landed and confirm before it launches; `denied` and `expired` are final answers. A
+   claim that attaches a running session has one step in between: the poll answers `awaiting_local_yes` with the landing
+   and no key, and the client collects only after the person's yes on that computer (§20.19).
 
 ### 20.2 The claim and its life
 
@@ -4029,19 +4129,22 @@ secret), the SHA-256 of the **normalised** user code (letters and digits only, u
 which appears only in the start answer and on the person's terminal), the self-reported `name`, `os`, `client_version` and `label` (each validated, §20.3), the
 self-reported `host` and `platform` and the server-recorded `observed_ip` (§20.15), the optional self-reported `target`
 display metadata (held only while `pending` and deleted at approval, refusal or expiry, §20.17), the
-status, and once answered the deciding account (internal), the `choice`, the `mesh_id` (null for standalone) and the
+status, `local_yes` (§20.19) and the connect offer it came with (`offer_id`, §20.18; internal) where the start named
+them, and once answered the deciding account (internal), the `choice`, the `mesh_id` (null for standalone) and the
 `instance_id`.
 
 | Status | Meaning | Next |
 |---|---|---|
-| `pending` | Waiting for the browser. | `approved` · `denied` (declined, or the 5th wrong user code) · `expired` (10 minutes after the start) |
-| `approved` | The cell is reserved (§20.4) and bound to the claim. | `collected` (the first poll) · `denied` (the cell went away first, §20.5) · `expired` (not collected within 10 minutes after the claim's expiry) |
+| `pending` | Waiting for the browser. | `approved` · `denied` (declined, the 5th wrong user code, or its connect offer ended or was used by another claim, §20.18) · `expired` (10 minutes after the start; with an offer never later than the offer's end) |
+| `approved` | The cell is reserved (§20.4) and bound to the claim. | `collected` (the first poll) · with `local_yes`, `awaiting_local_yes` (the first poll, §20.19) · `denied` (the cell went away first, §20.5) · `expired` (not collected within 10 minutes after the claim's expiry) |
+| `awaiting_local_yes` | §20.19: only for a claim started with `local_yes`. The client knows where the cell would land and asks the person on the computer. No key exists. | `collected` (the client collects after the yes) · `denied` (the person said No on the computer, or the cell went away first) · `expired` (as `approved`) |
 | `collected` | The key was handed out. Final. | — |
 | `denied` | The person declined, or the cell went away before collection. Final. | — |
 | `expired` | Final. | — |
 
 - A claim can be **approved** until its `expires_at` (10 minutes after the start) and an approved claim
-  **collected** until 10 minutes after that. A stored status that ran out reads `expired` at once and is written
+  **collected** until 10 minutes after that, `awaiting_local_yes` included. A stored status that ran out reads
+  `expired` at once and is written
   so (with `mesh.cell.claim.expired`, once) by the next poll, page read, start or retention pass.
 - **Single use:** approving and denying move the claim out of `pending` in the same synchronous step as their checks
   and writes; two racing approvals create exactly one cell, the other gets `409 claim_used`. Collecting moves it to
@@ -4058,9 +4161,12 @@ Body (every field optional): `{"name": "<cell name>", "os": "linux" | "wsl" | "w
 `400 bad_field`, `reason: reserved`); `label` is scrubbed free text, ≤80 (§19.4; default "a4sx cell key"); any other
 field `400 bad_field`. An `Authorization` header is ignored.
 
+- Two more optional fields, each behind its own flag: `local_yes` (`true`, §20.19) and `offer_id` (§20.18). While its
+  flag is off a field is unknown (`400 bad_field`).
 - **Order:** the flag → the per-IP limit (`429`; every start counts, refused ones too; a network that already has
-  its cap of pending claims gets `429 claim_ip_limit`) → the body (`400`) → a
-  cap on all claims waiting at once (`429 rate_limited` with `Retry-After`) → the claim.
+  its cap of pending claims gets `429 claim_ip_limit`) → the body (`400`) → the connect offer, if named (§20.18: `404
+  connect_offer_not_found` · `410 connect_offer_expired` · `409 connect_offer_used` · `429 connect_offer_claim_limit`)
+  → a cap on all claims waiting at once (`429 rate_limited` with `Retry-After`) → the claim.
 - **Answer** `201 {"claim_id", "user_code", "verification_url", "poll_secret", "expires_in": 600, "expires_at"}` (the
   `host` / `platform` fields: §20.15; the optional `target` object: §20.17; the answer carries no
   `verification_url_complete`, §20.15).
@@ -4089,7 +4195,10 @@ that started the claim (a start has none); it does show the address the start ca
   the user code: the page asks the person to type the code their terminal shows (approve checks it), so a claim
   link alone is not enough to approve. While the cell-model-access flag is on the answer also holds
   `launch_profiles` (§20.14): the reader's own launch profiles.
-- any other status: `{"claim_id", "status", "created_at", "expires_at"}` (`collected` reads `approved`), plus, for
+- With a connect offer (§20.18): only the offer's account reads the claim, `choices` is `["existing"]` and `meshes`
+  holds the offer's mesh only.
+- any other status: `{"claim_id", "status", "created_at", "expires_at"}` (`collected` reads `approved`;
+  `awaiting_local_yes` reads as itself to the person who approved it and `approved` to everyone else), plus, for
   the person who approved it, `result: {"choice", "mesh_id", "instance_id", "collected"}`.
 - An unknown or dropped claim: `404 claim_not_found`.
 
@@ -4118,6 +4227,10 @@ overrides the self-reported name (§19.1 rules, `details.field: "cell_name"`); w
   - `standalone`: the name unique among the person's live standalone cells (`409 cell_name_taken`);
   → the cell-creation cap (`429`, §19.10: claimed cells count) → **H** (`409 needs_signin` with
   `details.reason`; no confirm intent, because this page is already the browser) → the write.
+- **With a connect offer** (§20.18) the claim's checks also cover the offer: its account, `choice: "existing"`, exactly
+  its mesh, and the offer still open. The approval uses the offer up.
+- **First contact** (§26.21): while the invite-grants flag is on, a person who joined through an invite with grants can
+  let the invite's cells message this new cell first (`first_contact`).
 - **The write** (one transaction): `existing` reserves a cell in that mesh for the person's member row
   (`created_by_admin` = the approver's role now, §19.7); `new` creates the mesh with the approver as owner (its
   owner member row) and the cell in it; `standalone` creates a standalone cell (§20.6). The cell is `reserved`,
@@ -4141,10 +4254,13 @@ count as failures for the per-IP failure limit. An `Authorization` header is ign
 - **Order:** the flag → the limits (`429`: per IP and per claim, and the per-IP failure limit) → the claim and its
   secret (`404`) → the status.
 - `pending`: `202 {"status": "pending", "expires_at"}`.
+- A claim started with `local_yes` (§20.19): from the approval on, the poll answers `200 {"status":
+  "awaiting_local_yes", "landing", "expires_at"}` and never a key; the key comes only from the collect route.
 - `denied`, `expired`: `200 {"status": "denied"}` / `200 {"status": "expired"}`. Final.
 - `collected` (the key was already handed out): `200 {"status": "collected", "landing"}`. Final; the key is never
   shown again.
-- `approved`: the collection. The cell must still be `reserved` without a key and still the approver's (their
+- `approved` (a claim without `local_yes`): the collection. The cell must still be `reserved` without a key and still
+  the approver's (their
   active membership of an active mesh, or their standalone cell); else the claim ends `denied` (`mesh.cell.claim.denied
   {claim_ref, reason: "cell_gone"}`) and the answer is `200 {"status": "denied"}`. A merge pending on the mesh
   answers `409 merge_pending` (collect after it; nothing is spent); the per-account key cap `429 too_many_tokens`
@@ -4160,7 +4276,8 @@ count as failures for the per-IP failure limit. An `Authorization` header is ign
   approving account's display name exactly as the registry shows it to mesh members (§5.0 `display_name`: hidden
   characters as visible markers, cut at 64), or null when the account has none. A **standalone** landing always
   has `approved_by_label: null`: the CLI needs no name there, and it would only tell a phisher's CLI who approved. The CLI SHOULD show it and let the
-  person confirm before it launches (§20.13).
+  person confirm before it launches (§20.13). For the attach of a running session that is not a SHOULD: the client MUST
+  ask as §20.19 says. For a claim with `local_yes`, `landing` also carries `approved_by_handle` and `registry` (§20.19).
 
   The key is the §19.5 cell-pinned key (`{scopes: [mesh:join], meshes: [m], cells: [iid]}`), or for a standalone
   cell the standalone key of §20.6. A failure after the key was stored revokes that key (the claim stays spent);
@@ -4248,7 +4365,10 @@ never do. `machines` is unchanged.
 
 While the cell-first flag is on, the cell list's answer also carries the top-level boolean **`cell_claim`**: whether
 the cell-claim flag is on (whatever the caller), so a client can offer `a4sx launch --cell` only where claims
-work. With cell-first off the answer stays exactly §17.4's (no `cells`, no `cell_claim`).
+work. While the connect-offers flag is on it also carries **`connect_offers: true`**, so a client that shows its own
+mesh page
+offers "Add a running session" only where the registry serves it; absent means it doesn't.
+With cell-first off the answer stays exactly §17.4's (no `cells`, no `cell_claim`, no `connect_offers`).
 
 The claim page (`/meshes/claim`) is served with `Referrer-Policy: no-referrer`, like the invite page: the fragment
 never leaves the browser, and this keeps even the path out of any referer.
@@ -4260,13 +4380,16 @@ never leaves the browser, and this keeps even the path out of any referer.
 | `GET /me/mesh/claims/{claim_id}` | — | — | — |
 | `POST /me/mesh/claims/{claim_id}/approve` | — | — | (H checked by the route; no intent) |
 | `POST /me/mesh/claims/{claim_id}/deny` | — | — | — |
+| `POST /me/mesh/connect-offers` (§20.18) | — | — | — |
+| `POST /me/mesh/connect-offers/{offer_id}/match` (§20.18) | — | — | — |
 | `POST /me/mesh/cells/{instance_id}/attach` | — | — | always (a confirm intent) |
 | `DELETE /me/mesh/cells/{instance_id}` | — | — | — |
 | `POST /meshes/cells/self/revoke` | yes (cell keys only, checked by the route; also on the §19.5 cell list) | — | — |
 | `POST /meshes/cells/self/router-token` (§21) | yes (cell keys only, checked by the route; also on the §19.5 cell list) | — | — |
 | `PATCH /me/mesh/cells/{instance_id}` (§21) | — | — | — |
 
-`POST /meshes/cells/claim` and `GET /meshes/cells/claim/{claim_id}` take no credential and are on no list.
+`POST /meshes/cells/claim`, `GET /meshes/cells/claim/{claim_id}` and `POST /meshes/cells/claim/{claim_id}/collect`
+(§20.19) take no credential and are on no list.
 
 Confirm intent `attach_cell` (method `POST`, route `/me/mesh/cells/{instance_id}/attach`, path parameter
 `instance_id`, params `{mesh_id}`; the intent's mesh is the target). The page shows the cell's name, its
@@ -4277,28 +4400,33 @@ self-reported system and a4sx version, and whether it will wait for an admin. "N
 
 | Addition to | Rule |
 |---|---|
-| §13.1 erasure | The person's standalone cells are **deleted** (their record names the account), counted as instances while live; the claims they approved or denied are deleted, with their `observed_ip`. Their keys are revoked with their other keys. Claims nobody answered name no account and follow retention. The report gains `standalone_cells` and `claims`. |
-| §13.3 export | The account export lists standalone cells among `instances` (`mesh_id: null`, the same fields as reserved cells) and a new section `cell_claims`: `[{claim_id, status, choice, mesh_id, instance_id, created_at, updated_at}]` for the claims the person answered (`collected` reads `approved`). Never the poll secret or its hash, the user code, the self-reported fields (`host`, `platform` and `target` included), `observed_ip` or a key. |
+| §13.1 erasure | The person's standalone cells are **deleted** (their record names the account), counted as instances while live; the claims they approved or denied are deleted, with their `observed_ip`. Their keys are revoked with their other keys. Claims nobody answered name no account and follow retention. Their connect offers (§20.18) are deleted, and waiting claims of those offers end `denied`. The report gains `standalone_cells`, `claims` and `connect_offers`. |
+| §13.3 export | The account export lists standalone cells among `instances` (`mesh_id: null`, the same fields as reserved cells) and a new section `cell_claims`: `[{claim_id, status, choice, mesh_id, instance_id, created_at, updated_at}]` for the claims the person answered (`collected` and `awaiting_local_yes` read `approved`), and a section `connect_offers`: `[{offer_id, mesh_id, status, created_at}]` (§20.18). Never the poll secret or its hash, the user code, the self-reported fields (`host`, `platform` and `target` included), `observed_ip` or a key. |
 
 ### 20.10 Limits (§14) and retention (§12.3)
 
 | Addition to | Rule |
 |---|---|
-| §14 limits | Starting a claim, polling, reading the claim page, approving, denying and attaching are rate-limited (§14): per IP, per claim and per account as the deployment sets them, with a cap on all claims waiting at once. Approving and attaching also count toward cell creation (shared with §19.3) and, for `new`, mesh creation. 5 wrong user codes per claim end it (§20.4). |
-| §12.3 retention | A claim, its `host`, `platform` and `observed_ip` included, is dropped 24 hours after it ended (`collected`, `denied`, `expired`). Any `target` metadata (§20.17) is deleted immediately at approval, refusal or expiry. Its cell follows §19.2; a standalone cell follows the instance rows (a revoked one 30 days after revocation). Only the SHA-256 of a poll secret is ever stored. |
+| §14 limits | Starting a claim, polling, reading the claim page, approving, denying and attaching are rate-limited (§14): per IP, per claim and per account as the deployment sets them, with a cap on all claims waiting at once. Approving and attaching also count toward cell creation (shared with §19.3) and, for `new`, mesh creation. 5 wrong user codes per claim end it (§20.4). Connect offers (§20.18): 15 minutes, at most 5 open per account, at most 3 waiting claims per offer, 5 wrong codes end the offer; making and matching are limited per account, and matching never per address. The collect route (§20.19) shares the poll's limits. |
+| §12.3 retention | A claim, its `host`, `platform` and `observed_ip` included, is dropped 24 hours after it ended (`collected`, `denied`, `expired`). Any `target` metadata (§20.17) is deleted immediately at approval, refusal or expiry. Its cell follows §19.2; a standalone cell follows the instance rows (a revoked one 30 days after revocation). Only the SHA-256 of a poll secret is ever stored. A connect offer is dropped 24 hours after it ended. |
 
 ### 20.11 Events (§12.1)
 
-Ids and enum values only, never a claim id, a poll secret, a user code, a name, a label, `target` fields (§20.17) or a key. `claim_ref` is
+Ids and enum values only, never a claim id, an offer id, a poll secret, a user code, a name, a label, `target` fields
+(§20.17) or a key. `claim_ref` is
 `mcr_` + the first 32 hex of SHA-256(`"a4sx-mesh-claim/1\n" + claim_id`): it lets the events of one claim be
-correlated without the id that opens the claim page.
+correlated without the id that opens the claim page. `offer_ref` is `cor_` + the first 32 hex of
+SHA-256(`"a4sx-mesh-connect-offer/1\n" + offer_id`), for the same reason.
 
 | Event | Payload |
 |---|---|
 | `mesh.cell.claim.started` | `{claim_ref}` (`mesh_id` null) |
 | `mesh.cell.claim.approved` | `{claim_ref, choice, instance_id}` (`mesh_id` the cell's mesh, null for standalone) |
-| `mesh.cell.claim.denied` | `{claim_ref, reason: "denied" \| "cell_gone" \| "code_mismatch" \| "target_unavailable"}` |
+| `mesh.cell.claim.denied` | `{claim_ref, reason: "denied" \| "cell_gone" \| "code_mismatch" \| "target_unavailable" \| "offer_ended" \| "local_no"}` |
 | `mesh.cell.claim.expired` | `{claim_ref}` |
+| `mesh.connect_offer.created` | `{offer_ref}` (`mesh_id` the offer's mesh) |
+| `mesh.connect_offer.used` | `{offer_ref, claim_ref}` |
+| `mesh.connect_offer.ended` | `{offer_ref, reason: "expired" \| "wrong_codes"}` |
 | `mesh.cell.attached` | `{instance_id, member_id}` (`mesh_id` the target) |
 | `mesh.cell.key.self_revoked` | `{instance_id, key_id}` (`mesh_id` the cell's, null for standalone) |
 
@@ -4318,6 +4446,14 @@ correlated without the id that opens the claim page.
 | 409 | `cell_not_standalone` | Attaching or removing (here) the caller's own cell that is already in a mesh. | "This cell is already in a mesh. To use it in another mesh, remove it and add a new cell." |
 | 409 | `target_unavailable` | §20.17: approving a claim with `target_requested: true` whose in-memory `target` is gone (also ends the claim `denied` with `deny_reason: "target_unavailable"`). | "The target session details for this cell request are no longer available. Start it again from your terminal." |
 | 429 | `claim_ip_limit` | §20.3: the client's network already has its cap of pending claims (§6.2). | The §6.2 text. |
+| 404 | `connect_offer_not_found` | §20.18: an unknown or dropped offer; on the match route also an offer of another account. | "That connection offer isn't valid. Start again on the mesh page." |
+| 410 | `connect_offer_expired` | §20.18: an offer past its 15 minutes, or ended by 5 wrong codes. | "This connection offer has ended. Start again on the mesh page." |
+| 409 | `connect_offer_used` | §20.18: an offer whose claim was already approved. | "This connection offer has already been used. Start again on the mesh page." |
+| 429 | `connect_offer_claim_limit` | §20.18: the offer already has 3 waiting claims. `details.retry_after_s` is the time until the oldest of them expires. | "Too many sessions are waiting on this connection offer. Answer one on the mesh page, or start again there." |
+
+On the match route (§20.18) `403 claim_code_mismatch` means that none of the offer's claims has that code
+(`details.attempts_left`; the 5th ends the offer), and `410 claim_expired` / `409 claim_used` that the matching claim
+ran out or was already answered.
 
 Confirm page (§4.9, action `attach_cell`): title "Add the cell «{name}» to «{mesh}»?"; text "The computer that runs
 this cell can then connect to the other sessions of «{mesh}». Its details are self-reported. This can't be undone:
@@ -4325,7 +4461,8 @@ to move the cell later, remove it and add a new one."
 
 ### 20.13 Security notes
 
-- **Phishing:** someone sends a person *their own* claim link; approving it would add the sender's computer to the
+- **Phishing by link:** someone sends a person *their own* claim link; approving it would add the sender's computer to
+  the
   person's mesh. Mitigations: the code must be typed (the page asks for the code the person's own terminal shows
   and warns to approve only a cell they started, so a phisher has to talk them into typing the phisher's code
   too; a code inside a link is never used, §20.15); approving needs H and is single use; the claim lives 10 minutes; the page's self-reported details are
@@ -4338,6 +4475,16 @@ to move the cell later, remove it and add a new one."
   instead) or a log, and the collection answer's `landing` names the mesh and the approver so the CLI can show it
   and ask before launching. Residual risk: anyone who has the claim id can end the claim early with wrong codes; the person then starts a new
   one.
+- **A prepared block (v0.12.39).** Someone gives a person, or that person's agent, a prompt or a command that attaches
+  the person's session to the *sender's* mesh: the sender made the offer (or approves the claim) and only needs the code
+  read back. People in that mesh could then send the session messages it may act on. The question on the computer
+  (§20.19) is the defence: it names the mesh and the approver, defaults to No, and no key exists before the yes. It also
+  stops an agent that starts an attach because a message told it to. **It does not stop an agent that runs as the same
+  user and controls the desktop or can open a terminal of its own** (§8.8 (c)), and it does not stop a person who says yes without reading.
+- **An offer id is not a secret (v0.12.39).** It grants nothing: whoever has it can start claims that name the offer, at
+  most 3 waiting ones, and so keep the person from using that offer; the person then makes a new one. The approval still
+  needs the offer's own account, the typed code and H. No route looks a code up across all claims: the match route
+  searches one offer's claims, for the account that made it.
 - **Holding the key:** the poll secret is known only to the process that started the claim and to whatever can read
   that process (in reduced isolation, the agent of the same OS user, §8.8 (c)), so nobody else can collect the key; the secret
   is hashed at rest, never in a URL, a query, a log or an event, and scrubbed by the shared rule.
@@ -4377,8 +4524,10 @@ says what the binding does.
 
 ### 20.15 The claim page: the typed code and the requesting machine
 
-**The rule (§1.3): the user code is always typed on the claim page** (§20.4, §20.13). There is no one-click
-pre-filled link and no same-computer hand-off. **A host name or system the requester chose is not a phishing
+**The rule (§1.3): the user code is always typed in the browser**: on the claim page (§20.4, §20.13) or, for a claim
+that came with a connect offer, on the mesh page that made the offer (§20.18). There is no one-click pre-filled link. A
+connect offer hands a claim over to that one page and to its one account; it carries no code and approves nothing, and
+the code is typed there all the same. **A host name or system the requester chose is not a phishing
 defence**: anyone who starts a claim can report any name. The defence against a link someone else sent is the typed
 code. A CLI that sends neither of the optional fields below gets everything else of §20 unchanged.
 
@@ -4395,7 +4544,8 @@ code. A CLI that sends neither of the optional fields below gets everything else
   never fills the code from the link**: it **discards** a code it finds in the fragment (clearing the fragment at
   once, as it does the id) and asks for the code typed.
 - **The page read** (§20.4, `pending`) gains `self_reported.host`, `self_reported.platform` and
-  `observed: {"ip", "started_at"}`. The machine's details come **only** from the claim record: never from the
+  `observed: {"ip", "started_at"}` (for a claim with a connect offer also `network_differs`, §20.18). The machine's
+  details come **only** from the claim record: never from the
   link, a query string or the reader. Still never the user code.
 - **The page** asks for the code the person's own terminal shows, as §20.4 says, and shows the host name and system
   (labelled as reported by that machine), the network address and the request time (labelled as recorded by the
@@ -4407,7 +4557,8 @@ code. A CLI that sends neither of the optional fields below gets everything else
   link is never used, so a stranger's link always leads to the typed code: the stranger has to talk the person into
   typing the stranger's code (§20.13). The host name and system are the stranger's own words (labelled so); the
   address and the time are recorded by the server, but they don't identify the person's machine either. The claim's
-  other defences (H, single use, 10 minutes, the landing shown and confirmed on the CLI) are unchanged. An agent on
+  other defences (H, single use, 10 minutes, the landing shown and confirmed on the CLI) are unchanged; for a running
+  session the confirmation on the computer is required (§20.19). An agent on
   the person's computer can start a claim and drive the signed-in browser (§8.8 (c)).
 
 ### 20.16 Browser-authorized remote bootstrap and claim-time `instructors` (normative, v0.12.28)
@@ -4424,7 +4575,10 @@ none of the fields below is accepted or served (`400 bad_field` on unknown appro
   - `run_on_its_own` (boolean, default `false`): the person's explicit browser opt-in (*"Set up to run on its own"*)
     authorizing the remote host's `a4sx` client to perform a one-shot local harness bind without a person present at
     the remote desktop. Non-boolean: `400 bad_field` (`details.field: "run_on_its_own"`). Stored on the claim record
-    and immutable after approval.
+    and immutable after approval. **Never for a running session (v0.12.39):** on a claim started with `local_yes` or an
+    `offer_id` (§20.18, §20.19), `run_on_its_own: true` answers `400 bad_field` (`details.field: "run_on_its_own"`), and
+    a client MUST NOT use the bootstrap below to attach a session that already runs: that always needs the yes on the
+    computer. Otherwise whoever approves the claim could switch the question off on someone else's computer.
   - `instructors` (array of `0..8` `instance_id` strings, default `[]`): validated under §34.20 against the target
     `mesh_id` and the approving account. Non-empty `instructors` with `choice: "new"` or `choice: "standalone"`
     answers `400 bad_field` (`details.field: "instructors"`). Stored on the reserved cell in the same approval
@@ -4539,7 +4693,8 @@ show the person which local session or conversation they are attaching.
     approval path may bypass it.
   - **Exact local binding on claim approval (normative for clients, v0.12.38).** When a client starts a claim with a
     specific `target.conversation_id`, the client/poller MUST record that exact `conversation_id` in its local private
-    claim job and, after browser approval and single-use collection (§20.5), MUST bind the approved cell in
+    claim job and, after browser approval, the yes on the computer (§20.19) and single-use collection (§20.5), MUST
+    bind the approved cell in
     `bindings.json` (§41.I.3, §41.J.4) to **that exact `conversation_id`** (stamped with the Antigravity attach
     harness). Even when `target.pid` and `target.started_at` are omitted on the server side because
     `target.conversation_id` is present, the local client MUST still verify the Antigravity host per §41.J.4 (the
@@ -4567,9 +4722,190 @@ show the person which local session or conversation they are attaching.
   - **No logs, analytics, events, or audit exports.** `target` fields (including `conversation_id`) MUST NEVER be
     written to access logs, application logs, analytics, telemetry, events (§20.11), or account/audit exports (§20.9,
     §13.3).
+  - **With a connect offer (v0.12.39).** The page that reads the claim is the offer's (§20.18); everything above holds.
   - **Visibility.** `target` (including `cwd` and `conversation_id`) is served only on the pending claim read
     `GET /me/mesh/claims/{claim_id}` to a signed-in reader who has the claim id, the same rule as `host` and
     `platform`, and NEVER to other mesh peers or in any list, mesh, admin or member view.
+
+### 20.18 Connect offers: adding a running session from the mesh page (normative, v0.12.39)
+
+Gated by `REGISTRY_MESH_CONNECT_OFFERS` (default **off**, §15), which needs `REGISTRY_MESH_CLAIM_LOCAL_YES` (§20.19).
+While it is off everything here answers as §15 says, and §20 works as before.
+
+**The flow.**
+
+1. On the mesh page the person chooses "Add a running session". The registry makes an **offer**. The page shows either a
+   prompt to paste into the session (where a4sx is installed) or one terminal command (where it isn't, or the person
+   isn't sure). Both carry the offer id.
+2. The client starts a normal claim (§20.3) that names the offer.
+3. a4sx itself shows the 8-character user code. An agent may only repeat it.
+4. The person types the code on the page that is still open, sees the details and approves.
+5. a4sx on that computer asks the person (§20.19). Only their yes collects the key.
+
+**What the page shows (normative).**
+- Neither the prompt nor the command contains a secret. The offer id is none: it grants nothing.
+- A prompt for an agent MUST NOT contain an installer or a web address.
+- The page MUST offer the one-command install for an operating system only if the installer there checks the release
+  signature (§43.3). For any other system it says how to install a4sx first.
+
+**The offer.** `POST /me/mesh/connect-offers` `{"mesh_id"}` (S; every key `403 scope_denied`) → `201 {"offer_id",
+"expires_at"}`.
+- `offer_id` is `cof_` + 32 hex (128 random bits). An offer is open for **15 minutes**. At most **5** open offers per
+  account; a sixth answers `429 rate_limited`, with `details.retry_after_s` the time until the oldest ends.
+- **Order:** the flag → the credential → the limits (`429`) → the body (`400 bad_field`; only `mesh_id`) → the mesh
+  (`404 mesh_not_found`) → an active membership (`403 member_inactive`) → not archived (`409 mesh_archived`) → the merge
+  freeze (`409 merge_pending`).
+- An offer is bound to the account that made it and to that one mesh. It holds `offer_id`, the account (internal),
+  `mesh_id`, its status (`open` · `used` · `ended`), the count of wrong codes and its times.
+- The page SHOULD keep its open offer for the browser tab and use it again after a reload, so that reloading doesn't use
+  up the 5 offers.
+- It is **used up at the approval** of one of its claims, not at a claim's start. Denying a claim leaves it open.
+- It **ends** after its 15 minutes or at the 5th wrong code. When an offer is used up or ends, its other waiting claims
+  end `denied` in the same write (`mesh.cell.claim.denied`, `reason: "offer_ended"`), so their clients stop.
+
+**Starting a claim with an offer** (`POST /meshes/cells/claim`, §20.3): the body also carries `offer_id` and MUST carry
+`local_yes: true` (§20.19; without it `400 bad_field`, `details.field: "local_yes"`). A malformed `offer_id`: `400
+bad_field` (`details.field: "offer_id"`).
+- An unknown offer answers `404 connect_offer_not_found`, one that expired or was ended by wrong codes `410
+  connect_offer_expired`, a used one `409 connect_offer_used`, and one that already has **3** waiting claims `429
+  connect_offer_claim_limit`. Nothing is started.
+- **The client stops then.** After any refusal of a start that named an offer, a `400 bad_field` included, a client MUST
+  NOT start a claim without the offer on its own: that would turn a request bound to one account and one mesh into one
+  that anybody can approve. It says: "Nothing was connected. Start again on the mesh page."
+- The claim's `expires_at` is 10 minutes after its start, or the offer's end if that comes first; `expires_in` says the
+  same.
+- The client SHOULD send `target` (§20.17), so the page can show the tool and the session. It MUST show the user code
+  itself; it MAY print `verification_url` for a person who closed the page, and MUST NOT open it.
+
+**Matching the code.** `POST /me/mesh/connect-offers/{offer_id}/match` `{"user_code"}` (S; every key `403 scope_denied`;
+only the account that made the offer, anyone else `404 connect_offer_not_found`) → `200 {"claim_id"}`.
+- It searches **only this offer's claims**. The code is normalised and compared as in §20.4.
+- The other answers say plainly what happened: no claim of the offer has that code `403 claim_code_mismatch` with
+  `details.attempts_left`; the matching claim ran out `410 claim_expired`; it was already answered `409 claim_used`; the
+  offer itself `410 connect_offer_expired` or `409 connect_offer_used`.
+- Only a code that matches none of the offer's claims counts as wrong. The **5th** wrong code ends the offer (`410
+  connect_offer_expired` from then on). Matching changes nothing else and approves nothing.
+- Calls are limited per account (`429 rate_limited`). There MUST be no limit per IP address on this route: an office
+  shares one address, and one person's typing errors must not block another's.
+- **There is no lookup of a code across all claims**, on this or any other route.
+- **Order:** the flag → the credential → the per-account limit → the body (`400 bad_field`) → the offer → the code.
+
+**Reading, approving and denying a claim that has an offer** (§20.4). Only the offer's account may: every other account
+gets `404 claim_not_found` on the read, on the approve and on the deny, whatever it knows.
+- The approve body's `choice` MUST be `existing` and its `mesh_id` exactly the offer's mesh (`400 bad_field`,
+  `details.field: "choice"` or `"mesh_id"`). The membership and the mesh's state are checked again, and the offer must
+  still be open (`410 connect_offer_expired` · `409 connect_offer_used`).
+- Everything else of §20.4 stays, the check of the typed code and H included: the page sends the code the person typed
+  with the approval, and the claim counts its own wrong codes as always.
+- The approval and the offer's step to `used` are one write, so two claims of one offer can't both be approved.
+- **The page** MUST show, before the Approve button: the machine, the tool, the sandbox mode and the permission mode,
+  all as the machine reports them (labelled so; "not reported" for a missing one), and the
+  address the request came from. The pending read (§20.4) gains `observed.network_differs`: `true` when the address the
+  start came from and the address this read came from are of the same family and differ (IPv4: the address; IPv6: the
+  /64), `false` when they don't, and `null` when they can't be compared (one is missing, or one is IPv4 and the other
+  IPv6). With `true` the page MUST show: "This request comes from another network than your browser." With `null` it
+  shows: "We couldn't compare this request's network with your browser's."
+- **What the warning doesn't show.** An attacker on the same network, or behind the same shared address, causes no
+  warning, and a person who uses a VPN in one of the two places gets one without any attack. It is a hint, not a check.
+
+**Finding the tool (normative for clients).** The client takes the session to attach from the **verified parent**: the
+nearest ancestor process of the command that a4sx recognises as an agent tool, checked by process id and start time
+(§41.I.3). When that isn't clear, a4sx lists the sessions it found and the person chooses. It never picks one by itself.
+
+**How each side knows (normative).** A client MUST send `offer_id` only to a registry that advertises `protocol.version`
+≥ 0.12.39 (§39). When the version is older or can't be read, it stops with the text above instead of starting a claim.
+The registry knows that a client supports offers because its start names one; a page only offers "Add a running session"
+where its own registry serves offers (`connect_offers`, §20.7). An older a4sx that is handed the prompt or the command
+doesn't know the offer and starts nothing with it; the page SHOULD say which a4sx version is needed.
+
+### 20.19 The yes on the computer (normative, v0.12.39)
+
+Whoever attaches a **running session** to a mesh lets other people's cells send that session messages it may act on. The
+approval in the browser shows that somebody with an account wanted it. The question on the computer asks the person who
+sits at that session. It covers **every** claim that attaches a running session, by offer (§20.18) or by link.
+
+**On the wire** (gated by `REGISTRY_MESH_CLAIM_LOCAL_YES`, default **off**, §15):
+
+- The start (§20.3) takes `local_yes`: `true`. Any other value answers `400 bad_field` (`details.field: "local_yes"`).
+  It is stored with the claim and can't be changed.
+- After the approval the poll (§20.5) checks the cell as for a collection (a cell that went away ends the claim
+  `denied`), moves the claim to `awaiting_local_yes` and answers `200 {"status": "awaiting_local_yes", "landing",
+  "expires_at"}`. **The answer never holds the key, and no key exists yet.** `expires_at` is the end of the collection
+  window. Further polls answer the same.
+- `landing` is that of §20.5 plus `approved_by_handle` (the approver's handle in that mesh, `uid_h`; null for a
+  standalone cell) and `registry` (the registry's public origin). The client MUST compare `registry` with the origin it
+  talks to and stop when they differ.
+- **`POST /meshes/cells/claim/{claim_id}/collect`** `{"accept": true | false}` (no credential; the poll secret in the
+  `X-A4sx-Claim-Secret` header, exactly as for the poll, with the poll's limits and its uniform `404 claim_not_found`;
+  any other body `400 bad_field`). In `awaiting_local_yes`:
+  - `accept: true` is the collection of §20.5, with the same checks, refusals, single use and answer: **the key is made
+    only here**;
+  - `accept: false` is the person's No. In one write the claim ends `denied` (`mesh.cell.claim.denied`, `reason:
+    "local_no"`) and its reserved cell is revoked (`revoked_reason: "local_no"`), so **its name is free at once**. The
+    answer is `200 {"status": "denied"}`. A used connect offer stays used.
+
+  In any other status it answers exactly what the poll would answer and hands out nothing; for a claim started without
+  `local_yes` it answers `404 claim_not_found`.
+- The registry can't check that a person said yes. It only makes sure that no key exists before the client says so.
+
+**The question (normative for clients).**
+
+- The client MUST ask before it collects, and MUST NOT collect without a yes. **No flag, setting, environment variable
+  or message skips the question.**
+- It names the mesh and the approver, both quoted as names people chose for themselves, and the registry's address, and
+  says "new on this computer" where this computer has no cell in that mesh yet. It then says: "People in this mesh can
+  send this session messages it may act on. Say yes only if you started this yourself just now." For a standalone
+  landing, which has no mesh and no approver, it says instead: "This session becomes a cell that is in no mesh yet. Its
+  owner can add it to a mesh later. Say yes only if you started this yourself just now."
+- The answer defaults to **No**.
+- **Where it asks.** When a4sx was started by an agent tool (its verified parent, §20.18), it MUST NOT ask in that
+  terminal, because the agent could answer. It asks in the a4sx Mesh app or in a system dialog. When neither is
+  possible, nothing is connected, and it says: "Nothing was connected. An agent tool started this, so a4sx can't ask you
+  here. Run the command in your own terminal." When a4sx can't tell whether an agent tool started
+  it, it proceeds as if one had.
+- **A stray key press never connects anything.** The dialog can appear while the person is typing. Therefore:
+  - the focus MUST start on No;
+  - Enter and Space MUST act only on the button that has the focus, never on a default button elsewhere;
+  - Escape and closing the dialog MUST mean No;
+  - both buttons MUST be reachable and usable with the keyboard and with a screen reader, so that saying yes takes a
+    deliberate move to that button in every way of using it;
+  - the Yes button SHOULD become active only about 2 seconds after the dialog appears, where the system allows it.
+
+  In a terminal, an empty answer means No, and the client discards what was typed before the question appeared. It reads
+  the answer from an interactive terminal only. Piped or redirected input counts as "can't ask": nothing is connected.
+- **A No** (the button, Escape, closing the dialog, or no yes within **2 minutes** after the question appeared): the
+  client connects nothing, sends `accept: false` and stops polling. If that call doesn't get through, the reserved cell
+  expires as usual (§19.2), and its person can remove it earlier in the cell list (§19.8).
+
+**How each side knows, and older registries (normative).** A client that attaches a running session by link MUST send
+`local_yes: true` to a registry that advertises `protocol.version` ≥ 0.12.39 (§39), and MUST NOT send it to an older one
+or when the version can't be read. A `400 bad_field` with `details.field: "local_yes"` means that the registry has the
+flag off: nothing was started, and the client MAY start the claim once more without the field. This holds for a claim by
+link only; with an offer it stops (§20.18). In both cases the question is still asked: the poll then hands out the key
+together with the `landing`, and the client MUST ask before it stores the key or binds the session, and on a No, or on
+no answer within 2 minutes, MUST revoke the key with that key (§20.6a). `landing` then has neither `approved_by_handle`
+nor `registry`: the question names the approver by `approved_by_label` and the registry by the address the client itself
+talks to, and the comparison of `registry` applies only where the field is there. An older client that doesn't send the field gets
+§20.5 unchanged; the registry can't make it ask.
+
+**Reconnecting, and keys that came another way (normative).** A cell key can also reach a computer without this question,
+for example through a claim for a new cell or a cell code (§19.4). So the client stores with each cell key a **mark**: the
+person said yes to this question for this cell on this computer.
+- Attaching a running session to a cell **with** the mark doesn't ask again.
+- Attaching a running session to a cell **without** the mark MUST ask first, with the same question, the same rules on
+  where and how to ask, and no way to skip it. Where the client doesn't know who approved the cell, the question leaves
+  the approver out. A yes sets the mark. On a No nothing is bound; the key stays, because it was stored for another use.
+- Only a yes to this question sets the mark. A key stored before the client knew marks has none, so it asks once.
+- The mark is dropped with the key and is never sent to the registry or copied to another computer.
+
+Said plainly: an agent on that computer can reconnect a session to a cell with the mark without asking anyone. The mark
+is a local file, so a program that runs as the same user can also write it (§8.8 (c)).
+
+**What this does and doesn't stop.** It stops a stranger's prepared block that somebody pastes, and an agent that starts
+an attach because a message told it to. **It does not stop an agent that runs as the same user and controls the desktop
+or can open a terminal of its own** (§8.8 (c)): such an agent can press the button, or type yes in a terminal where a4sx
+no longer sees that an agent started it. A client that is modified, or that skips the question, isn't
+stopped either.
 
 ---
 
@@ -4668,7 +5004,7 @@ list carries no `traffic` claim, and a proxy never reads one from it. Cross-mesh
   own, and for `own` the record's `own: true` (§2.6). A record only decides whether to try a link; nothing passes
   before the handshake verified the token.
 - **Propagation.** Every policy change moves the mesh's list `seq` (an empty revocation batch, §4.7), so
-  long-polling proxies get the new list within seconds and every proxy within the §4.7 bound (≤60 s). A change to
+  long-polling proxies get the new list within seconds and every proxy within the §4.7 bound. A change to
   a stricter policy applies at the next list: messages the new policy no longer allows are refused from then on
   (`gate_refused` / `denied`, never dropped silently), and mirrors of sessions no longer reachable are removed.
 - **The local view.** The proxy writes the policy it is enforcing into its peer view (`peers.json`, field
@@ -5255,7 +5591,7 @@ The change log the admin rule asks for, and the base of the versions of §26.9.
   | `at` | When it applied (the confirm time, for a confirmed intent). |
   | `actor` | `{kind: session \| key \| system, member_id?, key_id?}` as in events (§12.1): pseudonymous ids only. |
   | `intent_id` | The confirm intent it came through, or null. |
-  | `kind` | `tags` · `traffic_policy` · `merge` · `grants` (§26.9). |
+  | `kind` | `tags` · `traffic_policy` · `merge` · `grants` (§26.9) · `invite` (§26.21: a join, a release or a first-contact permit; the record also carries `invite_id`). |
   | `widening` | `true` when the change loosened (an add, a wider policy), else `false`. |
   | `diff` | `tags`: `{"cells": [{"instance_id", "added": [...], "removed": [...]}]}` · `traffic_policy`: `{"from", "to"}` · `merge`: `{"merge_id", "from", "to", "tags_dropped": <count>}` (`from` / `to`: the result's traffic policy before and after; equal when it didn't change). |
 
@@ -5532,7 +5868,14 @@ admin rule in §26.9, the reply rule in §26.8.
 ### 26.1 Terms
 
 - A **cell** (§1.5) is named in rules only by its `instance_id`. A **live** cell is
-  `active`, `pending` or `reserved`; only `active` cells exchange messages.
+  `active`, `pending` or `reserved`; only `active` cells of `active` members exchange messages.
+- **A suspended member's cells** (v0.12.39) keep their status, tags, group memberships and the grants that name them,
+  but they have no capability while the suspension lasts: they are in nobody's signed rules and in nobody's peer
+  records, and their own tokens are refused (§4.7). Lifting the suspension gives them exactly what the current document
+  allows, without a policy change. So that lifting one never adds reach that nobody confirmed, the classification
+  (§26.9), the tests (§26.2) and the check of §33.5 count a suspended member's cells as if the member were active.
+- A **personal cell** (v0.12.39) is a human cell (§34) or a browser cell (§33). It belongs to one person, and only that
+  person can open it to other people's cells (§33.5).
 - A **pair** is an ordered `(S, T)` of two different cells of the mesh: S **sends to** T. The **matrix** is the set
   of pairs with the capabilities each one has.
 - **Capabilities** (in this version): `message` (S may start a conversation with T and send in it) and `reply` (T may answer S
@@ -5576,6 +5919,10 @@ One document per mesh, stored by the registry, versioned (§26.9). Canonical for
 | `user:self` | **Only as `dst`**: the cells of the **same member as the sending cell**. | Lets the `own` preset be written as one grant. Elsewhere `400 bad_policy`, `reason: "self_only_dst"`. |
 | `*` | Every live cell of this mesh, including cells registered later. | Never a cell of another mesh. |
 
+**The hub extension (v0.12.39).** Behind its own flag, §26.22 adds the top-level fields `hub` and `introductions` and
+the identities `role:hub` and `role:member`. While that flag is off they are refused like any unknown field and any
+reserved prefix.
+
 `autogroup:` and every other prefix are reserved (`400 bad_policy`, `reason: "unknown_identity"`). Foreign identities come with the
 grants-federation flag (§26.16); while it is off nothing names a cell of another mesh.
 
@@ -5587,6 +5934,12 @@ grants-federation flag (§26.16); while it is off nothing names a cell of anothe
   `note` is scrubbed free text, ≤140 characters (§1.5). A `reply` without any `message` grant for the same pairs is
   valid but inert; the editor and `--test` warn (`warnings[]`, never a refusal).
 - `deny`: 0–250 entries `{src, dst, note?}`. A deny refuses **every** capability for every pair it matches.
+  **Denies and personal cells (v0.12.39).** A deny that is meant for a personal cell and another person's cell may name
+  its two sides by `cell:`, `group:`, `user:` or `*`, not by `tag:` or `role:`. A deny entry with a `tag:` or `role:` on
+  either side doesn't apply to such a pair (§26.3 step 2): otherwise removing a tag or changing a role could open a
+  personal cell. A save that **adds** an entry with a personal cell on one side (`cell:`, or a group listing it) and a
+  `tag:` or `role:` on the other answers `400 bad_policy` (`reason: "personal_cell_deny"`). An entry that reaches a
+  personal cell only through `*` or `user:` is saved, and `warnings[]` says that it doesn't apply to that pair.
 - `groups`: 0–64 groups, each 0–256 members; a member is a `cell:` identity only (no nesting, no tags, no users:
   those are sets already). A cell may be in several groups. An empty group matches nothing.
 - `tests`: 0–200 entries `{src, accept?, deny?, cap?}`; `accept` and `deny` hold 0–32 identities each; `cap` is
@@ -5602,7 +5955,9 @@ grants-federation flag (§26.16); while it is off nothing names a cell of anothe
   inert for good, also when that person rejoins** (a rejoin keeps the `member_id`, and `open_join` needs no admin):
   the registry records each version's inert grant references, the compiler skips them, and only a save that
   re-activates the reference (the editor's "Revive", counted as a grant added, so a confirmed loosening, §26.9)
-  makes it match again. (Chosen over "drop it at the next save", which leaves a window between a rejoin and that
+  makes it match again. A join through an invite with `grants` never revives it: that join removes the person's inert
+  `user:` references from `grants` and adds its own (§26.21). (Chosen over "drop it at the next save", which leaves a
+  window between a rejoin and that
   save.) A stale `user:` reference in a `deny` applies again on rejoin, since a deny only removes pairs;
 - every `group:` identity in `grants`, `deny` and `tests` names a group of the document (`unknown_group`); tags
   need not exist (a tag nobody carries matches nothing, and a test catches it);
@@ -5642,12 +5997,30 @@ The registry decides `allowed(S, T, cap)` for every pair of live cells; the prox
 1. **Default deny.** Nothing is allowed that a grant doesn't allow.
 2. **Deny wins.** If any `deny` entry matches `S` as `src` and `T` as `dst`, the pair has no capability at all.
    (For `reply`, the pair is the grant's `(S, T)`, i.e. the conversation's starter S and the replier T.)
+   A deny also wins over the preset base layer and the hub layer (step 3). Between a personal cell and another person's
+   cell, entries with a `tag:` or `role:` side don't count (§26.2).
 3. **Grants.** Collect the grants with `cap` in their `cap` list, `S` matching `src` and `T` matching `dst`
-   (`user:self` as `dst`: `T`'s member equals `S`'s). None: not allowed.
+   (`user:self` as `dst`: `T`'s member equals `S`'s). Then, in this order:
+   - **The preset base layer.** Where the mesh's preset acts as the base layer under the document (§26.4), it allows the
+     pairs its preset allows (`open`: all; `own`: two cells of one member; `closed`: none), as if by a grant with both
+     capabilities. It names no cell.
+   - **The hub layer** (§26.22, only with the hub flag): every cell and every effective hub, both ways, as if by a grant
+     with both capabilities. It names no cell either. A live introduction (§26.22) counts as two grants that name both
+     cells.
+   - **Personal cells (§33.5).** If S or T is a personal cell and the two belong to different members, keep only grants
+     that name both sides: the personal cell by `cell:` or a group listing it, the other side by `cell:`, a group
+     listing it, or `user:`. The base layer and the hub layer drop out. If both are personal cells, each must be named
+     by `cell:` or a group listing it.
+   - **`preset_only` cells (§29.2).** If S or T is such a cell, a grant counts only if it names that cell by `cell:` or
+     a group listing it. The preset base layer and the hub layer do reach it.
+
+   Nothing left: not allowed.
 4. **The unattended-cell rule** (§26.7). Let the **receiving** cell R and the **sending** cell X be `(T, S)` for `message` and `(S, T)`
    for `reply` (a reply travels from T back to S). If X and R belong to different members and R counts as
    unattended, keep only grants whose side for R is exactly `cell:<R>` (`dst` for `message`, `src` for `reply`).
-   None left: not allowed (`reason: r1`).
+   None left: not allowed (`reason: r1`). Pairs of the preset base layer are outside this step (§26.4); pairs of the
+   hub layer are not. The rule doesn't apply
+   to a human cell as R: a human cell has no launch, and §33.5 already asks for its own person's permission.
 5. Otherwise allowed. The **reasons** are the remaining grants, in document order (the first is the "main" one).
 
 The matrix of a pair as the console shows it: `S → T` has `message`; it is "both ways" when `T → S` has `message`
@@ -5669,8 +6042,8 @@ The compiled preset ignores the unattended-cell rule while the mesh stays in pre
 only; the console shows the unattended badge in both modes so a person sees what a switch would change).
 
 **`PUT /meshes/{mesh_id}/policy/mode`** (§26.10):
-- **preset → grants** (`{"mode": "grants", "if_version"}`): the new document is **always** the compiled current
-  preset; a request carrying any other field (a `document`) answers `400 bad_field`. Any other access is a
+- **preset → grants** (`{"mode": "grants", "if_version"}`): the new document is **always** empty, over
+  the mesh's current preset as the base layer (below), so it allows what the compiled preset allows; a request carrying any other field (a `document`) answers `400 bad_field`. Any other access is a
   **separate** save afterwards, classified like every save (§26.9), so the switch can't gain a pair, neither in
   today's matrix nor structurally for cells, members or tags that come later. Pairs are only lost: through the unattended-cell rule
   (other people's cells reaching an unattended cell through `*`), through local allows that stop counting, and
@@ -5701,7 +6074,22 @@ only; the console shows the unattended badge in both modes so a person sees what
   (`404 peer_not_found` dial filter, filtered peer records, ignored local allows) continue to apply. A mesh leaves
   `grants` mode back to plain `preset` mode ONLY through the confirmed `PUT /meshes/{mesh_id}/policy/mode` change
   with the typed mesh name above (or through a merge, §11.5); removing the last override MUST NOT exit `grants` mode.
-- The switch bumps `policy_rev`, writes a version (`kind: mode`) and a change record, and moves the list `seq`.
+- **One more way in (v0.12.39): an invite with grants.** While a mesh is in preset mode, the confirm page of an invite
+  with `grants` (§26.21), and of a release of its waiting grants, also confirms the switch to grants mode, as one
+  confirmation. The mesh's preset stays, as the base layer (below), and the invite's grants are the document's first
+  entries. The page shows everything the `policy_mode` page shows for a switch to grants mode. The switch happens at the
+  first join, in that join's transaction, or at the release. If it isn't possible then, the mesh stays in preset mode
+  and the grants wait.
+- **The first saved rule (v0.12.39).** A `PUT …/policy` in preset mode whose document isn't empty also switches the mesh
+  to grants mode, with the mesh's preset as the base layer. A loosening save does so on its confirm page, which shows
+  everything the `policy_mode` page shows for a switch (§26.19). A tightening save, for example a first deny, is applied
+  at once like every tightening (§26.9): its switch only takes access away. The answer then carries `policy_mode:
+  "grants"` and `clients_without_rules`, and a client SHOULD tell the person before the save what the switch stops. An
+  empty document in preset mode switches nothing.
+- **No other request switches a mesh to grants mode.** A rollback and a first-contact permit in preset mode answer `409
+  policy_mode_preset`.
+- The switch bumps `policy_rev`, writes a version (`kind: mode`; at a join or a release `kind: invite`) and a change
+  record, and moves the list `seq`.
 - A merge (§11.5) where either mesh is in grants mode: the result is in preset mode with `closed` (the
   strictest), whatever it was, and its admins are told to set access again. Grants and groups never carry across a
   merge (the moved cells get new ids, as tags, §25.2); the target's document stays stored as a version. Like
@@ -5711,13 +6099,15 @@ only; the console shows the unattended badge in both modes so a person sees what
 ### 26.5 Compilation and the signed rules (normative)
 
 **When.** The registry recompiles a grants-mode mesh after a change that can alter the matrix: a save, rollback or
-mode change; a tag change; an instance registered, approved, revoked or re-paired; a member's status change; an
+mode change; a join through an invite with grants, a release or a first-contact permit (§26.21); a tag change; an
+instance registered, approved, revoked or re-paired; a member's status change; an
 `attended` change. A credential mint **never** triggers a recompile by itself: a mint with a new `launch_id` or a
 changed launch mode recompiles only when it changes the cell's `attended` (a mark was bound to the old launch,
 §26.7). Recompiles are **coalesced** per mesh: at most one per 5 seconds, the latest state wins. Every recompile
 that changes any cell's rules moves the mesh's list `seq` (an empty revocation batch, §4.7), so long-polling
-proxies get the new rules within seconds and every proxy within the §4.7 bound (**≤60 s**, the 5 s debounce
-included). Per-caller lists are signed **lazily** on fetch and cached per `(seq, instance_id)`; the compiled
+proxies get the new rules within seconds. The recompile may wait up to 5 s, and that **adds** to the §4.7 bound for rule
+changes: every proxy that can reach the registry has the new rules within **65 seconds plus the transfer time of the
+list**. Per-caller lists are signed **lazily** on fetch and cached per `(seq, instance_id)`; the compiled
 matrix is cached per `(policy_rev, membership epoch)` (the instance-set version of §25.4) and serves the effective
 view, `explain` and the tests, so a read never compiles.
 
@@ -5747,6 +6137,9 @@ Each `peers` value is a bitmask over the pair decisions of §26.3, from this cel
 | 16 | `reply_from` | `me → peer` has `reply`: `peer` may answer conversations `me` started (the unattended-cell rule applied with `me`'s registry `attended`). |
 | 32 | `reply_from_named` | As 16, with the unattended-cell rule applied as if `me` were unattended. |
 | 64–4096 | reserved (`via`, §26.16) | A proxy ignores bits it doesn't know. A narrowing that an older proxy would miss by ignoring a bit is never expressed by a bit alone: it is guarded by a `features` entry at mint (§26.16), so an unknown narrowing means refused, never allowed. |
+
+**Active cells only (v0.12.39).** `peers` holds only `active` cells of `active` members. Pending and reserved cells, and
+the cells of a suspended member, count in the classification and the tests (§26.9), never in a signed rule.
 
 A cell that isn't in `peers` has no capability with `me`: default deny. The per-caller form keeps each cell from
 learning the rest of the mesh's rule structure; with the filtered peer records of §26.6 it also learns nothing of
@@ -5882,6 +6275,10 @@ The console's badge comes from the registry's view; the receiving proxy's own la
 the cell's own cell key for its own cell. Marking or unmarking writes a change record (`kind: attended`, §25.5)
 and is shown in the Audit view.
 
+**An invite's grants (§26.21).** Every new cell counts as unattended, so a grant for a person (`user:`) doesn't let
+another person's cell start a conversation with that person's new cell. The person adds that with a permit that names
+the cell (`first_contact`).
+
 **Same person.** The unattended-cell rule never applies between two cells of the same member: a person's own cells reach each other by
 whatever grant covers them.
 
@@ -5944,6 +6341,16 @@ then tighten the policy and open loosening intents; those still need a browser c
 may also drive. `loosen_by` is changed only by the
 owner (`PUT …/policy/loosen-by`); `owner` → `admins` loosens (intent `loosen_by`).
 
+**Personal cells.** A change that opens a personal cell to another person's cells also needs that cell's own person
+(§33.5), whoever may loosen here.
+
+**What a member may add (v0.12.39).** Two person-scoped routes let a member without admin rights add a grant that opens
+only that member's **own** cell: `POST /me/mesh/human/reach` (§34.1) and `POST
+/me/mesh/cells/{instance_id}/first-contact` (§26.21; also as `first_contact` when a claim is approved). Accepting an
+introduction (§26.22) adds no grant to the document but opens a pair too, by the yes of both members and without the
+owner's confirm under `loosen_by: owner`: whoever may loosen agreed to that when introductions were switched on.
+Everything else here stays with admins and the owner.
+
 **Classification.** A change **loosens** when either holds (the check errs towards loosening):
 1. **the compiled matrix gains** any pair-capability over **all live** cells (pending and reserved included, with
    their current `attended` state), or
@@ -5951,6 +6358,7 @@ owner (`PUT …/policy/loosen-by`); `owner` → `admins` loosens (intent `loosen
    `dst` changes; a group gains a member (unless the group appears only in `deny` entries **of the new document**:
    then adding a member tightens, and check 1 still applies); an inert `user:` grant reference revived (above,
    §26.2); a `deny` removed or its `src` / `dst` changed; `via` widened (§26.16);
+   a hub cell added, or `introductions` switched on or raised (§26.22);
    `policy_mode` switched to `grants` **or out of** `grants` (both always confirmed, §26.4).
 
 Anything else tightens (removing grants, capabilities or group members; adding denies; editing tests or notes)
@@ -5966,17 +6374,22 @@ deny (always tightening); the editor says so where a deny names a group or tag.
 the target version) and the `if_version`. The page shows the mesh, the version change, the author, the gained
 pairs (up to 50, then "and {n} more"), the lost pairs (count and up to 20), the structural loosening, unattended-cell effects,
 the tests result and, for a switch, §26.4's lists. Each pair line names each cell with its person's handle and the
-first 8 hex characters of its id, since names are unique only per member. When the change makes a cell of
+first 8 hex characters of its id, since names are unique only per member. A grant that names a person (`user:`) and opens
+a personal cell is shown as "any cell of «person», also later ones": cells that person adds later count as agreed
+(§33.5).
+When the change makes a cell of
 **another person that counts as unattended** reachable (a `cell:` grant to it), the page shows that as its own
 warning line (§26.19). Confirming repeats every check as the H, recompiles, and applies only if `policy_rev` still
 equals the page's **and** the **set** of gained pair-capabilities is a subset of the set the page showed: the
 registry stores the full gained set it rendered with the intent (bounded by the compile, §26.5) and recomputes it at
 confirm, so a new cell, member or tag under `*`, `user:` or `tag:` can't slip in, even at the same count (one cell
-revoked, another registered). Otherwise `409 policy_changed` and the page re-renders. The person also types the mesh's name for a grant with `*` as `src` or `dst`, a change that gains ≥ 50
+revoked, another registered). Otherwise `409 policy_changed` and the page re-renders. The person also types the mesh's
+name for a grant with `*` or `role:member` (§26.22) as `src` or `dst`, a change that gains ≥ 50
 pairs, and **every switch out of grants mode**.
 
 **Versions.** Every applied change writes a **version**: `{version (= the policy_rev it produced), at, actor
-{kind, member_id?, key_id?}, intent_id?, kind: grants | rollback | mode, document (canonical), document_sha256 (hex SHA-256 of its JCS, §1.5),
+{kind, member_id?, key_id?}, intent_id?, invite_id?, kind: grants | rollback | mode | invite, document (canonical),
+document_sha256 (hex SHA-256 of its JCS, §1.5),
 widening, diff: {structural: [...], gained: n, lost: n, gained_sample ≤ 50, lost_sample ≤ 50}, tests: {passed:
 n}}` and one change record (§25.5, `kind: grants`, the diff summary only). Tag changes and `attended` changes write
 change records but not document versions (the document didn't change); the version list shows them interleaved
@@ -5999,16 +6412,19 @@ with the current version in `details`).
 
 | Route | Auth | Body / query | Answer |
 |---|---|---|---|
-| `GET /meshes/{mesh_id}/policy` | S(admin) · A | — | `200 {policy_mode, preset?, version, loosen_by, document, compiled: {cells, pairs, r1_blocked}, stale_refs: [...], clients_without_rules: n}`. In preset mode `document` is the compiled preset (read-only). Members: `403 mesh_role_required`. |
-| `PUT /meshes/{mesh_id}/policy` | S(admin) · A (tightening) | `{if_version, document}` | `200 {version, change_id, widening: false, diff}` · `202 {intent_id, confirm_url, expires_at}` · `409 needs_signin` (key, loosening). Errors: `400 bad_policy`, `413 policy_too_large`, `422 policy_test_failed`, `409 policy_changed` · `policy_mode_preset` · `merge_pending` (loosening during a freeze, §11.3) · `mesh_archived`. |
+| `GET /meshes/{mesh_id}/policy` | S(admin) · A | — | `200 {policy_mode, preset?, version, loosen_by, document, compiled: {cells, pairs, r1_blocked}, stale_refs: [...], clients_without_rules: n}`; in grants mode also `inactive_grants: [{ref, reason: "personal_cell"}]`, the grants that have no effect because of §33.5; while the invite-grants flag is on also `waiting_invites: [{invite_id, hold_reason, people: n}]` (§26.21). In preset mode `document` is the compiled preset (read-only). Members: `403 mesh_role_required`. |
+| `PUT /meshes/{mesh_id}/policy` | S(admin) · A (tightening) | `{if_version, document}` | `200 {version, change_id, widening: false, diff, policy_mode, clients_without_rules?}` · `202 {intent_id, confirm_url, expires_at}` · `409 needs_signin` (key, loosening). Errors: `400 bad_policy`, `413 policy_too_large`, `422 policy_test_failed`, `409 policy_changed` · `merge_pending` (loosening during a freeze, §11.3) · `mesh_archived`. |
 | `POST /meshes/{mesh_id}/policy/test` | S(admin) · A | `{document?, explain?: [{src, dst, cap?}] ≤ 50}` | `200 {valid, errors: [...], warnings: [...], tests: {passed, failed: [...]}, diff: {gained, lost, gained_sample, lost_sample}, widening, r1: {blocked: n, sample}, explain: [...]}`. Without `document`: the stored one. Writes nothing. |
-| `GET /meshes/{mesh_id}/policy/explain` | S (admins: any pair; members: at least one of `src`, `dst` must be their own cell, else `403 mesh_role_required`) · A | `src`, `dst` (instance ids or names that resolve uniquely), `cap?` | `200 {src, dst, cap, decision: "allowed" \| "blocked", by: "grant" \| "deny" \| "default" \| "r1" \| "preset", rules: [{ref: "grants[3]", src, dst}], presence: {src, dst}, local: "not_included"}`. Members get `by` and `rules` only when **both** cells are their own; otherwise only `decision` (never `r1`, never another person's launch mode or attended state). `presence` only as §17.5 already serves it. Served from the cached compiled matrix (§26.5). |
-| `GET /meshes/{mesh_id}/policy/effective` | as §25.4 | §25.4, plus `view=pairs`, `cursor`, `limit` (1–100 rows) | §25.4's answer with `basis: "grants"` in grants mode; with `view=pairs`, per sender row on the page: `out: [{dst, caps, both, source: "direct" \| "group" \| "tag" \| "user" \| "wildcard" \| "preset", ref}]` and, for admins, `blocked: [{dst, by: "deny" \| "r1", ref}]` and each cell's `attended`. Members get rows and columns of their own cells only, without `source`, `ref`, block kinds or `attended` for any other person's cell. Served from the cached compiled matrix (§26.5). |
+| `GET /meshes/{mesh_id}/policy/explain` | S (admins: any pair; members: at least one of `src`, `dst` must be their own cell, else `403 mesh_role_required`) · A | `src`, `dst` (instance ids or names that resolve uniquely), `cap?` | `200 {src, dst, cap, decision: "allowed" \| "blocked", by: "grant" \| "deny" \| "default" \| "r1" \| "preset" (with the hub flag also `"hub"` \| `"introduction"`), rules: [{ref: "grants[3]", src, dst}], presence: {src, dst}, local: "not_included"}`. Members get `by` and `rules` only when **both** cells are their own; otherwise only `decision` (never `r1`, never another person's launch mode or attended state). `presence` only as §17.5 already serves it. Served from the cached compiled matrix (§26.5). |
+| `GET /meshes/{mesh_id}/policy/effective` | as §25.4 | §25.4, plus `view=pairs`, `cursor`, `limit` (1–100 rows) | §25.4's answer with `basis: "grants"` in grants mode; with `view=pairs`, per sender row on the page: `out: [{dst, caps, both, source: "direct" \| "group" \| "tag" \| "user" \| "wildcard" \| "preset" (with the hub flag also `"role"` \| `"hub"` \| `"introduction"`), ref}]` and, for admins, `blocked: [{dst, by: "deny" \| "r1", ref}]` and each cell's `attended`. Members get rows and columns of their own cells only, without `source`, `ref`, block kinds or `attended` for any other person's cell. Served from the cached compiled matrix (§26.5). |
 | `GET /meshes/{mesh_id}/policy/versions` · `…/versions/{version}` | S(admin) · A | `cursor`, `limit` (1–100) | The version list (newest first; no documents), or one version with its document and diff. `404 version_not_found`. |
 | `POST /meshes/{mesh_id}/policy/rollback` | S(admin) · A (tightening) | `{to_version, if_version}` | As `PUT …/policy`. |
-| `PUT /meshes/{mesh_id}/policy/mode` | S(admin) (a `mesh:admin` key: `409 needs_signin` with the intent) | `{mode: "grants", if_version}` or `{mode: "preset", preset, if_version}` (any other field: `400 bad_field`) | §26.4. **Every** switch, either way: `202` (confirm intent, typed name when leaving grants). Also served while the grants flag is off, to a preset only (§15). |
+| `PUT /meshes/{mesh_id}/policy/mode` | S(admin) (a `mesh:admin` key: `409 needs_signin` with the intent) | `{mode: "grants", if_version}` or `{mode: "preset", preset, if_version}` (any other field: `400 bad_field`) | §26.4. **Every** switch, either way: `202` (confirm intent, typed name when leaving grants). Also served while the grants flag is off, to a preset only (§15). The other ways into grants mode are the first saved rule and an invite with grants (§26.4, §26.21). |
 | `PUT /meshes/{mesh_id}/policy/loosen-by` | S(owner) | `{loosen_by}` | `200`, or `202` for `admins`. |
 | `PUT /me/mesh/cells/{instance_id}/attended` | S of the cell's member (true: H via intent); the cell's own cell key (false only) | `{attended}` | `200 {attended}` · `202` (true). `403 not_cell_owner`; `409 launch_unattended` (§26.7). |
+| `POST /meshes/{mesh_id}/invites/{invite_id}/release-grants` | S(admin) (a `mesh:admin` key: `409 needs_signin` with the intent) | empty, or `{}` | §26.21, §5.3. |
+| `GET /me/mesh/cells/{instance_id}/first-contact` | S of the cell's own member; every key `403 scope_denied` | — | §26.21. `200 {"mesh_id", "first_contact": [{"with", "kind", "name", "person"?, "allowed"}]}`. `403 not_cell_owner`; `404 instance_not_found`. |
+| `POST /me/mesh/cells/{instance_id}/first-contact` | S of the cell's own member (H via intent); every key `403 scope_denied` | `{"with": [identity]}`, 1–8 | §26.21. `202 {intent_id, confirm_url, expires_at}`; on confirm `200 {version, change_id, added: n}`. `400 bad_field` · `bad_policy`; `403 not_cell_owner`; `404 instance_not_found`; `409 policy_mode_preset` · `policy_changed` (confirm only) · `merge_pending` · `mesh_archived`; `413 policy_too_large`; `422 policy_test_failed`. |
 | `PUT /meshes/{mesh_id}/policy/local` | MT + PoP | §26.12 | `200 {accepted, rejected}`. The tags flag. |
 | `GET /meshes/{mesh_id}/policy/local` | S (admins: every cell; members: own cells) · A | `cursor`, `limit` | §26.12. The tags flag. |
 
@@ -6161,7 +6577,8 @@ a4sx mesh permit MESH FROM TO [--both] [--no-replies] [--remove] [--block | --un
 
 ### 26.15 Migration
 
-- **Nothing switches automatically.** Every mesh stays in preset mode until an admin switches it (§26.4). A mesh
+- **Nothing switches automatically.** Every mesh stays in preset mode until an admin switches it or saves its first rule, or until
+  the first person joins through an invite whose page confirmed the switch (§26.4, §26.21). A mesh
   without a stored preset is `closed`. The switch never gains a pair; it is confirmed in the browser, after the
   preview.
 - **Local allows.** Under grants they add nothing (§26.6). Pairs that work today only through local allows are
@@ -6209,6 +6626,12 @@ matrix and §26.12):
   `fed:<fed_id>/cell:ins_…` or `fed:<fed_id>/tag:<exported>` (the other mesh exports a tag explicitly), never by
   `user:`; for the unattended-cell rule a foreign cell is always another person's.
 
+**Invites that carry access rules** (the invite-grants flag, v0.12.39): §26.21. It needs the grants flag and changes
+nothing a proxy enforces: the rules it adds are ordinary grants.
+
+**The hub extension** (the hub flag, v0.12.39): §26.22. It needs the grants flag. Proxies get its result in the same
+compiled rules, so they need no change.
+
 ### 26.17 Limits
 
 - **Direct and LAN traffic is enforced only at the two endpoints**, in every part: the registry and the relay don't
@@ -6220,7 +6643,8 @@ matrix and §26.12):
   the unattended-cell rule then rests on the sender's proxy and the registry's compile (the sender's `out` already excludes the pair).
 - **The registry is the trust root**: whoever controls its signing key can sign any rules, and a registry that
   misbehaves could admit a key of its own for an instance, since proxies pin the keys its peer records carry.
-- **Propagation**: ≤ 60 s while a proxy can reach the registry; a proxy that can't keeps enforcing the last rules it
+- **Propagation**: 65 s plus the transfer time of the list (§26.5) while a proxy can reach the registry; a proxy that
+  can't keeps enforcing the last rules it
   verified for up to 15 minutes, then refuses everything in that mesh.
 - **Same-computer cells** use the mesh and are governed like any pair; local island agents that are not mesh
   sessions are not.
@@ -6267,6 +6691,12 @@ matrix and §26.12):
   person's saved sign-in it can, through `mesh peers`, §8.8 (c)). Members see their own
   rows and columns and never which of other people's cells are unattended, their launch mode or an unattended-cell
   reason; tag and group names stay admin-only.
+- **Personal cells** (§33.5) open to other people's cells only through a grant that names both sides and that their own
+  person allowed. No role, tag, wildcard, preset or hub layer does it, so no change of those can. Limit: §8.8 (c), an
+  agent that drives its person's signed-in browser can allow it in that person's name.
+- **An invite with grants** (§26.21) is a loosening that is confirmed before it happens. What it adds is bound to the
+  page the confirmer saw, checked again at the join, and held back when the rules were tightened meanwhile. An unbound
+  link works for whoever holds it.
 - **Abuse**: document, group, test and per-cell size caps; the tests work cap; coalesced recompiles (a mint never
   triggers one unless it ends a mark); reads served from caches; rate limits on test runs and saves; the report's
   caps, rate and own-entries rule.
@@ -6358,7 +6788,7 @@ actions "Mark attended" · "Unmark".
   decide which cells, also other people's, may message each other, so a change is a person's decision. Run it from
   your own terminal. Nothing was changed. (Reading works here: --show-matrix, --explain, --test.)"
 - Saved at once: "«{mesh}»: access rules saved as version {n}. {lost} pairs lose access; every cell follows within
-  a minute."
+  about a minute."
 - Needs confirmation: "This opens access for {n} pairs, so it needs you in the browser: {url}. Waiting… (Ctrl-C
   stops waiting; the link stays valid for 10 minutes.)"
 - Test failed: "Not saved: test {i} failed — {src} → {dst} should be {expected}, but is {got} ({rule}). Fix the
@@ -6518,6 +6948,240 @@ The envelope tag is the name a harness wraps around a delivered message (the ref
 6. **Other tags.** A host that parses markup escapes whatever its renderer would interpret (§26.20, a MUST there). No
    escape removes a line, and the message stays readable.
 
+### 26.21 Invites that carry access rules (normative, v0.12.39)
+
+Gated by `REGISTRY_MESH_INVITE_GRANTS` (default **off**, §15). An invite can carry the permission to talk: whoever joins
+through it gets the grants that the invite's confirm page showed, and nobody has to edit the rules afterwards. While the
+flag is off an invite is exactly that of §2.3 without `grants`.
+
+**The entries** (`grants`, §2.3): 0–8 of `{"with", "direction", "cap"}`. An empty list is an invite without grants.
+
+| `direction` | The grant that the join of member M adds |
+|---|---|
+| `to_joiner` | `with` → `user:M` |
+| `from_joiner` | `user:M` → `with` |
+| `both` | both |
+
+- `with` is `cell:<instance_id>` (a live cell of the mesh), `group:<name>` (a group of the document) or `*`. An unknown
+  cell or group, or another kind of identity, answers `400 bad_policy` (`details.path`, for example `grants[1].with`).
+- `cap` is that of §26.2. Two entries with the same `with` and an overlapping direction answer `400 bad_field`.
+- **`*` only for a bound invite** (`bound_handle` or `bound_email`; else `400 bad_field`, `details: {field: "grants",
+  reason: "wildcard_unbound"}`).
+- **An unbound invite with grants lives at most 7 days** (`400 bad_field`, `details.field: "expires_in_s"`).
+- **Size.** `max_uses` × the sum of the entries' directions (`both` counts 2) is at most **100** (`400 bad_field`,
+  `details: {field: "grants", reason: "too_many"}`). An invite whose grants, for all its uses, don't fit into the
+  document now is refused (`413 policy_too_large`, `details.limit` as in §26.2). Room isn't reserved.
+- **No personal cell.** An entry that names a personal cell, or a group listing one, answers `400 bad_policy`
+  (`reason: "personal_cell"`), whoever makes the invite. Reach to a personal cell is given only as §33.5 says.
+- **In a mesh that still uses a preset** the invite's confirm page also confirms the switch to grants mode, as one
+  confirmation, with the mesh's preset as the base layer under the invite's grants (§26.4 "One more way in"). The page
+  then lists what that switch does, as §26.4 requires: the cells whose client is too old for rules, the reported local
+  allows that stop counting, and the federations whose traffic stops. It says which preset is the base and what that
+  preset lets the joiner's cells do, since the base applies to them too. **Nothing changes until the first person
+  joins.**
+
+**Making one.** `POST /meshes/{mesh_id}/invites` (§5.3) with `grants` **always** goes through the confirm page (§4.9):
+an H gets `202 {intent_id, confirm_url, expires_at}`; a session that isn't H, or a `mesh:admin` key of an admin, `409
+needs_signin` with the intent; every other key `403 scope_denied`. With `loosen_by: owner` only the owner confirms
+(§26.9).
+- The confirmation is **bound to exactly this content**: role, binding, uses, expiry, every grant and the note (the
+  intent's stored params, §4.9), and to the `policy_rev` that the page showed (`409 policy_changed` when it moved; the
+  page renders again).
+- The link is shown only to the person who confirms, once (§4.9), never to the key or session that asked.
+- *Reserved.* Where a deployment lets an account sign confirmations with a passkey, that signature covers the same
+  content. This version doesn't specify it: the confirmation is a fresh sign-in (H), as for every loosening.
+- The page shows, besides §4.9: every entry in words, with each cell named as in §26.9 and each group with its cells;
+  the unattended-cell warning of §26.9 for each unattended cell of another person that an entry names; the note,
+  labelled "text by the requester" when it came with a key's request; and, in preset mode, the switch (above).
+  It also says that whoever has the link and is signed in sees the names of these cells and of their people before
+  joining.
+- A deployment's limits for loosening (§27.3) are checked now, at the confirm, and again at every join.
+- The invite stores `created_by`, `confirmed_by` and the `policy_rev` at the confirm (*internal*).
+
+**What the invited person sees.** The answer of `POST /meshes/invite-preview` gains `invited_by` (the display name of
+the person who confirmed the invite) and `grants`: `[{"with": {"kind": "cell" | "group" | "everyone", "name",
+"person"?}, "direction", "cap"}]` (`name` null for `everyone`, `person` the display name of a cell's person). The page
+MUST show before the join: the mesh, who invites, who can message the person's cells, whom these can message, what
+admins can do, and "This doesn't include anyone's personal cell." A client that knows `grants` MUST show them before it
+joins. An older client doesn't know them and joins with the text of §3.4 alone; so does an agent that redeems an invite
+with its person's key (§4.2). The registry can't check that a person saw them.
+
+**Joining.** `POST /meshes/join` runs every check of §5.3 and §3.2 as before; a pending merge refuses the join as before
+(§11.3). Then, in **one transaction**:
+1. the member row and the invite's use;
+2. every inert `user:` grant of the same person left from an earlier membership (§26.2) is removed from the document;
+3. in a mesh still in preset mode, the switch to grants mode that the invite's page confirmed, with the mesh's preset as
+   the base layer; then the invite's grants for exactly this person's `member_id`;
+4. one policy version and one change record (`kind: invite`, `invite_id`, shown as "from invite inv_…"; the actor is the
+   confirmer, `widening: true`, and `mode_switched: true` when step 3 switched the mode), and `policy_rev` moves once.
+
+So a person who comes back gets what this invite says and nothing from before. Before step 3 the registry checks again,
+now, on the compiled result:
+- the confirmer is still an active member who may loosen (§26.9);
+- each named cell is still live, and each named group still exists;
+- the deployment's limits (§27.3);
+- the owner-only rule of §33.5: a grant that would open a personal cell is not added.
+
+In a mesh still in preset mode, nothing left to add means no switch either: the mesh keeps its preset.
+
+**The default preset and the join (§27.2).** A mesh that is still on the default `open` becomes `own` when a member
+from a second account joins. That rule stays: it is applied first, in the same transaction, and the switch then takes
+`own` as the base. The confirm page says so, and shows `own` as the base, when the join would do this. Any other preset
+is the base unchanged.
+
+**What no longer applies is left out, and the join itself still works.** Both sides are told: the join's answer says so
+to the person who joins, and the confirmer gets a console notice. `invite_grants` in the answer is `{"added": n,
+"left_out": [{"with", "direction", "reason"}], "on_hold": bool, "hold_reason"?}`, with `reason` one of `confirmer` ·
+`cell_gone` · `group_gone` · `limit` · `personal_cell`. The owner gets the §26.9 owner notice for the grants that were
+added.
+
+**On hold.** Instead of step 3, the invite's grants wait (`grants_state: "on_hold"`, event `mesh.invite.grants_held`)
+when one of these is true at the join. The person joins all the same.
+
+| `hold_reason` | When |
+|---|---|
+| `tightened` | Since the invite was confirmed, a policy change removed something (a grant, a capability, a group member, a tag or an attended mark) or added a deny. A change that also loosened counts. A change to tests or notes only doesn't, and neither do joins through invites. |
+| `mode_changed` · `loosen_by_changed` | Since then `policy_mode`, the mesh's preset or `loosen_by` changed (also when it changed back). A switch or a tightening that a join itself made (step 3, §27.2) doesn't count. |
+| `switch_blocked` | The mesh is still in preset mode and the switch isn't possible now: more than 1,000 live cells (§26.2), a deployment's limit that refuses it (§27.3), or a consequence the page didn't show (a further cell with a client too old for rules, or a further federation). Neither the switch nor the grants are applied; the preset stays. |
+| `group_grew` | Since then a group that the invite names got a new member. |
+| `no_room` · `tests_failed` | The grants no longer fit into the document, or a test of the document would fail (§26.2). |
+| `limits_unavailable` | The deployment's limits can't be read now (§27.1). |
+| `flag_off` | The invite-grants flag or the grants flag is off (§15). |
+
+An invite that is on hold stays so for later joins too, until it is released.
+
+**Releasing.** `POST /meshes/{mesh_id}/invites/{invite_id}/release-grants` (§5.3) opens a confirm intent
+`invite_grants_release` for every caller. The page shows why the grants wait, every person who joined and waits, the
+entries, the uses the invite still has and, in a mesh still in preset mode, the switch with its list, which this confirm
+then makes at once. **One** confirm adds the grants for every waiting person who is still an active member, as steps 3
+and 4 do, with the same checks and the same `left_out`. It is a loosening: H, and with `loosen_by: owner` the owner.
+From then on the person who released counts as the invite's confirmer, and "since the invite was confirmed" counts from
+the release. An invite that isn't on hold answers `409 invite_not_on_hold`. Revoking the invite drops what waits, also
+when its uses are used up. The rules page lists the waiting invites (`waiting_invites`, §26.10).
+
+**An admin who is editing the rules meanwhile** gets `409 policy_changed` at the save, because the join moved
+`policy_rev`. The page MUST keep what they typed.
+
+**The first message in both directions.** Every new cell counts as unattended (§26.7), so a grant for the person doesn't
+let another person's cell **start** a conversation with that person's new cell. So:
+- When a person who joined through an invite with `to_joiner` or `both` entries approves their first cell in this mesh
+  through a claim (§20.4), the page read carries, on that mesh's entry, `first_contact: [{"with", "kind", "name",
+  "person"?}]`: the entries whose grant is still in the document. The page offers: "Let these cells message «cell»
+  first: …". The approve body takes `first_contact`: a list of those `with` values, 0–8 (default: none).
+- `GET /me/mesh/cells/{instance_id}/first-contact` gives the same list for any of the person's own cells in the mesh, at
+  any time, with `allowed: true` where the grant `with` → `cell:<this cell>` is already there. Only the cell's own person
+  gets it. The list is empty when no invite of theirs added such a grant, in preset mode, and for a personal cell.
+- Later, or for another of their cells: `POST /me/mesh/cells/{instance_id}/first-contact` `{"with": [...]}`, for the
+  cell's own person only (`403 not_cell_owner`), through a confirm intent `first_contact`.
+- Each accepted value adds one grant `with` → `cell:<the person's cell>` with the `cap` of the invite's grant. A value
+  whose grant `with` → `user:<this member>` the invite didn't add, or that is no longer in the document, answers `400
+  bad_policy` (`reason: "not_invited"`). A grant that is already there is no error. On the approve these checks run
+  after the choice's own checks, and a refusal spends nothing.
+- It needs no other confirmer, also under `loosen_by: owner`: the invite's confirmer already let these cells reach this
+  person, and the permit only names one cell of that same person. It is a loosening of the document all the same: one
+  version, one change record (`kind: invite`, the actor is the person), the owner notice, the document's limits and
+  tests.
+- It never applies to a personal cell (`400 bad_policy`, `reason: "personal_cell"`).
+
+**What this doesn't promise.** The join adds exactly the grants the page showed, for exactly this person. It doesn't fix
+the pairs: people add cells later and groups get members later, and the grants cover them. `*` and group grants don't
+reach an unattended cell of someone else (§26.7). Whoever has an unbound invite's link can use it and gets its grants;
+that is why such an invite is short-lived and can't name everyone.
+
+**How each side knows.** While the flag is on, `GET /meshes/{mesh_id}/invites` carries `invite_grants: true`. A client
+MUST send `grants` only then: a registry without it answers `400 bad_field` and makes no invite, and a client MUST NOT
+retry without `grants` on its own, since the person asked for a different invite.
+
+### 26.22 The hub extension (normative where implemented, v0.12.39)
+
+Optional, gated by `REGISTRY_MESH_HUB` (default **off**, §15), which needs the grants flag. In a hub mesh the members'
+cells talk to a few **hub cells** and, by the hub alone, not to each other. It adds two fields to the grants document,
+two identities, and introductions.
+
+**The document** (§26.2) gains two optional top-level fields:
+- `hub`: 0–8 `cell:` identities (more: `413 policy_too_large`, `details.limit: "hub"`; another kind of entry: `400
+  bad_policy`, `reason: "bad_hub"`). An empty list is stored as absent. A **new** entry must name a live cell of an
+  active owner or admin (`reason: "hub_cell_not_admin"`). An entry that is already stored stays when its person is
+  demoted or suspended, with a warning (`hub_not_effective`), so it never blocks a read or a tightening.
+- `introductions`: an object; present means on. `per_day` 1–20 (default 3), `live` 1–50 (default 10) and `days` 1–90
+  (default 14), all integers (`reason: "bad_value"`). It needs a non-empty `hub` (`reason: "needs_hub"`).
+
+**An effective hub** is a cell that `hub` names, that is live, and that belongs to an **active owner or admin**. This is
+judged at every compile: a hub whose person is demoted or suspended stops being one, and it is one again when the role
+or the membership is back, without a new confirmation.
+
+**The hub layer.** While the mesh has at least one effective hub, every live cell may message every hub, and every hub
+every live cell, with `message` and `reply` both ways. It comes on top of the preset base layer (§26.3 step 3).
+- **A deny wins** over it, as over everything.
+- **The unattended-cell rule applies to it** (§26.7), with no exception for hubs: the layer names no receiving cell. So
+  a hub doesn't reach another person's unattended cell, and other people's cells don't reach an unattended hub, unless a
+  grant names the receiving cell. Between two cells of one person the rule never applies.
+- It reaches a `preset_only` cell (§29.2). It never opens a personal cell to another person's cells (§33.5).
+
+**The identities** `role:hub` and `role:member` may stand where `tag:` may (`src`, `dst`, tests). `role:hub` matches the
+effective hubs. `role:member` matches **every other live cell**; without an effective hub that is every live cell. They
+speak about hubs, not about the member roles of §3.3. A grant with one of them names no cell: the unattended-cell rule
+treats it like a tag, it doesn't reach a `preset_only` cell, and it never opens a personal cell.
+
+**Classification** (§26.9): a new hub entry, switching `introductions` on, or raising one of its values loosens. A grant
+with `role:member` as `src` or `dst` needs the typed mesh name, like `*`.
+
+**Archiving a hub mesh.** Once a document that names a hub was saved, only a human session may archive the mesh, for
+good: a `mesh:admin` key and a session that isn't H get `409 needs_signin`, also after the hub was removed.
+
+**Introductions.** The hub may propose that two cells of two people talk. Nothing opens before **both people** accepted.
+
+| Route | Who | Body | Answer and errors |
+|---|---|---|---|
+| `POST /meshes/{mesh_id}/introductions` | the cell key of an effective hub; S(admin); a `mesh:admin` key | `{"a", "b", "reason"}`: two instance ids; `reason` 1–140 characters, scrubbed | `201 {introduction}` (`proposed`). `409 introductions_off` · `introduction_refused` (`details.reason`), `429 introduction_limit` (`details.limit`: `per_day` · `live`) |
+| `GET /meshes/{mesh_id}/introductions` | as above: all; a member's S or cell key: their own | — | `200 {introductions, setting?}` |
+| `POST …/introductions/{intro_id}/accept` | **H** of the person of that side; any other session of theirs `409 needs_signin` | — | `200 {status, text, expires_at?}`: `proposed` until the other side accepted too, then `live`. `403 introduction_not_yours`, `404 introduction_not_found`, `409 introductions_off` |
+| `POST …/introductions/{intro_id}/decline` | S of the person of that side | — | `200 {status: "declined", text}`; errors as above |
+| `DELETE …/introductions/{intro_id}` | S(admin), a `mesh:admin` key, a hub's cell key, and either side (S, or the key of the introduced cell) | — | `204`, or `200 {status: "ended", text}` to a side |
+| `DELETE …/introductions` | S(admin), a `mesh:admin` key, a hub's cell key | — | `200 {ended: n}` |
+| `PUT …/introductions/consent` | `false`: the member's S or cell key; `true`: **H** of the member | `{"allow"}` | `200 {allow, text}`; `false` also ends the member's open introductions |
+
+No key can accept or decline (`403 scope_denied`), not even the cell's own: an agent that a proposal talked round can't
+say yes for its person. `GET /meshes/{mesh_id}` shows a member their own open introductions (`introductions`),
+`introductions_on` and `introductions_opt_out`.
+
+- **When a proposal is refused** (`introduction_refused`): `same_cell`, `not_active` (either cell or its member),
+  `hub_cell`, `opted_out`, `too_new` (a cell younger than 24 hours), `same_person`, `exists` (one is open for that
+  pair), `declined_recently` (one of the two people declined the other within 30 days, for any of their cells), `denied`
+  (a deny would block the pair anyway).
+- **Limits per cell:** `per_day` proposals in 24 hours and `live` open ones at a time.
+- **Time.** A proposal waits 72 hours. When both accepted, the pair is open for `days` days.
+- **What it opens.** Two grants `cell:a` ↔ `cell:b` with `message` and `reply`, for that time only. They name both
+  cells, so the unattended-cell rule is met; every deny still wins. They are compiled with the document but aren't part
+  of it: no version holds them and no save can write one. Where one of the two is a personal cell, the introduction
+  names both sides and that cell's own person accepted it in the browser, so §33.5 is met.
+- **When it ends:** at its end, when either side, an admin or a hub ends it, when a member opts out, when
+  `introductions` or `hub` leaves the document, or when the mesh leaves grants mode. Switching the setting on again
+  never revives one. Every beginning and end of an open pair moves the list `seq`; proxies follow as for a rule change
+  (§26.5).
+- **Who learns what.** The hub, an admin and the other side see a decline and a lapsed proposal alike as `not_accepted`,
+  and never who declined.
+- **Events** (§12.1): `mesh.introduction.proposed` (`intro_id`, `a`, `b`), `.live`, `.not_accepted` and `.ended`
+  (`intro_id`); never the reason. Ids: `itr_` + 32 hex. An ended introduction is dropped after 31 days.
+
+| HTTP | Code | Message |
+|---|---|---|
+| 409 | `introductions_off` | "Introductions are off in «{mesh}». Nothing was changed." |
+| 409 | `introduction_refused` | "These two cells can't be introduced. Nothing was changed." |
+| 429 | `introduction_limit` | "«{cell}» has reached its introduction limit. Nothing was changed." |
+| 404 | `introduction_not_found` | "That introduction doesn't exist or has already ended." |
+| 403 | `introduction_not_yours` | "Only the person whose cell this is can answer this introduction, signed in themselves." |
+
+**While the flag is off.** A request with `hub` or `introductions` is refused like any unknown field (`400 bad_policy`,
+`reason: "unknown_field"`) and one with a `role:` identity like any reserved prefix (`reason: "unknown_identity"`). The
+routes answer the unknown-path `404`. A document that was stored with them while the flag was on is kept and read
+**closed**: there is no hub layer, no introduction counts, `role:` in a grant matches nothing, and `role:` in a deny
+matches every live cell.
+
+**Limits, said plainly.** Whoever is an admin can make their own cell a hub (a confirmed loosening) and then reaches
+every attended cell. The hub writes the reason of an introduction, so it is that cell's claim and nobody checks it. An
+agent that drives a person's signed-in browser can accept in their name (§8.8 (c)).
+
 ## 27. Deployment limits and the default traffic policy
 
 §27.2 applies only while the traffic-policy flag is on.
@@ -6555,7 +7219,9 @@ default. Any `PUT /meshes/{mesh_id}/traffic-policy` (or its confirm) ends it for
 a mesh that is on the default `open` by a person's session (the answer is the unchanged policy; the mesh's `rev`
 moves); the same `PUT` by an admin key changes nothing, so no key can take a mesh out of the automatic tightening
 without a person. Entering grants mode (§26.4) ends it too, and so does leaving grants mode for a preset, including
-`open`: the admins have chosen. In grants mode no join switches anything and the card shows no notice. A mesh with no record of being on the default is never on the default in this sense, whatever its policy: nothing
+`open`: the admins have chosen. In grants mode no join switches anything and the card shows no notice.
+A join that itself brings the mesh into grants mode (§26.21) tightens the default first, by the rule below. A mesh
+with no record of being on the default is never on the default in this sense, whatever its policy: nothing
 records whether it was widened on purpose.
 
 At a **join that leaves a mesh on the default with members from two or more accounts** — an invite redeemed, a
@@ -6585,7 +7251,8 @@ sets the traffic policy back to open and confirms it in the browser."
 ### 27.3 Access-rule changes and further codes
 
 A registry MAY refuse a **widening** access-rules change (§26.9: the switch to grants mode, a save or rollback that
-gains reach, in grants mode a tag change that gains reach) for its own limits, judged by the mesh owner's account,
+gains reach, in grants mode a tag change that gains reach, an invite's grants and a first-contact permit, §26.21) for
+its own limits, judged by the mesh owner's account,
 and checks it again when its confirm runs; nothing is changed by a refusal, and while the limits can't be read it
 answers `503 limit_check_unavailable` (fail closed). It MUST NOT refuse, for a limit:
 
@@ -6923,8 +7590,13 @@ people, below), `cells_left` the number of cells the token may still create, and
 `instance_approval` is `admins` at the provision (the cell then lands `pending` at registration, §19.7). The client
 redeems the code at `POST /meshes/cells/redeem` (§19.4). The cell is marked `provisioned_by: {token_id, label}`
 (shown to admins and the cell's own member), never counts as an admin's cell (with approval on it lands `pending`,
-§19.7), and with `preset_only` matches no grant indirectly (`*`, `user:`, `user:self`, `tag:`; §26) — a grant naming
-the cell and every deny still apply.
+§19.7), and with `preset_only` matches no grant indirectly (`*`, `user:`, `user:self`, `tag:`, `role:`; §26) — a grant
+naming the cell and every deny still apply.
+
+**`preset_only`, presets and the hub layer (v0.12.39).** The mark cuts grants only. The mesh's preset reaches such a
+cell like any other, in preset mode and as the base layer in grants mode (§26.4), and so does the hub layer (§26.22).
+What doesn't reach it, as sender or receiver, is a grant that matches it only indirectly. The cell stays under the
+unattended-cell rule (§26.7) and under every deny.
 
 Anywhere else the token is refused before any route runs: 403 `provisioning_token_not_allowed`.
 
@@ -6957,7 +7629,7 @@ token with a `preset` (an unattended setup code), see "Single use and reveal exp
   confirm intent that only their recent web sign-in confirms (H, §4.9). It emits
   `mesh.unattended_cell.instructors_changed {instance_id, added, removed}` (ids only). When
   `REGISTRY_MESH_CELL_INSTRUCTORS` is on (§15, v0.12.28), §34.20 generalises `instructors`, this endpoint, the `/peers`
-  view (with long-poll wakeup and the ≤ 60 s revocation bound), and proxy message marks to **any** cell in a mesh.
+  view (with long-poll wakeup and the §4.7 bound), and proxy message marks to **any** cell in a mesh.
 - **The cell's own view.** The answer of `GET /meshes/{mesh_id}/peers` (§26.6) to such a cell, about itself, has a
   top-level `instructors`: the ids of the listed cells that are active cells of its person in the mesh now (a
   removed, revoked, transferred or merged cell drops out), so a running client learns of a change and rebuilds the
@@ -7357,42 +8029,58 @@ mesh (in a `closed` mesh it stays closed):
   person's cell. Other people's cells don't get its peer record (full list or diff, nor its removal), and it doesn't
   get theirs; a rendezvous or relay dial between it and another person's cell answers like an unknown peer
   (`404 peer_not_found`); the wake hooks, the effective view, explain and the dashboard's reach count it the same way.
-- **Grants mode (§26).** The compile applies the pin: the preset's defaults, the hub layer and every grant that does
-  not name the browser cell (`*`, `user:`, `tag:`, `role:`) reach it only from its own person's cells, and it reaches
-  only those through them. A grant whose receiving side names it — `cell:<instance_id>` or a group listing it — is
-  how its owner widens it (a policy save with its confirm intent, §26.9); a browser cell reaches another person's cell
-  only through a grant whose `src` names it. Denies still win. The proxies enforce the compile as before (§26.5).
+- **Grants mode (§26): both sides must be named (v0.12.39).** This rule holds for every **personal cell** (§26.1), a
+  browser cell and a human cell (§34.1) alike. A pair between a personal cell P and **another person's** cell Q is
+  allowed only by a grant that names **both sides**: P by `cell:` or a group listing it, and Q by `cell:`, a group
+  listing it, or `user:`. `*`, `role:`, `tag:`, the hub layer (§26.22) and the preset's defaults never open such a pair.
+  The rule covers message and reply, in both directions. If Q is a personal cell too, `user:` isn't enough for it: each
+  of the two must be named by `cell:` or a group listing it. Denies still win (§26.2 says which denies count here). P's
+  own person's cells are unaffected. The proxies enforce the compile as before (§26.5), and the unattended-cell rule
+  (§26.7) still applies to every agent and browser cell.
 - **Only the cell's own person widens it.** A policy save, its confirm, or a rollback that ADDS a grant naming a
-  browser cell (`cell:`, or a group listing it, on either side) is refused with `403 browser_cell_owner_only`
-  (`details.instance_id`) and nothing is saved, unless the caller is that cell's own person. Grants already in force
-  are kept: a save that leaves them unchanged or removes them is allowed to any admin, so their other edits still
-  save.
-- **Also decided on the compiled result.** A change that **gains** a pair s → B, where B is a browser cell and s
-  a cell of another member, is refused with `403 browser_cell_owner_only` (`details.instance_id`, nothing saved)
-  unless the caller is B's own person, **whatever makes the pair appear**: a grant, a group's members, a tag, a
-  rollback, or a removed deny. The registry compiles the policy before and after the change and compares the pairs
-  that reach B. **Narrowing is always allowed**, to any admin. Wildcard grants B's own person made (`*`,
-  `role:member`, `user:`) may gain pairs later as cells join the mesh; that stays within the person's consent, and
-  the You tab says so where such a grant names B ("any cell of …").
-  - **Member role and status changes** (promote, demote, un-suspend) are covered too: they change what role-based
-    grants match, so a gain they cause needs B's own person like any other. The change itself goes through, and the member whose cells gained reach into B is **held** (a
-    hold (member, B), §34.1): their cells, later ones included, match no indirect grant into B until B's person lifts
-    the hold through `POST /me/mesh/reach-holds/{hold_id}/lift` (§34.1).
-    - **Members without a live cell (as in §34.1).** For the owner-only rule and
-      for setting holds, the comparison before and after a change counts every active or suspended member as having at
-      least one cell: a member with no live cell gets a stand-in cell (no tags, in no group) for the comparison only.
-      So a role change of a member who has no cell at that moment still sets the hold, and removing a deny that only
-      such a member's later cells would pass still needs the cell's own person.
-  - **One text on every path.** Every refusal of a gain to B, whichever path finds it (a new grant
-    that names B, the compiled-result comparison, a role or status change, a proposal), answers the row of §33.7 with
-    its text; no path sends another wording.
-  - **Under `loosen_by: owner`** (§26.9), a proposal that gains reach to B is accepted only when B's own person is
-    the proposer or the confirmer, **and** the loosening is confirmed by whoever `loosen_by` requires. Neither
-    replaces the other.
+  personal cell (`cell:`, or a group listing it, on either side) is refused, and nothing is saved, unless the caller is
+  that cell's own person. Grants already in force are kept: a save that leaves them unchanged or removes them is allowed
+  to any admin, so their other edits still save.
+- **Also decided on the compiled result.** A change that **gains** a pair between a personal cell P and another member's
+  cell is refused, and nothing is saved, unless the caller is P's own person, **whatever makes the pair appear**: a
+  grant, a group's members, a rollback, or a removed deny. It covers pairs that **end** at P and pairs that **start**
+  there. The registry compiles the policy before and after the change and compares both. **Narrowing is always
+  allowed**, to any admin.
+  - **Members without a live cell.** For this comparison every active or suspended member counts as having at least one
+    cell: a member with no live cell gets a stand-in cell (no tags, in no group), for the comparison only. So removing a
+    deny that only such a member's later cells would pass still needs P's own person.
+  - **Later cells of a named person count as agreed.** A grant that names Q's side by `user:` covers cells that person
+    adds later. The confirm page says so: "any cell of «person», also later ones". A group covers only the cells it
+    lists; a new member of it is a gain and needs P's person again.
+  - **Role changes, suspensions and their lifting never add reach here.** No role and no tag opens a personal cell, and
+    a suspended member's cells already count in the comparison. So a promotion, a demotion or the lifting of a
+    suspension is never refused for this reason, and nothing has to be held back after one.
+  - **Two personal cells of two people.** Each of the two people must agree. So such a change is accepted only where one
+    of them proposes it and the other confirms it (`loosen_by: owner`, below); otherwise it is refused.
+  - **Under `loosen_by: owner`** (§26.9), a proposal that opens P is accepted only when P's own person is the proposer
+    or the confirmer, **and** the loosening is confirmed by whoever `loosen_by` requires. Neither replaces the other.
+- **What a refusal says.** It names the person only if the change itself named that cell (`cell:`, or a group listing
+  it) or that person (`user:`). Then it answers `403 browser_cell_owner_only` or, for a human cell, `403
+  human_cell_owner_only`, with the text of its row (§33.7, §34.14). Otherwise it answers `403 personal_cell_owner_only`,
+  whose code and text tell neither whose cell it is nor its kind. `details` never holds an instance id. The same holds
+  on every path that finds the gain.
+- **Asking the person (reserved).** A member, or one of their cells, will be able to ask a person once to be allowed.
+  The person allows this cell or this person (both confirmed by that person) or says no, and asking again after a no is
+  possible only after 30 days. The route and how requests are stored are not specified in this version.
 - **Views.** The preset-mode effective view (`GET …/policy/effective`, groups and `view=pairs`) counts and lists
   only the pairs the pin leaves (a browser cell of an `open` mesh is in no `mesh` group; its row carries `kind` and
-  `reach_pin`), and explain answers a pair only the pin blocks with `by: "browser_pin"` and the reason "Blocked by
-  the browser cell's own-cells pin: …" (to admins and to the person whose cell either side is).
+  `reach_pin`).
+- **What `explain` answers** (§26.10) for a pair that only this section blocks. In **preset mode**: `by: "browser_pin"`
+  and the reason "Blocked by the browser cell's own-cells pin: …" (to admins and to the person whose cell either side
+  is).
+    In **grants mode**: the pair has no grant that counts, so `by: "default"` with empty `rules`, as for any pair that
+  nothing allows; a deny that counts answers `by: "deny"`. Who gets `by` and `rules` in grants mode is §26.10's rule.
+- **A grant without effect is marked (v0.12.39).** A grant that names a personal cell (`cell:`, or a group listing it)
+  but not the other side as this section asks, for example `* → cell:<human cell>`, stays stored and opens nothing
+  between that cell and other people's cells. The rules page marks it from `inactive_grants` (§26.10): "No effect: a
+  personal cell opens only to a cell, a group or a person that the rule names." For a pair such a
+  grant would match, `explain` adds `inactive: [{ref, reason: "personal_cell"}]` for whoever gets `rules`. A grant that
+  doesn't name the personal cell is not marked, so the mark tells nobody that such a cell exists.
 - A `removed` entry of a browser cell's record is never served to another person's cell, also after its instance is
   gone (the registry keeps, as long as the tombstone and without persisting it, whose record it was). A browser cell's
   `federated=1` peers and revocation lists carry no partner data.
@@ -7418,7 +8106,8 @@ mesh (in a `closed` mesh it stays closed):
 
 | Status | Code | When | Message |
 |---|---|---|---|
-| 403 | `browser_cell_owner_only` | §33.5: a change that gains reach to another person's browser cell (`details.instance_id`). | "Nothing was changed: this would let other cells reach «person»'s browser cell, and only «person» can allow that. Ask them to allow it, or change your edit so it doesn't widen their reach." |
+| 403 | `browser_cell_owner_only` | §33.5: a change that would open another person's browser cell, when the change itself named that cell or that person. No instance id in `details`. | "Only «person» can allow this: it would open messages between other people's cells and «person»'s personal cell." |
+| 403 | `personal_cell_owner_only` | §33.5, §34.1: a change that would open someone's personal cell without naming that cell or person. No instance id and no kind in `details`. | "This change would let other people's cells reach someone's personal cell. Only that person can allow it. Nothing was changed." |
 | 409 | `cell_kind_mismatch` | §33.3: model access for a browser cell (`details.kind: "browser"`). | "This cell's kind doesn't match how it was started. A browser cell starts only as a browser (--harness browser) and an agent cell never does. Start it the way it was created." |
 
 ## 34. The human cell
@@ -7481,7 +8170,8 @@ while the key origin's code is honest and the person types the words).
   device is connected is told only to proxies that have something queued for it (§34.7), **and to any cell allowed
   to post to it**: such a cell can tell from `409 human_offline` whether any device is connected, and from the
   per-frame answers (`delivered` / `offline` with `rcpt_dev`) which devices are. By default that is only the person's
-  own cells (§34.1 reach); a grant that names the human cell extends it to the granted cells. The You tab says so where
+  own cells (§34.1 reach); a grant that names both sides (§33.5) extends it to the granted cells. The You tab says so
+  where
   such a grant is made: "«cell» will be able to message your You cell and will see when one of your
   devices is online."
 - **Removal by its own person.** Only the cell's own person removes a human cell, with
@@ -7598,90 +8288,20 @@ while the key origin's code is honest and the person types the words).
       You cell is removed, and your account has no verified email address. Verify one with the service you sign in
       with, sign in to a4sx again, then try again."; `not_queued` "Nothing was changed: a4sx couldn't send the email
       that tells you your You cell was removed. Try again in a few minutes."
-- **Reach.** By default only **its own person's cells** reach it (the browser-cell pin of §33.5, in preset and grants
-  mode); another person's cell only through a grant that names it (`cell:<instance_id>` or a group listing it), which
-  only its own person may add (`403 human_cell_owner_only`; limit: whoever holds the person's sign-in or drives their
-  signed-in browser, §8.8 (c)). It never appears to a federated partner. Reach is decided per pair, and the relay
-  forwards both ways once a pair exists (§34.7); which **direction** a chat line may take is the receiving proxy's
-  check (§34.19.6).
-- **Only its own person gains reach to it** (the same limit, §8.8 (c)). As for a browser cell (§33.5), the rule is decided **on the
-  compiled result**: a change that **gains** a pair s → H, where H is a human cell and s a cell of another member, is
-  refused with `403 human_cell_owner_only` (`details.instance_id`, nothing saved) unless the caller is H's own person,
-  **whatever makes the pair appear**: a grant, a group's members, a tag, a rollback, or a removed deny. The registry
-  compiles the policy before and after the change and compares the pairs that reach H. **Narrowing is always
-  allowed**, to any admin. Wildcard grants H's own person made (`*`, `role:member`, `user:`) may gain pairs later as
-  cells join the mesh; that stays within the person's consent, and the You tab says so where such a grant names H.
-  The reach disclosure: "Any cell of «group» will be able to message your You cell and will see when one of your
-  devices is online." («group» is the grant's selector as the tab names it: everyone, a role, a person.) Where the
-  selector is a role, the tab adds: "Admins decide who has that role."
-  - **Member role and status changes** (promote, demote, un-suspend) change what role-based grants match, so a gain
-    they cause needs H's own person like any other. **The change goes through, and the gained reach is held**: a
-    member role or status change by an admin is **not refused** over reach to another person's human or browser cell
-    (otherwise a member who holds a role-based grant into their own You cell, say `role:member` → H, would block every
-    promotion to that role). Instead, in the same
-    transaction, the registry compiles the policy before and after the change, and for **each gained pair** s → H
-    whose H is a human or browser cell of another person than s's member m, whatever made the pair appear (a grant, a
-    group's or tag's members, a removed deny), it sets a **hold (m, H)**. **The member is held, not the pair**, so
-    nothing reaches H that didn't before, now or later.
-    - **Members without a live cell.** For the owner-only rule and for setting
-      holds, the comparison before and after a change counts every active or suspended member as having at least one
-      cell: a member with no live cell gets a stand-in cell (no tags, in no group) for the comparison only. So a role
-      change of a member who has no cell at that moment still sets the hold, and removing a deny that only such a
-      member's later cells would pass still needs the cell's own person.
-    - **What a hold does.** While a hold (m, H) is set, **no cell of m matches an indirect grant into H**: in a grant
-      whose `dst` matches H, m's cells don't match a `src` of `*`, `role:`, `user:` or `tag:`, exactly as the compile
-      already treats a `preset_only` cell (§29.2). A grant whose `src` **names the cell** (`cell:<s>`, or a group
-      listing it; adding either already needs H's own person, above) still applies, and every deny still applies.
-      Because it holds the member, it **covers cells m registers later** (the pairs a wildcard grant "gains later as
-      cells join", above, never include m's), and it **survives** m revoking their cells, m leaving and rejoining (a
-      rejoin keeps the `member_id`, §26.2), or being removed and invited again (a new membership of the same account
-      takes over the holds of its earlier one), and later role changes. A hold can also take away pairs m's cells had into H
-      before the change through another indirect grant; the change's lost pairs and the notice list them, and lifting
-      the hold restores them.
-    - **Where it lives.** The registry keeps holds **outside the grants document**, per mesh, at most one per
-      (member, cell): `{hold_id, member_id, instance_id, cause: {change_id, kind: "role" | "status", from, to}, at}`.
-      A hold is not a deny entry (deny entries have no author, §26.2, so nothing could tell it from an admin's): it
-      doesn't count against the document's limits (250 denies, 1,000 grants, 256 KiB, §26.2), isn't part of a version,
-      a rollback or a mode switch, and no `PUT …/policy`, rollback or key can add, change or remove one. It is an
-      input of the compile like `preset_only` (§26.5), so setting or lifting one bumps `policy_rev`. In preset mode a
-      hold changes nothing (the pin already keeps other people's cells out of H, §33.5) and stays stored for a later
-      switch to grants mode.
-    - **Shown** in the rules view and the effective views (§25.4, §26.11) as their own list `holds` (the member, the
-      cell as §34.1 "The rules view" shows it, the cause), and explain answers a pair only a hold blocks with
-      `by: "reach_hold"`. Setting one counts as a narrowing (§26.9) and is part of the role change's change record
-      (§25.5, `holds: [...]`).
-    - **It ends only when the cell's own person allows it**, through the person-scoped route below, the same for a
-      You cell and a browser cell; that is the consent the gain needs. No admin, owner or key can lift a hold; an admin
-      may only make it moot by narrowing. It also goes when H itself is removed. A grant H's person later saves into H
-      doesn't lift a hold by itself: its confirm page lists the held members whose cells the grant would otherwise
-      match, each with the lift action.
-      - `GET /me/mesh/reach-holds?mesh_id=` (the person's account session): `200 {holds: [...]}`, the holds on the
-        caller's own human and browser cells in that mesh, each with the member (handle and name as the mesh shows
-        them), the cell, the cause and the rules the member's cells would match.
-      - `POST /me/mesh/reach-holds/{hold_id}/lift` (the person's session): `202 {intent_id, confirm_url,
-        expires_at}`, a confirm intent `reach_hold_lift` (§4.9; a widening by the cell's person, so a fresh sign-in,
-        §4.1) whose page shows the member, the cell, the rules that would match and the reach disclosure. Confirming
-        deletes the hold, recompiles and writes a change record (§25.5, `kind: reach_hold`) by that person. It needs no
-        `loosen_by` confirmer (§26.9): the reach came from a role change the policy's own gates allowed, and the hold
-        only waits for the person; the owner gets the §26.9 owner notice.
-      - A `hold_id` that isn't a hold on one of the caller's own cells: `404 reach_hold_not_found`, the same answer
-        for every caller.
-    - **The notice** to H's person, in the You tab: "«member» became «role». Your rule
-      «rule» would let their cells message your You cell and see when you're online. They stay blocked until you allow
-      it." It links to the lift action. For a browser cell B: "«member» became
-      «role». Your rule «rule» would let their cells ask your browser cell «cell» to open and read pages. They stay
-      blocked until you allow it."
-    - **The admin who made the change** is told, in the change's answer and on the members page, that a role changed by
-      mistake leaves a hold only the cell's person can lift: "This change
-      blocked «member»'s cells from reaching «person»'s cell. Changing the role back doesn't lift that block; only
-      «person» can."
-    - The same holds for a browser cell B (§33.5).
-  - **One text on every path.** Every refusal of a gain to H, whichever path finds it (a new grant
-    that names H, the compiled-result comparison, a role or status change, a proposal), answers the row of §34.14 with
-    its text; no path sends another wording.
-  - **Under `loosen_by: owner`** (§26.9), a proposal that gains reach to H is accepted only when H's own person is
-    the proposer or the confirmer, **and** the loosening is confirmed by whoever `loosen_by` requires. Neither
-    replaces the other.
+- **Reach.** By default only **its own person's cells** reach it, and it reaches only them (the pin of §33.5, in preset
+  and grants mode). In grants mode the rule of §33.5 decides about another person's cell: only a grant that names **both
+  sides** opens the pair, the human cell by `cell:` or a group listing it, the other side by `cell:`, a group listing
+  it, or `user:`; never `*`, `role:`, `tag:`, the hub layer or a preset. Only its own person may add such a grant (`403
+  human_cell_owner_only`, or `403 personal_cell_owner_only` when the change named neither the cell nor the person;
+  limit: whoever holds the person's sign-in or drives their signed-in browser, §8.8 (c)). It never appears to a
+  federated partner. The relay forwards both ways once a pair exists (§34.7); which **direction** a chat line may take
+  is the receiving proxy's check (§34.19.6).
+- **Only its own person opens it.** Everything §33.5 says about a change that opens a personal cell holds for a human
+  cell: the comparison of the compiled policy before and after, in both directions, the stand-in cells, narrowing by any
+  admin, role changes and suspensions that never add reach, `loosen_by: owner`, and what a refusal says. The reach
+  disclosure, where such a grant is made: "Any cell of «group» will be able to message your You cell and will see when
+  one of your devices is online." («group» is the grant's selector as the tab names it: a group or a person.) For a
+  person the confirm page also says "any cell of «person», also later ones".
 - A human cell can be **paused** like any cell (§35.3).
 - **The member list.** `GET /meshes/{mesh_id}/members` lists a
   member's human cell **only on that member's own row as they see it themself**. Every other caller, admins and the
@@ -7709,15 +8329,15 @@ while the key origin's code is honest and the person types the words).
     You cell and will see when one of your devices is online."); confirming adds the grant.
   - `DELETE /me/mesh/human/reach/{instance_id}` `?mesh_id=` (the person's session) removes it at once (narrowing).
   - The grant is an ordinary grant in the compiled policy (`cell:<instance_id>` → `cell:<H>`; the version's actor is
-    the person, §26.9); the consent is the caller's, so the owner-only rule is met. It names the cell, so it applies
-    while a hold on that cell's member is set (above); it doesn't lift the hold. It is listed in the You tab with a
-    remove button.
+    the person, §26.9). It names both sides (§33.5), and the consent is the caller's, so the owner-only rule is met.
+    It is listed in the You tab with a remove button.
   - **Grants mode only.** In preset mode there is no grants document to hold the grant, and the pin keeps other
     people's cells out of H (§33.5): the route answers `409 policy_mode_preset`, and the You tab says that an admin
     must switch the mesh to access rules first. So the route **never opens a `closed` mesh**, nor any other preset.
-  - **Under `loosen_by: owner` (§26.9) it is the one exception.** The route loosens without the owner's confirm,
+  - **Under `loosen_by: owner` (§26.9) it is an exception.** The route loosens without the owner's confirm,
     because it gains exactly the pairs s → H and their replies, which H's own person consents to, and nothing else.
-    It is the only loosening a member makes under `loosen_by: owner`; the owner gets the §26.9 owner notice for
+    Next to the first-contact permit of §26.21 it is the only loosening a member makes under `loosen_by: owner`; the
+    owner gets the §26.9 owner notice for
     every grant it adds, and the change is in the Audit view like any other.
   - **Limits.** At most **20** such grants per person per mesh, so members can't fill the 1,000-grant document
     (`413 policy_too_large`, `details.limit: "person_reach"`); the document's own limits still apply (§26.2,
@@ -8748,7 +9368,7 @@ action (URL, element, text, a screenshot's hash), and the decision binds to that
   - It can't produce a presence assertion without a touch or an unlock of the authenticator (limits: §34.17.6), so
     it can't produce a **signed** decision on its own; in reduced isolation it needs none to release a hold.
 - **What an allowed sender learns:** whether the person has a device online, and which (§34.1). This is only the
-  person's own cells, unless a grant names the human cell.
+  person's own cells, unless a grant names both that cell and the human cell (§33.5).
 - **Key loss.** A wiped browser is a lost device; frames sealed only to it are unreadable (sent, not delivered: the
   sender is told). A second `decide` device (a security key, or a phone passkey through the QR code, §34.17.2) is the recovery.
 - **Chosen content inside signed bytes.** Every body between a device and a cell is its own JCS, has a closed field
@@ -8928,16 +9548,16 @@ the decision is sealed and the server doesn't learn which hold it is for (while 
 | 409 | `chain_full` | §34.2: the chain has its suite's most records (64 for c1 and pqk1, 32 for pq1). | "This You cell has had too many device changes. Remove it in the You tab, then make a new one." |
 | 401 | `device_pop_invalid` | §34.4: the device signature is missing, wrong, stale or replayed, or the device isn't live. | "This device couldn't prove it is one of your devices. Reload the You tab; if it keeps happening, add the device again." |
 | 409 | `human_offline` | §34.7: no device of the human cell is connected (only after the reach check). | "Your person has no You tab open right now. The message waits on this computer and is sent when they open it." |
-| 403 | `human_cell_owner_only` | §34.1: a change that gains reach to another person's human cell (`details.instance_id`). | "Nothing was changed: this would let other cells reach «person»'s You cell, and only «person» can allow that. Ask them to allow it, or change your edit so it doesn't widen their reach." |
+| 403 | `human_cell_owner_only` | §34.1, §33.5: a change that would open another person's human cell, when the change itself named that cell or that person. No instance id in `details`. | "Only «person» can allow this: it would open messages between other people's cells and «person»'s personal cell." |
 | 409 | `email_required` | §34.17.6: on a GitHub-only account, a record that gives `decide` to or through a touch-only (`uv: false`) credential, when the account has no verified email address (`details.reason: "no_verified_address"`) or the add-notice email can't be queued (`"not_queued"`). Registry-only; on `POST …/human` and `POST …/chain`. Also on a removal (§34.1, `POST /me/mesh/human/remove`), for **every** account, with the removal texts of §34.1. | "Nothing was changed. A key that approves by touch alone needs a4sx to email you whenever a device that can approve is added, and your account has no verified email address. Verify one at GitHub, sign in to a4sx again, then try again." (`no_verified_address`) · (`not_queued`) "Nothing was changed: a4sx couldn't send the email that tells you when a device that can approve is added. Try again in a few minutes." |
 | 409 | `human_cell_self_remove` | §34.1: `DELETE /meshes/{mesh_id}/instances/{instance_id}` on a human cell by its own person (`details.instance_id`). | "Nothing was changed: a You cell can't be removed here. Remove it yourself in the You tab of this mesh and confirm it in your browser." |
-| 404 | `reach_hold_not_found` | §34.1, a `hold_id` that isn't a hold on one of the caller's own human or browser cells. | "That block isn't there anymore: it was already lifted, or it isn't yours. Nothing was changed." |
 
 WebSocket close code `4006 auth_failed` (§34.4): no valid device `auth` within 10 s of the upgrade.
 
-`human_cell_owner_only` (and `browser_cell_owner_only`, §33.7) answer with the text of their row on **every** path
-that refuses a gain: a new grant that names the cell, the compiled-result comparison, a member's role or status
-change, and a proposal under `loosen_by: owner`. `409 needs_signin` with `details.reason: "signin_not_recent"` (§34.4) uses the §6.2 row
+`human_cell_owner_only` (and `browser_cell_owner_only`, §33.7) answer with the text of their row on every path that
+refuses such a change, when the change named the cell or the person. Every other refusal is `personal_cell_owner_only`
+(§33.7), whichever path found the gain: a new grant, the compiled-result comparison, or a proposal under
+`loosen_by: owner`. `409 needs_signin` with `details.reason: "signin_not_recent"` (§34.4) uses the §6.2 row
 of `needs_signin` with the text of §34.4 as its message.
 
 ### 34.15 Suites: crypto agility and the hybrid post-quantum suites (normative)
@@ -10393,7 +11013,8 @@ human-cell flag (§34.13) and the proxy's `human_chat` capability (§34.19.1).
 - A person with **their own** agent cells in that mesh, by the default reach of §34.1, where the mesh's rules
   allow the pair (§34.19.6).
 - A person with **another person's** agent cell, only where that pair exists in the compile (§34.1 "Reach": a grant
-  naming the human cell, which only its own person adds), and only in the directions the **receiving** side's rules
+  naming both sides, §33.5, which only the human cell's own person adds), and only in the directions the **receiving**
+  side's rules
   allow (§34.19.6). The person's own consent (`POST /me/mesh/human/reach`) gains the pair cell → human cell and its
   replies, never a new message from the human cell into that cell.
 - Not with a browser cell (it runs no agent: a `msg` to it is refused, §34.19.6), and not with another human cell
@@ -10744,7 +11365,7 @@ A device-authenticated list for the tab's chat, so the console never hands the k
   (§34.15.5). `instance_id` is the device's own human cell; anything else, a device not live, or the human-cell flag
   off: `404 peer_not_found` (the flag off: the unknown-path `404`).
 - **Answer:** `200 {"cells": [...], "policy_rev"}`, the **agent** cells (`kind: "agent"`) of the mesh that are in the
-  human cell's compiled reach (§34.1: its own person's cells, and other people's cells a grant naming it reaches),
+  human cell's compiled reach (§34.1: its own person's cells, and other people's cells where a grant names both sides),
   active and not paused (§35.3), ordered own cells first, then by name. Each entry:
   `{"instance_id", "name", "own": bool, "person"?, "keys_ref"?, "start": bool}`:
   - `person`: the cell's person handle (`person:<handle>` without the prefix), only when `own` is false;
@@ -10895,9 +11516,10 @@ provisioned unattended cells to **any** cell in a mesh.
   of its person in that mesh (removed, revoked, paused, transferred, or merged cells drop out automatically; in no
   other cell's answer; absent means `[]`). A client MUST NOT infer or extend `instructors` from local config, flags,
   or peer text, and starts with `[]` on proxy startup until the first verified `/peers` response. Removing an
-  instructor takes effect for all **new** messages no later than the **next `/peers` refresh — bounded by ≤ 60 s**
-  (§4.7, §5.7). Both the spec and mesh settings UI MUST state this upper bound plainly (e.g., *"Removing an instructor
-  takes effect for new messages within 60 seconds."*).
+  instructor takes effect for all **new** messages no later than the **next `/peers` refresh — bounded by 60 s plus
+  the transfer time** (§4.7, §5.7). Both the spec and mesh settings UI MUST state this upper bound plainly (e.g.,
+  *"Removing an instructor
+  takes effect for new messages within about a minute."*).
 - **Proxy message mark (verified instructor vs ordinary peer).** On every agent-to-agent message (§26.20), the
   receiving proxy determines sender class strictly from the link's cryptographically verified `instance_id` and
   `member_id` (§4.4, §8.2) checked against the cell's own fresh `/peers` `instructors` list — never from a name, label,
@@ -10990,7 +11612,7 @@ without `via` records `cell-local`.
 
 | Where | Answer |
 |---|---|
-| The pause itself | In the same transaction, an **`instance` revocation entry** (§4.7): every peer's gate refuses the cell's tokens at its next list read (≤ 60 s) and drops its links. The cell's model-access credential is revoked at once (§21, `reason: "paused"`). Its peer record is dropped (a `removed` entry in every diff, long-polls woken). Its relay listen connection is closed (`4003 revoked`). |
+| The pause itself | In the same transaction, an **`instance` revocation entry** (§4.7): every peer's gate refuses the cell's tokens at its next list read (the §4.7 bound) and drops its links. The cell's model-access credential is revoked at once (§21, `reason: "paused"`). Its peer record is dropped (a `removed` entry in every diff, long-polls woken). Its relay listen connection is closed (`4003 revoked`). |
 | `POST /meshes/{mesh_id}/credential` for it (§5.6) | `403 cell_paused` (after the PoP), no token |
 | `POST /meshes/cells/self/router-token` with its cell key (§21) | `403 cell_paused`, no model access |
 | Every member-token route with a token it already holds: peers publish / delete / list, revocations, link tokens, the relay's `listen` / `dial` / `accept` / `post`, rendezvous, wake requests | `403 cell_paused` (checked before the revocation the pause wrote, so its proxy reads why) |
@@ -12531,7 +13153,8 @@ live-attach adapter MUST NOT add any path around them.
 1. **Command-only onboarding prompts.** Any copy-paste onboarding prompt and the agent-run commands in `/orient` MUST
    name CLI commands only (`a4sx ...`) and MUST NOT embed URLs to fetch or pipe executable code (`curl | sh` is
    forbidden there; installer lines from the service's own origin for the person to run in their own terminal stay
-   allowed). The harness asks the person to confirm each command unless the person configured otherwise.
+   allowed). A prompt that carries a connect offer contains no installer and no web address at all (§20.18). The
+   harness asks the person to confirm each command unless the person configured otherwise.
 2. **Signed CLI and verified plugin installation.** Installing `a4sx` uses ONLY the official signed installer verified
    against `a4sx-cli-release.json` + `.sig`. `a4sx plugin install claude-code` downloads nothing and takes no external
    source (any URL, `--source`, or `--url` is refused and nothing is written); it writes the bundled plugin files from
@@ -12542,11 +13165,14 @@ live-attach adapter MUST NOT add any path around them.
    tool call never blocks across the 10-minute §20 claim window. When a new cell claim is needed, the CLI starts
    `POST /meshes/cells/claim` (§20), hands background polling to a detached poller (passing the poll secret over stdin
    only, never argv, env, or a file), prints `verification_url`, the 8-character anti-phishing `user_code`, and
-   `day0_watch_command` for the session, and exits `0`. `a4sx cell attach` MUST NEVER open a browser itself.
+   `day0_watch_command` for the session, and exits `0`. `a4sx cell attach` MUST NEVER open a browser itself. After the
+   approval the poller asks the person on the computer before any key is collected (§20.19); since an agent tool may have
+   started the command, it asks in the app or a system dialog, never in that terminal.
 4. **Device-flow values vs secrets.** The `--json` output of `cell attach` is for the agent's
    UI only. `verification_url` and `user_code` are §20 device-flow values that grant nothing without the person's
    signed-in approval in the browser; the cell's key and any one-time redeem code MUST NEVER reach the agent. The
-   agent MUST NEVER open or drive the approval browser, read the code from the screen, or submit approval.
+   agent MUST NEVER open or drive the approval browser, read the code from the screen, submit approval, or answer the
+   question on the computer (§20.19).
 
 #### 41.I.2 Straight-push delivery channel (no polling inbox tool)
 

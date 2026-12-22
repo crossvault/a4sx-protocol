@@ -4,7 +4,76 @@
 The version history of the a4sx mesh registry specification v0.12 (`spec/mesh-registry-v0.12.md`). The specification
 itself describes the protocol as it is in the version named in its title; this file says what each version added or
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
-unless it is listed under "Changed".
+unless it is listed under "Changed" or "Removed".
+
+## v0.12.39 — adding a running session from the mesh page, invites with access rules, personal cells, revocation
+
+Adds connect offers (§20.18), the yes on the computer (§20.19), invites that carry access rules (§26.21), the hub
+extension (§26.22), and one rule for who can open a personal cell (§33.5). Corrects the revocation rules (§4.7, §4.8) and removes the reach holds. The new
+features sit behind four flags, all default **off**; with them off the wire of §20 and §5.3 is that of v0.12.38. The rule
+for personal cells and the revocation corrections have no flag.
+
+Added
+- §20.18: connect offers (`cof_`, 15 minutes, one account, one mesh), `POST /me/mesh/connect-offers` and
+  `POST /me/mesh/connect-offers/{offer_id}/match`, `offer_id` on `POST /meshes/cells/claim`; codes
+  `connect_offer_not_found`, `connect_offer_expired`, `connect_offer_used`, `connect_offer_claim_limit`; events
+  `mesh.connect_offer.created`, `.used`, `.ended`; `connect_offers` in the cell list; `observed.network_differs` on the
+  claim page. Flag `REGISTRY_MESH_CONNECT_OFFERS`.
+- §20.19: the yes on the computer for every attach of a running session: `local_yes` on the claim start, the claim state
+  `awaiting_local_yes`, `POST /meshes/cells/claim/{claim_id}/collect` (a No ends the claim and frees the name), `approved_by_handle` and `registry` in `landing`,
+  the rules for the question, and the mark a client stores with a cell key after a yes: without it, attaching a running
+  session asks first. Flag `REGISTRY_MESH_CLAIM_LOCAL_YES`. With `local_yes` or an offer,
+  `run_on_its_own: true` (§20.16) is refused.
+- §26.21: `grants` on invites, `confirmed_by`, `grants_state`; what the join adds, leaves out and holds back;
+  `POST /meshes/{mesh_id}/invites/{invite_id}/release-grants` and `GET` and `POST /me/mesh/cells/{instance_id}/first-contact`;
+  `first_contact` on the claim page; confirm intents `invite_grants_release` and `first_contact`; code
+  `invite_not_on_hold`; events `mesh.invite.grants_held` and `.grants_released`; kind `invite` for versions and change
+  records. In a mesh that still uses a preset the invite's page also confirms the switch to grants mode, which the first
+  join then makes (§26.4). Flag `REGISTRY_MESH_INVITE_GRANTS`.
+- §26.22: the hub extension: `hub` and `introductions` in the grants document, `role:hub` and `role:member`, the hub
+  layer, the introduction routes, codes `introductions_off`, `introduction_refused`, `introduction_limit`,
+  `introduction_not_found`, `introduction_not_yours`, events `mesh.introduction.proposed`, `.live`, `.not_accepted`,
+  `.ended`. Flag `REGISTRY_MESH_HUB`.
+- §26.10, §33.5: grants that have no effect because of the rule for personal cells are marked (`inactive_grants`, and
+  `inactive` in `explain`).
+- §26.1: the terms "personal cell" and "a suspended member's cells". §26.3: the preset base layer, the hub layer,
+  personal cells and `preset_only` cells in the numbered steps. §26.5: signed rules hold active cells only. §29.2:
+  presets and the hub layer reach a `preset_only` cell, a grant that matches it only indirectly doesn't, `role:`
+  included. §33.5: which answer `explain` gives in which mode.
+- §33.7: `personal_cell_owner_only`, for a refusal of a change that named neither the cell nor the person. §33.5: asking
+  a person to open their personal cell is reserved.
+- §4.7: a registry on more than one server never dates a revocation earlier than the latest `iat` it issued for that
+  subject, and takes `seq` from one shared counter; what a registry does after a restore from a backup; a proxy checks `seq` again when it stores a list; the highest `seq`
+  is kept in memory only, and what that means after a restart; a clock set back by more than 5 s in total makes a
+  held list stale.
+
+Changed
+- §4.7: a revocation entry is written in the **same transaction** as the change (was: within 5 s), and the bound is
+  "60 seconds plus the transfer time of the list" (was: ≤ 60 s). §26.5: the recompile delay of up to 5 s adds to it for
+  rule changes (was: included). Every other place that named 60 s now names this bound.
+- §4.7, §4.8: one statement on expiry: a new handshake allows a clock difference of 30 s, a message doesn't.
+- §33.5, §34.1: in grants mode a pair between a personal cell (a human or a browser cell) and another person's cell needs
+  a grant that names **both sides**. A grant such as `* → cell:<human cell>`, even one its own person made, no longer
+  opens it: such a pair stops at the next compile, until that person names the cell, a group or the person. The owner-only
+  check also covers pairs that start at a personal cell, and suspended members count.
+- §26.2, §26.3: a deny with a `tag:` or `role:` side doesn't count between a personal cell and another person's cell.
+- §33.7, §34.14: `browser_cell_owner_only` and `human_cell_owner_only` answer only when the change named the cell or the
+  person, with a new text that covers both directions, and no refusal carries `details.instance_id` any more.
+- §3.4, §10.2, §26.19, §34.20: the texts "within a minute" and "within 60 seconds" now say "within about a minute".
+- §26.4, §26.10: the first rule saved in a mesh that uses a preset switches it to grants mode, with the preset as the
+  base layer (was: `409 policy_mode_preset`). The switch stores an empty document over that base (was described as the
+  compiled preset; the access is the same).
+- §1.3, §20.13, §20.15: the user code is typed on the claim page or on the mesh page that made the offer. There is still
+  no pre-filled link and no lookup of a code across all claims.
+
+Removed
+- §34.1, §33.5, §34.14, §1.5: the **reach holds**: `GET /me/mesh/reach-holds`,
+  `POST /me/mesh/reach-holds/{hold_id}/lift`, the confirm intent `reach_hold_lift`, the code `reach_hold_not_found`, the
+  change-record kind `reach_hold`, the `holds` lists and `by: "reach_hold"`. No role change, suspension or lifting of one
+  can open a personal cell any more, so there is nothing to hold.
+
+Title, status line, `README.md` and `KNOWN-ISSUES.md`: v0.12.39; `vectors/discovery-example-1.json`
+`protocol.version`: 0.12.39.
 
 ## v0.12.38 — §20.17 Antigravity claim target `conversation_id`
 
