@@ -214,6 +214,91 @@
    ]
   }
  },
+ "ENV-5": {
+  "what": "the same msg without exp: MUST be accepted at its first arrival (\u00a728.8)",
+  "frame": {
+   "t": "msg",
+   "m": {
+    "v": 1,
+    "op": "msg",
+    "msg_id": "01M99TMKR0PJC8PYFSFXENECA5.aa495f9ea0bf0a0a",
+    "origin_proxy": "ins_a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "delivery": "any",
+    "to": {
+     "aid": "InUMTt4O7iqq3obrXHJkhmvygP_upMN9HiNsmIabKeJE",
+     "slot": "s1",
+     "launch": "c80e21e072a48351",
+     "name": "review-bot"
+    },
+    "from": {
+     "aid": "IxKD7YF-OY2rvZtJSagla37G9QZuKmd59Kb723obr9Do",
+     "slot": "s1",
+     "launch": "aa495f9ea0bf0a0a",
+     "name": "build-bot"
+    },
+    "seq": 7,
+    "epoch": 1,
+    "ts": 1796700000000,
+    "grant_ref": "static",
+    "in_reply_to": null,
+    "perm": "prompting",
+    "body": "Please review the release notes for 0.9.",
+    "sig": "",
+    "hop": {
+     "ttl": 16,
+     "count": 1,
+     "path": [
+      "ins_a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+     ]
+    },
+    "conv": "01M99TMEVRZVPMQ2WPY6CARYFJ",
+    "rcpt": true
+   }
+  },
+  "expected": null
+ },
+ "ENV-6": {
+  "what": "the same msg without exp and ts: MUST be accepted at its first arrival (\u00a728.8)",
+  "frame": {
+   "t": "msg",
+   "m": {
+    "v": 1,
+    "op": "msg",
+    "msg_id": "01M99TMKR0PJC8PYFSFXENECA5.aa495f9ea0bf0a0a",
+    "origin_proxy": "ins_a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "delivery": "any",
+    "to": {
+     "aid": "InUMTt4O7iqq3obrXHJkhmvygP_upMN9HiNsmIabKeJE",
+     "slot": "s1",
+     "launch": "c80e21e072a48351",
+     "name": "review-bot"
+    },
+    "from": {
+     "aid": "IxKD7YF-OY2rvZtJSagla37G9QZuKmd59Kb723obr9Do",
+     "slot": "s1",
+     "launch": "aa495f9ea0bf0a0a",
+     "name": "build-bot"
+    },
+    "seq": 7,
+    "epoch": 1,
+    "grant_ref": "static",
+    "in_reply_to": null,
+    "perm": "prompting",
+    "body": "Please review the release notes for 0.9.",
+    "sig": "",
+    "hop": {
+     "ttl": 16,
+     "count": 1,
+     "path": [
+      "ins_a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+     ]
+    },
+    "conv": "01M99TMEVRZVPMQ2WPY6CARYFJ",
+    "rcpt": true
+   }
+  },
+  "expected": null
+ },
  "negatives": [
   {
    "id": "ENV-N1",
@@ -509,6 +594,89 @@
     "exp": 1796700900000
    },
    "expected": "ignored"
+  },
+  {
+   "id": "ENV-N8",
+   "what": "no exp, and ts is past the receiver's own limit by more than 60 s",
+   "m": {
+    "v": 1,
+    "op": "msg",
+    "msg_id": "01M99TMKR0PJC8PYFSFXENECA5.aa495f9ea0bf0a0a",
+    "origin_proxy": "ins_a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "delivery": "any",
+    "to": {
+     "aid": "InUMTt4O7iqq3obrXHJkhmvygP_upMN9HiNsmIabKeJE",
+     "slot": "s1",
+     "launch": "c80e21e072a48351",
+     "name": "review-bot"
+    },
+    "from": {
+     "aid": "IxKD7YF-OY2rvZtJSagla37G9QZuKmd59Kb723obr9Do",
+     "slot": "s1",
+     "launch": "aa495f9ea0bf0a0a",
+     "name": "build-bot"
+    },
+    "seq": 7,
+    "epoch": 1,
+    "ts": 1796698980000,
+    "grant_ref": "static",
+    "in_reply_to": null,
+    "perm": "prompting",
+    "body": "Please review the release notes for 0.9.",
+    "sig": "",
+    "hop": {
+     "ttl": 16,
+     "count": 1,
+     "path": [
+      "ins_a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+     ]
+    },
+    "conv": "01M99TMEVRZVPMQ2WPY6CARYFJ",
+    "rcpt": true
+   },
+   "expected": "expired"
+  },
+  {
+   "id": "ENV-N9",
+   "what": "exp far in the future, and ts is past the receiver's own limit by more than 60 s",
+   "m": {
+    "v": 1,
+    "op": "msg",
+    "msg_id": "01M99TMKR0PJC8PYFSFXENECA5.aa495f9ea0bf0a0a",
+    "origin_proxy": "ins_a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "delivery": "any",
+    "to": {
+     "aid": "InUMTt4O7iqq3obrXHJkhmvygP_upMN9HiNsmIabKeJE",
+     "slot": "s1",
+     "launch": "c80e21e072a48351",
+     "name": "review-bot"
+    },
+    "from": {
+     "aid": "IxKD7YF-OY2rvZtJSagla37G9QZuKmd59Kb723obr9Do",
+     "slot": "s1",
+     "launch": "aa495f9ea0bf0a0a",
+     "name": "build-bot"
+    },
+    "seq": 7,
+    "epoch": 1,
+    "ts": 1796698980000,
+    "grant_ref": "static",
+    "in_reply_to": null,
+    "perm": "prompting",
+    "body": "Please review the release notes for 0.9.",
+    "sig": "",
+    "hop": {
+     "ttl": 16,
+     "count": 1,
+     "path": [
+      "ins_a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+     ]
+    },
+    "conv": "01M99TMEVRZVPMQ2WPY6CARYFJ",
+    "rcpt": true,
+    "exp": 1796786400000
+   },
+   "expected": "expired"
   }
  ]
 }

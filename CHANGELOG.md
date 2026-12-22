@@ -6,6 +6,72 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed" or "Removed".
 
+## v0.12.44 — message limits, moving and replacing a cell
+
+Gives every message a limit at the receiver, and says how a session moves to another mesh and how a new cell replaces an old one.
+Makes several points of §34 exact. One new flag, default **off**.
+
+Added
+- §25.9: moving a session to another mesh is a new cell there and then the end of the old one, in this order. Nothing carries over.
+- §20.4a: `replace_instance_id` on the approval of a claim: the old cell of that name ends when the new key is collected. Where
+  the claim has no `local_yes`, or an admin has to approve the new cell, it ends when that one becomes `active` (§17.11, §20.5). Code
+  `cell_not_replaceable`, `can_replace_cell` in the claim page's read. Flag `REGISTRY_MESH_CELL_REPLACE` (§15).
+- §39.3: `claim_accepts` in the discovery document names the optional fields that the start of a claim takes. A registry with either
+  flag on MUST serve it.
+- §34.21.3: the line `wait_over` says that no question waits at the computer any more. Only a device that names it in its `hello`
+  gets it.
+- `THREAT-MODEL.md`: who trusts whom, what each attacker can do, and what isn't promised, for the human cell.
+- `vectors/human-cell-connect.json` with its reference, generator and tests: the MACs of a link and the check value of a command
+  (§34.22).
+
+Changed
+- §28.8, §8.2a: the end of a message at the receiver counts from `ts` or the first arrival, whichever is earlier, and is never later
+  than that plus the receiver's own limit. **A message without a usable `exp` had no limit until now; it gets the receiver's own.**
+  This concerns older senders, above all messages that waited for a computer that was asleep: they can now be refused as `expired`.
+  A repeat gets no new start. The first arrival is when a message first passes the checks of the link, the sender and the per-link
+  rate limit; a receiver may cap the memory of these times for each sender. The end is checked again right before the hand-over, and time during
+  which the computer slept counts. Vectors ENV-5, ENV-6, ENV-N8 and ENV-N9.
+- §34.8: `hold_exp` is fixed at the start of a person's hold: 15 minutes later, or the message's end plus the 60 s if that is
+  earlier (was: the arrival plus 15 minutes or the mesh's limit). From then on it alone counts. A clock that can't be set measures
+  the hold too.
+- §34.6.5: a text that is copied from the page has the same marks as the text that is shown (was: the text as it was sent). Formatting
+  signs are still copied as they were sent.
+- §39.3, §16, §20.18, §20.19: `protocol.version` is the newest published text that a deployment follows, and no longer says what it
+  implements. A client sends `local_yes` and `offer_id` only where `claim_accepts` lists them, no longer by the number. `target`
+  (§20.17) keeps its rule.
+- §34.4: the 12 hours of a key-origin session count from the ticket, no longer from the first session. A renewal in the last 5 minutes is refused, so the page gets a new ticket while its connection is still
+  open. `expires_in_s` can be less than 900. The token names the chain record that gave the device its keys, and the signing key;
+  its `aud` is the host name of the key origin. A counter per person, the session epoch, takes the place of the
+  time that ended all sessions of a person: every ticket and session carries it, and a lower value is refused whatever the clocks
+  say. A new ticket counts at once, so the `429` after such a step is gone. Tickets and sessions dated more than 60 s ahead are
+  refused. Tickets, hand-off codes and the memory of used device signatures may live in one server process; the others answer `503
+  warming`. A start that may follow a restore from a backup counts as one. An inactive mesh ends a session too.
+- §34.22.1, §35.3: while the human cell is paused, a cell's answer to a connection is still taken, and an object that the registry
+  already holds waits for the resume. The registry hands over no object of a device that was removed.
+- §34.11: a suite or a signature method that wasn't part of the independent review stays off. A review may leave out the composite
+  signatures of `a4sx-hc-pq1`, which is not enabled.
+
+Made exact
+- §34.21.14, §34.22.1: an answer's 30 minutes count from its first arrival only while no object for that `id` arrives in between.
+- §28.8: a message sent again within its limit, but after the receiver stopped recognising duplicates, can be delivered twice.
+
+Older clients and registries
+- *An older sender* needs no change; its messages get the receiver's limit. *An older receiver* goes on as before.
+- *An older client* goes on deciding by `protocol.version`. A registry that doesn't know `local_yes` or `offer_id` refuses them with
+  `400`, as before.
+- *A newer client with an older registry*, one without `claim_accepts`, sends neither field, whatever its version number says. A
+  claim by link works: the client still asks on the computer before it stores the key, but the registry has made the key by then
+  (§20.19). A claim with a connect offer isn't started; the client says so and names the mesh page (§20.18). So a registry that
+  serves either adds `claim_accepts` before its clients follow this version.
+- *An older page* whose renewal is refused in the last 5 minutes gets a new ticket as after the 12 hours. A session issued by a
+  registry of an earlier version names no ticket and no session epoch. A registry MUST refuse a session that lacks
+  the ticket's time, the record's hash, the session epoch or any other required claim of §34.4. The page then gets a new ticket.
+- *An older cell or page* neither sends nor gets `wait_over`.
+
+Title, status line, `README.md` and `KNOWN-ISSUES.md` (KI-2, KI-3, KI-31 to KI-34, KI-40, KI-52): v0.12.44;
+`vectors/discovery-example-1.json` `protocol.version`: 0.12.44. `KNOWN-ISSUES.md` also says anew what the reference code does.
+KI-30 is rewritten: model-access credentials no longer read provider keys; what remains concerns keys made by hand.
+
 ## v0.12.43 — connecting a computer, made exact
 
 Makes the way back of a connection by link exact (§34.22.1): which object an answer belongs to, how long both are kept, and what

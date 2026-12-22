@@ -30,7 +30,7 @@ def test_env1_frame_bytes():
     assert json.loads(raw[4:].decode("utf-8")) == V["ENV-1"]["frame"]
 
 
-@pytest.mark.parametrize("vid", ["ENV-1", "ENV-3"])
+@pytest.mark.parametrize("vid", ["ENV-1", "ENV-3", "ENV-5", "ENV-6"])
 def test_accepted(vid):
     assert env.receive(V[vid]["frame"]["m"], CTX, set()) is None
 
@@ -75,3 +75,51 @@ def test_a_duplicate_is_dropped_and_reserved_ops_are_unsupported():
     assert env.receive(m, CTX, seen) is None and env.receive(m, CTX, seen) == "duplicate"
     assert env.receive({"v": 1, "op": "ack", "msg_id": "x"}, CTX) == "unsupported"
     assert env.receive({"v": 1, "op": "something-new"}, CTX) == "ignored"
+
+
+LIMIT = CTX["own_limit_ms"]
+
+
+@pytest.mark.parametrize("bad", [None, "1796700000000", True, 1.5, 0, -1, 2**53, [], {}], ids=repr)
+def test_an_unusable_time_never_means_no_limit(bad):
+    """§28.8 (v0.12.44): without a usable `ts` and `exp` the end is the first arrival plus the receiver's own limit."""
+    m = {**V["ENV-1"]["frame"]["m"], "ts": bad, "exp": bad}
+    assert env.end_ms(m, CTX["now"], LIMIT) == CTX["now"] + LIMIT
+    assert env.receive(m, CTX) is None
+
+
+def test_a_repeat_gets_no_new_start_and_the_60_s_count():
+    m = V["ENV-6"]["frame"]["m"]
+    arrivals: dict = {}
+    assert env.receive(m, CTX, arrivals=arrivals) is None
+    last = CTX["now"] + LIMIT + env.SKEW_MS
+    assert env.receive(m, {**CTX, "now": last}, arrivals=arrivals) is None
+    assert env.receive(m, {**CTX, "now": last + 1}, arrivals=arrivals) == "expired"
+    assert env.receive(m, {**CTX, "now": last + 1}, arrivals={}) is None              # the memory is lost: it counts as new
+    old = V["ENV-5"]["frame"]["m"]                                                    # a usable `ts` still counts then
+    assert env.receive(old, {**CTX, "now": last + 1}, arrivals={}) == "expired"
+
+
+def test_a_sender_whose_clock_is_ahead_gains_nothing():
+    m = {**V["ENV-1"]["frame"]["m"], "ts": CTX["now"] + 10**9, "exp": CTX["now"] + 2 * 10**9}
+    assert env.end_ms(m, CTX["now"], LIMIT) == CTX["now"] + LIMIT
+
+
+def test_the_first_arrival_starts_once_link_and_sender_are_checked():
+    """Refused before that: no time is kept. Refused after it (as expired): the time is kept."""
+    m, arrivals = V["ENV-6"]["frame"]["m"], {}
+    for bad in V["negatives"][:5]:                                                    # hop, origin, from, to, body
+        assert env.receive(bad["m"], CTX, arrivals=arrivals) == bad["expected"] and not arrivals
+    old = next(n["m"] for n in V["negatives"] if n["id"] == "ENV-N8")
+    assert env.receive(old, CTX, arrivals=arrivals) == "expired"
+    assert list(arrivals.values()) == [CTX["now"]]
+    assert env.receive(m, {**CTX, "now": CTX["now"] + 5}, arrivals=arrivals) is None and list(arrivals.values()) == [CTX["now"]]
+
+
+def test_the_end_is_checked_again_before_the_hand_over():
+    """In time on arrival; the computer then sleeps, and the same end counts with the same 60 s."""
+    m = V["ENV-1"]["frame"]["m"]
+    assert env.receive(m, CTX) is None
+    end = env.end_ms(m, CTX["now"], LIMIT)
+    assert not env.late(m, CTX["now"], LIMIT, end + env.SKEW_MS)
+    assert env.late(m, CTX["now"], LIMIT, end + env.SKEW_MS + 1)
