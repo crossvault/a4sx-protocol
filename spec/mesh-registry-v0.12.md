@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.44 (public Draft)
+# a4sx mesh registry — v0.12.45 (public Draft)
 
-> **Status: DRAFT v0.12.44 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.45 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, and `REGISTRY_ACCOUNT_*` for §44 and §45; §15)
 > name the optional parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour
@@ -1451,7 +1451,7 @@ local harness as a notice. Messages MUST NOT be dropped silently.
 | `mesh_inactive` | The peer's mesh (or this one) is not `active`. | "That mesh is no longer active." |
 | `revoked` | A revocation matched. | "That session was removed from the mesh." |
 | `gate_refused` | A message failed the gate (§8.5). §26.6: the frame may carry `reason` (`not_granted` · `local_deny` · `unattended` · `reply_closed` · `rules_unavailable`); a proxy that doesn't know a reason shows the plain notice. | "Message not delivered: the receiver isn't allowed to get it." |
-| `keepalive_timeout` | Three missed pings (§8.6). | "Lost the connection to that session. Reconnecting." |
+| `keepalive_timeout` | Three missed pings (§8.6), or a handshake (§8.2) whose time limit ran out while waiting for the other side. A `protocol_error` that is the first frame on an accepted link, 5 s or more after it came up, is shown as this code (v0.12.45: older proxies sent it for that case); the log keeps the code that was received. | "Lost the connection to that session. Reconnecting." |
 | `frame_too_large` · `protocol_error` | A frame breaks §8.2. | "The other session sent something invalid. Disconnected." |
 | `leaving` | The peer left or shut down. | "That session left the mesh." |
 | `via_refused` | A `via-open` breaks §8.4 (rules, one hop, caps). | "Couldn't reach that session through another member." |
@@ -8877,6 +8877,12 @@ list of sessions, only one counter per person (below). To the device it is opaqu
   not a guarantee: a page that is closed, or a session that somebody copied, isn't reached by it.
 - **New sessions are limited per person and hour** (`429 rate_limited` with `Retry-After`). A session made with a ticket counts, a
   renewal doesn't. The number of live sessions isn't capped. A registry MAY also limit all new sessions per device.
+- **Failures with a session count apart (v0.12.45).** A session that is unknown, or over, counts against a limit of its own, so it
+  can't use up the one for other failures. A page that was left open sends such a session without anybody attacking. Reaching this
+  limit MUST NOT hold up a valid ticket, a valid session or a new cell, also not from the same address.
+- **A wrong clock (v0.12.45).** Where a device's signature is right and only its `ts` is outside the window, the registry MAY add
+  `details: {"reason": "clock"}` to `401 device_pop_invalid`. It does so only after it has checked the signature, answers the same for a
+  live and a removed device, and counts it against the limit of the item before. The page can then tell the person to set the clock.
 - **To check:** this token is refused wherever a member, link or list token is expected, and they are refused here; after an
   `upgrade` or the removal of the device, and while the member is suspended, it is refused at once, on every server process; a
   renewal is refused with a session that ran out 1 s ago; 11 hours, 54 minutes and 59 s after the ticket a renewal works, and its
@@ -9233,7 +9239,7 @@ pads' content: above), right after the frame opens and before any decision, appr
 | `msg` (human → cell only, §34.21.12) | 2 | `v`, `t`, `text`, `conv`, `ts`, `write_sig`, `pad` | as above |
 | `ack` | 1 | `v`, `t`, `of`, `pad` | `status` (cell → human only; there it is required, §34.19.2) |
 | `withdrawn` | 1 | `v`, `t`, `hold_id`, `outcome`, `pad` | `reason` (only with `outcome: "refused"`; one of `sender_revoked`, `sender_paused`, `out_of_reach`), `item_sha256`; `picks`, `by`, `by_level` (required, like `item_sha256`, with `answered` and `no`, allowed with no other outcome, §34.21.6) |
-| `decision_result` | 1 | `v`, `t`, `of`, `outcome`, `pad` | `reason` (only with `outcome: "refused"`; one of the codes of §34.9 step 8: `shape`, `cell_iid`, `hold_id`, `item_sha256`, `exp_cap`, `expired`, `chain_ahead`, `chain_fork`, `presence_required`, `presence_unregistered`, `presence_binding`, `presence_client_data`, `presence_challenge`, `presence_up`, `presence_uv`, `presence_signature`, `presence_counter`, `presence_registration`, `presence_level`, `presence_unexpected`, `decide_needs_presence`, `bad_key`, `attestation_none`, `attestation_self`, `attestation_format`, `attestation_synced`, `attestation_mismatch`, `attestation_chain`, `attestation_signature`, `aaguid_not_allowed`, `internal`) |
+| `decision_result` | 1 | `v`, `t`, `of`, `outcome`, `pad` | `reason` (only with `outcome: "refused"`; one of the codes of §34.9 step 8: `shape`, `cell_iid`, `hold_id`, `item_sha256`, `exp_cap`, `expired`, `chain_ahead`, `chain_fork`, `presence_required`, `presence_unregistered`, `presence_binding`, `presence_client_data`, `presence_challenge`, `presence_up`, `presence_uv`, `presence_signature`, `presence_counter`, `presence_registration`, `presence_level`, `presence_unexpected`, `decide_needs_presence`, `bad_key`, `attestation_none`, `attestation_self`, `attestation_format`, `attestation_synced`, `attestation_mismatch`, `attestation_chain`, `attestation_signature`, `aaguid_not_allowed`, `scope` (v0.12.45), `internal`) |
 | `approval_request` | 1 | `v`, `t`, `hold_id`, `item`, `item_sha256`, `hold_exp`, `chain_seq`, `chain_head`, `pad` | none |
 | `decision` | 2 | `v`, `t`, `mesh_id`, `cell_iid`, `hold_id`, `item_sha256`, `decision`, `exp`, `chain_seq`, `chain_head`, `pad`, `presence` | none |
 | `item` (in an `approval_request`) | | `id`, `sender`, `where`, `mode`, `text` | none |
@@ -9597,7 +9603,9 @@ counts before the person's name was typed at the computer (§34.21.1).
      `presence_client_data`, `presence_challenge`, `presence_up`, `presence_uv`, `presence_signature`,
      `presence_counter`, `presence_registration`, `presence_level`, `presence_unexpected`, `decide_needs_presence`,
      `bad_key`, `attestation_none`, `attestation_self`, `attestation_format`, `attestation_synced`,
-     `attestation_mismatch`, `attestation_chain`, `attestation_signature`, `aaguid_not_allowed`, and `internal`. Any
+     `attestation_mismatch`, `attestation_chain`, `attestation_signature`, `aaguid_not_allowed`, `scope` (v0.12.45: the
+     connection doesn't cover this yes, §34.22.4), and `internal`. A page from before v0.12.45 doesn't know `scope` and may show
+     a general refusal; the yes doesn't count there either. Any
      other step is sent as `internal`. `aaguid_unknown` and `aaguid_compromised` are not in it: decision-time checks
      can't raise them.
    - **Who gets one.** Once per `(device, msg_id)`, to **any live device with `decide` in the chain whose decision
@@ -12578,6 +12586,21 @@ values, one changed field at a time, the other label, and the times of a check v
 `a4sx-hc-pqk1`, on the setting of PQ-12 and PQ-16; f1 and f2 decide, f3 is level 3); ids are assigned when they are made. Both
 implementations MUST pass them, and the vectors above, before `person_chat` is offered to anyone outside a test.
 
+**Added in v0.12.45, to check for §34.22:**
+- a second link after the click: the first one still connects, and nothing is sent with the second K before the person chose it and
+  clicked again;
+- a second link never moves the end of the first one's 30 minutes;
+- two tabs, the second link opened in the other one before the click: the click in the first tab connects nothing with the new K;
+- a pin without a scope that wasn't confirmed by the words, one with an unknown scope, and one made while approvals were off: a yes is
+  refused with `scope`, a no is taken, and the refused yes doesn't count after the scope was widened;
+- a pin confirmed by the words, whose text named held messages only: a yes to a held message counts, one to a command is refused;
+- an older client reads a pin with a scope as not confirmed;
+- a scope that is damaged means `chat` only, for a pin confirmed by the words too;
+- a yes refused with `scope` leaves the held message waiting, and its end stays the same;
+- with the limit for sessions that are over used up at an address, a valid ticket and a valid session from there still work, and
+  `reason: "clock"` never comes with a wrong signature;
+- the scope stays as it is after a new object, a new link, a command, a `rule` and a restart with approvals switched on.
+
 | What | Expected |
 |---|---|
 | A `hello` of f3 with an unknown kind next to `question` | taken; the unknown kind ignored |
@@ -12726,8 +12749,27 @@ named is never passed on.
   the old one. A restart of the computer ends the client's 30 minutes. The page counts from the opening of the link; a clock that
   went back ends them.
 - **An opened link does nothing by itself for an existing cell.** The page shows the button "Connect «cell» on «computer»" with
-  the words "Only if you just started this there."; both names are statements of the cell and the registry. Nothing is sent before
-  the click. For a claim, the typed code and the approval are that step.
+  the words "Only if you just started this there. If someone sent you this link, close this page."; both names are statements of the
+  cell and the registry. Nothing is sent before the click. For a claim, the typed code and the approval are that step. Where the
+  person has no human cell yet and makes one inside the link (below), the two sentences stand there again before that step (v0.12.45).
+- **A second link in the same browser (v0.12.45).** On the computer a new link ends the old one. In the page, where another link for
+  the same `<id>` is opened:
+  - **Before that step** the new link's K replaces the kept one, and the page says so: "Another link for «cell» was opened in this
+    browser, so the first one no longer counts. Go on only if you just made a new link on that computer. If someone sent you this
+    link, close this page." **A click counts only for the K whose names and warning that page is showing.** A page whose K was
+    replaced, in another tab for example, says so before it takes another click.
+  - **After it** the new link changes nothing by itself. The page goes on with the first K and asks: "Another link for «cell» was
+    opened in this browser. If you just made it on that computer, use the new one: the first one no longer works then. If someone sent
+    you the link, or you don't know where it comes from, keep the first one." The buttons are "Keep the first one", which is
+    preselected, and "Use the new one".
+  - "Use the new one" drops the first K. The page sends nothing more for it and starts from the beginning, with the names, the
+    warning and the button.
+  - The same K again changes nothing and asks nothing.
+  - Only the latest further link is kept for the question. Its 30 minutes count from its own opening. It MUST NOT prolong or end the
+    wait of the first one.
+  - Once the cell's answer to the first one was checked with its K and the cell's keys are pinned, the other link is dropped and the
+    question goes away. Once the first one has run out or was
+    refused for good, the page starts from the beginning with the other link. It never connects it by itself.
 - **On this computer?** On the same screen the page asks whether this browser is on that computer too. The answer is `here`;
   without one it is `false`.
 - After that step the key origin takes the person's own root (above) and the person's rule (§34.21.7) and sends, with the device's
@@ -12758,9 +12800,11 @@ named is never passed on.
   peer_not_found`. The page then sends the same object again every 5 seconds until it is taken or K's 30 minutes are over. For an
   existing cell, and once an object was taken, a `404` is final: the page stops and says: "This cell can't be connected. It may
   have been removed. Make a new link on the computer."
-- **A paused cell can be connected.** The registry takes the object, but the cell gets it only after it is resumed (§35.3). The
-  console can tell from the overview (§32, §35.3) that the cell is paused, and say so as a hint; the key origin's page can't, and
-  its sentence for an answer that doesn't come (below) covers a pause too. The 30 minutes of the object and of K go on meanwhile,
+- **A paused cell.** Where the page knows before the step above that the cell is paused, it sends nothing and says: "«cell» is
+  paused, so nothing was connected. Resume it first, then connect it here." It can know it from the console, which sees it in the
+  overview (§32, §35.3); that is a hint, and it can only stop a connection, never start one (v0.12.45). Where the page doesn't know,
+  or the cell is paused later, the registry takes the object, but the cell gets it only after it is resumed (§35.3); the page's
+  sentence for an answer that doesn't come (below) covers a pause too. The 30 minutes of the object and of K go on meanwhile,
   and nothing of §34.21 is sent while the cell is paused (§34.21.1). A paused **human** cell connects nothing new
   (`403 cell_paused` for the browser). An object that the registry already holds waits for the resume, and an answer that the cell
   sends meanwhile is still taken and kept; the 30 minutes of both go on.
@@ -12869,6 +12913,27 @@ The first confirmation of §34.3 stays as it is, for a person who can use neithe
   confirmed must not block a proof), and with it the rule of §34.21.7, the `computer` id and the `here` of each device. A cell in
   tier (a) or (b) of §8.8 doesn't, and is connected by itself.
 - The mark of §34.3 also holds, next to its hash, how the pin was confirmed: `link`, `command`, `words` or `computer`.
+- **What a connection agrees to (v0.12.45).** A connection covers only what was switched on at the proxy **and** named to the person
+  on the computer at that moment. The computer stores this **scope** with the pin. It has up to three parts: `chat`; `held`, a yes to a
+  held message (§34.8); and `commands`, a yes to a question of the harness, a command for example (§34.21).
+  - **A link or a command** covers `held` and `commands` only where the question on the computer named approvals (§20.19) and they
+    were on; otherwise the chat only.
+  - **The eight words** of §34.3 cover `chat` and `held`, because the text of that step names held messages. They cover `commands`
+    only where its text named commands too.
+  - **Asking again.** Before the first yes for something the scope doesn't cover counts, the computer asks once more, there, with the
+    full sentence of §20.19 and the typed name. Its rules on where to ask, on what counts as a No and on what happens where nobody can
+    be asked hold here too. A yes to that question widens the scope of the computer's pin.
+  - **Until then the proxy refuses such a yes** with the reason `scope` (§34.9 step 8), and the page says that approvals have to be
+    allowed on that computer first. The refusal ends nothing: the message or question still waits until its end, and the page says
+    that too, so that nobody takes it for refused. That matters where nobody sits at that computer. A refused yes is used up: it doesn't count later, also not after the scope was widened. **A No
+    always counts.**
+  - A scope that is there but can't be read, or has a part the client doesn't know, means `chat` only, for every pin. A **missing** one
+    means `chat` only too, except for a pin that was confirmed by the words before a client stored scopes: it covers what the words
+    cover.
+  - Nothing but that question on the computer widens it: no answer of the registry, no page, no link, no command and no other cell.
+  - A client that doesn't know the scope MUST NOT take such a pin for one without limits. So a client stores the mark of a pin with a
+    scope in a way that an older client reads as not confirmed.
+  - Forgetting the pin drops the scope with it.
 - **A connection never loosens the rule.** Where the computer already holds a rule for the same root, the higher `rev` counts, but
   `any` from a link or a command never replaces `strong`; that takes a `rule` (§34.21.7). A person who has lost every phone and
   key forgets the pin at the computer (§34.3) and connects again; the page then asks for the rule.
