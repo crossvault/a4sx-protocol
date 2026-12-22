@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.42
+# Known issues — a4sx mesh registry DRAFT v0.12.43
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
 are known and open; each names the section it affects.
@@ -129,8 +129,11 @@ no way yet for a person to change a verified address, with the notice to the old
 
 Passwords, authenticator apps and creating an account with an address (§45, v0.12.41) are not implemented there either.
 
-The conversation with a cell and its approvals (§34.21), connecting a computer by a link or a command (§34.22) and the signed
-key-origin session (§34.4), all v0.12.42, are not implemented in any reference component yet. The review gate of §34.11 holds for
+The conversation with a cell and its approvals (§34.21) and the signed key-origin session (§34.4), both v0.12.42, are not
+implemented in any reference component yet. For connecting a computer by a link or a command (§34.22) the reference registry's
+routes exist, behind a switch that is off, and no released client or page uses them yet. They are those of v0.12.42 and
+don't have the field `re` and the separate 30 minutes yet. No registry sends `connect_version` (§34.21.13) yet, so a client that
+follows this version shows no link of §34.22.1. The review gate of §34.11 holds for
 §34.21: experimental and opt-in, never on by default before an independent review.
 
 The reference relay doesn't yet re-check §24.4 rule 6 on already-spliced links (v0.12.17, closing them with

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.42 (public Draft)
+# a4sx mesh registry — v0.12.43 (public Draft)
 
-> **Status: DRAFT v0.12.42 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.43 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, and `REGISTRY_ACCOUNT_*` for §44 and §45; §15)
 > name the optional parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour
@@ -70,7 +70,8 @@ A signed-in person, or an agent acting for that person with a scoped key, can:
 
 - All routes are relative to the registry origin. Request bodies are JSON (`application/json`), at most **16 KiB**
   unless a route's row says otherwise; the larger caps are `PUT …/policy` and `POST …/policy/test` (288 KiB, §26.2)
-  and `PUT …/cells/self/keys` (32 KiB, §34.15.5), all listed in §14. A body over its route's cap answers
+  and `PUT …/cells/self/keys` (32 KiB, §34.15.5); a smaller one is that of the connect routes (2 KiB, §34.22.1), all
+  listed in §14. A body over its route's cap answers
   `400 body_too_large`. The caps are on request bodies only; answers have no general cap (a `GET …/chain`
   answer can reach about 320 KiB, §34.15.6).
 - Timestamps are RFC 3339 UTC strings with a `Z` suffix. Durations ending in `_s` are integer seconds.
@@ -1194,14 +1195,14 @@ exported.
 
 | Route | Auth | Body / query | Response | Errors |
 |---|---|---|---|---|
-| `PUT /meshes/{mesh_id}/peers/self` | MT | `{presence, candidates, relay_for_mesh, seq, ttl_s?, lan_share?, held?, asks?, condition?}` (unknown fields: `400 bad_field`) (`ttl_s` 60–3600, default 600; `lan_share`: `account` (default) or `mesh`, §8.1a (d); `held`: `{n, oldest_ts}`, only while the dashboard flag is on, §32; `asks`: `{n, oldest_ts}`, only while the person-chat flag is on, §32.6; `condition`: `{code, …}`, only while the condition flag is on, §42) | `200 {record, expires_at, unverified: [candidate index], claimed: [candidate index], accepts?}` (§8.1; `claimed`: the `site` candidates stored as claims, §8.1a; `accepts`: `["held"]` while the server takes `held`, §32.2, plus `"asks"` while it takes `asks`, §32.6, and `"condition"` while it takes `condition`, §42.3) | `400 bad_endpoint` · `too_many_candidates` · `record_too_large`; `409 stale_seq`; `403 member_revoked` · `mesh_inactive` |
+| `PUT /meshes/{mesh_id}/peers/self` | MT | `{presence, candidates, relay_for_mesh, seq, ttl_s?, lan_share?, held?, asks?, condition?}` (unknown fields: `400 bad_field`) (`ttl_s` 60–3600, default 600; `lan_share`: `account` (default) or `mesh`, §8.1a (d); `held`: `{n, oldest_ts}`, only while the dashboard flag is on, §32; `asks`: `{n, oldest_ts}`, only while the person-chat flag is on, §32.6; `condition`: `{code, …}`, only while the condition flag is on, §42) | `200 {record, expires_at, unverified: [candidate index], claimed: [candidate index], accepts?, connect_version?}` (§8.1; `connect_version`: `2`, only while the person-chat flag is on, as in §20.3; `claimed`: the `site` candidates stored as claims, §8.1a; `accepts`: `["held"]` while the server takes `held`, §32.2, plus `"asks"` while it takes `asks`, §32.6, and `"condition"` while it takes `condition`, §42.3) | `400 bad_endpoint` · `too_many_candidates` · `record_too_large`; `409 stale_seq`; `403 member_revoked` · `mesh_inactive` |
 | `DELETE /meshes/{mesh_id}/peers/self` | MT | — | `204` | |
 | `GET /meshes/{mesh_id}/peers` | MT | `federated=1`, `since=<cursor>`, `wait=0–25`; header `A4sx-Mesh-Link-Tokens` (comma-separated link tokens, at most 8 read) | `200 {peers: [record], removed: [{mesh_id, instance_id}], cursor}` — `federated=1` adds, for each ACTIVE federation whose current link token the header carries, the partner mesh's registered, active sessions as `{mesh_id, instance_id, aid, name, pop_spki_s256}`: every such session, published or not, and never `presence`, `role`, candidates, addresses, `relay_for_mesh`, `seq` or `expires_at`; in full and diff answers alike. Without a valid token, or for a paused or ended link, nothing (§10.7 (1) and (9)) | `400 bad_query` |
 
 A long-poll (`wait`) returns as soon as any visible record changes, or after `wait` seconds with an empty diff.
 While the person-chat flag is on, a cell's own answer of `GET …/peers` may also carry the top-level list `connect` (§34.22.1): the
-latest object per `id` that its person's browser sent to it. It is in no other cell's answer, and a new entry ends the cell's
-long-poll.
+latest object per `id` that its person's browser sent to it. It is in no other cell's answer. An object is in one answer, and
+again in one each time the browser has sent it again; both end the cell's long-poll.
 These are signalling data only; no cell message is ever accepted or served here.
 
 ### 5.8 Link tokens and revocation lists (member token)
@@ -1316,7 +1317,7 @@ Rules:
 | 400 | `bad_visibility` | `visibility` is `public` or unknown. | "A mesh can be private or unlisted. Public meshes aren't available yet." |
 | 400 | `bad_field` | Any other field breaks its rule (§2). `details.field` names it. | "One of the fields isn't valid." |
 | 400 | `bad_query` | A query parameter breaks its rule. | "One of the search options isn't valid." |
-| 400 | `body_too_large` | The request body exceeds its route's cap: 16 KiB, except `PUT …/policy` and `POST …/policy/test` (288 KiB, §26.2) and `PUT …/cells/self/keys` (32 KiB, §34.15.5) (§1.5, §14). | "That request is too large." |
+| 400 | `body_too_large` | The request body exceeds its route's cap: 16 KiB, except `PUT …/policy` and `POST …/policy/test` (288 KiB, §26.2), `PUT …/cells/self/keys` (32 KiB, §34.15.5) and the connect routes (2 KiB, §34.22.1) (§1.5, §14). | "That request is too large." |
 | 400 | `credential_detected` | A free-text field still looks like a credential after scrubbing. | "That text looks like it contains a secret, so it wasn't saved. Remove it and try again." |
 | 400 | `reserved_field` | A reserved field (`allow_operators`; only while the tags flag is on and only in registry requests: `policy_mode`, `attended`, §2.1, §2.5) is set. | "That option isn't available yet." |
 | 400 | `confirm_mismatch` | The typed name doesn't match. | "The name you typed doesn't match. Type it exactly to confirm." |
@@ -3099,7 +3100,7 @@ implementation MUST NOT keep an object longer than its row says.
 | Relay state (§24.6): listen connections, pending and spliced links, byte counters | Not persisted; kept while the connection lives, byte counters for the current and the previous UTC day. Relayed bytes are never stored. |
 | The time that ends all key-origin sessions of a person (§34.4) | One per person, replaced by a later one; 12 hours after it was set, then dropped, because no older session can exist any more. With the account's erasure. |
 | Tickets and phone tickets (§34.4, §34.17.2); the count of new key-origin sessions | As SHA-256, not persisted, until used or run out (60 s, 300 s); the count: 1 hour. A key-origin session itself is never stored. |
-| Connecting a computer to its person, and the conversation with a cell (§34.21, §34.22) | §34.21.13; at the registry in memory only, 30 minutes at most. |
+| Connecting a computer to its person, and the conversation with a cell (§34.21, §34.22) | §34.21.13; at the registry in memory only, each object and each answer 30 minutes at most. |
 | Console presence and `last_seen` (§17.5) | Never stored: derived on each read from the live peer records. |
 | An instance's `os` and `client_version` | With the instance row (its own retention). |
 | `pending` instances | While pending. One nobody approves or denies is dropped 30 days after it registered (it never held a token). A denied one follows the revoked-instance row. |
@@ -3203,6 +3204,7 @@ The size caps are part of the protocol:
 | Request body (every route not listed below) | 16 KiB |
 | Request body of `PUT …/policy` and `POST …/policy/test` (§26.2) | 288 KiB |
 | Request body of `PUT …/cells/self/keys` (§34.15.5) | 32 KiB |
+| Request body of `PUT …/human/{instance_id}/connect` and `POST …/cells/self/connect` (§34.22.1) | 2 KiB |
 | Request body of `POST /me/mesh/human/handoff/reply` (§34.17.2; not served in this version) | 16 KiB + 256 bytes (16 640), its `reply` at most 16 KiB as compact JSON |
 | Request body of `POST …/human` (`{"root": …}`) and `POST …/human/{instance_id}/chain` (`{"record": …}`) | 16 KiB (one record ≤ 12 KiB as JCS, §34.15.6) |
 | `name` | 64 |
@@ -3235,6 +3237,9 @@ any particular value. These rules are part of the protocol:
 - one long-poll per instance per route (`peers`, `revocations`, `rendezvous`): a new one ends the older at once with
   an empty answer;
 - one relay listen connection per instance: a newer one replaces the older (§24.2);
+- the limits of the connect routes MUST leave room for the pace of §34.22.1 (each object and each question for the answer every 5
+  seconds, an answer every 10 seconds) for two open links of a person at once. A `429` only delays there: the page and the client
+  wait as it says and go on;
 - the echo listener reads one first frame of at most 4.5 KiB before the token is checked, and allows 5 s for the whole
   exchange (§9.1).
 
@@ -3271,7 +3276,7 @@ away).
 | dashboard: `REGISTRY_MESH_DASHBOARD` (§32) | The mesh dashboard: the optional `held` field of `PUT …/peers/self` and the `accepts` advertisement in its answer (the person's own overview reads the count). | `REGISTRY_MESH_CONSOLE` | `held` is an unknown field (`400 bad_field`) and no answer carries `accepts`; nothing is kept. Counts already kept stop being read and go with their records' TTL. |
 | browser-cells: `REGISTRY_MESH_BROWSER_CELLS` (§33) | Managed browser cells: the `kind` field of `POST /meshes/{mesh_id}/cells` (and of its `create_cell` intent), the `kind` in its answer, and the kind check of launch profiles (create, `PATCH /me/mesh/cells/{instance_id}`). | `REGISTRY_MESH_DASHBOARD` and `REGISTRY_MESH_CELL_ROUTER` | `kind` is an unknown field (`400 bad_field`), also at the confirm of an intent opened while it was on; answers carry no `kind` for agent cells; a profile's harness is not checked against the kind. **A browser cell created while it was on keeps its pin** (§33.1): its kind, `training`, reach (§33.5) and the mint refusal (§33.3) stay; nothing is migrated. |
 | human-cell: `REGISTRY_MESH_HUMAN_CELL` (§34) | The human cell: `POST /meshes/{mesh_id}/human`, its chain, ticket and key-origin session routes, `kind: "human"`, the device PoP and device auth, the relay operations `op=human` and `op=post`, and the cells' keys documents (`PUT …/cells/self/keys`, `GET …/cells/{instance_id}/keys`) with the record's `keys_ref`. | `REGISTRY_MESH_DASHBOARD` and `REGISTRY_MESH_RELAY` | The human routes answer the unknown-path `404`; `op=human` / `op=post` answer `400 bad_query` (`details.field: "op"`) like any unknown operation; the keys-document routes answer the unknown-path `404` and no record carries `keys_ref`. Human cells made while it was on keep their kind and chain; their devices can't connect. |
-| person-chat: `REGISTRY_MESH_PERSON_CHAT` (§34.21, §34.22, v0.12.42) | One conversation with each cell: `asks` on the peer record (§32.6) and in the overview, `key_origin` in the claim start's answer (§20.3), the connect routes and the list `connect` (§34.22.1), and the notice, the email and the label for a computer's passkey (§34.17). **Default off.** | `REGISTRY_MESH_HUMAN_CELL` | `asks` is an unknown field (`400 bad_field`, `details.field: "asks"`) and isn't in `accepts`, so no proxy asks; the claim start names no `key_origin`; the connect routes answer the unknown-path `404` and no answer carries `connect`. |
+| person-chat: `REGISTRY_MESH_PERSON_CHAT` (§34.21, §34.22, v0.12.42) | One conversation with each cell: `asks` on the peer record (§32.6) and in the overview, `key_origin` in the claim start's answer (§20.3), `connect_version` there and in the answer to a peer record (§5.7), the connect routes and the list `connect` (§34.22.1), and the notice, the email and the label for a computer's passkey (§34.17). **Default off.** | `REGISTRY_MESH_HUMAN_CELL` | `asks` is an unknown field (`400 bad_field`, `details.field: "asks"`) and isn't in `accepts`, so no proxy asks; the claim start names no `key_origin`; no answer carries `connect_version`; the connect routes answer the unknown-path `404` and no answer carries `connect`. |
 | wake: `REGISTRY_MESH_WAKE` (§37) | Wake hooks: `PUT`/`PATCH`/`DELETE /me/mesh/cells/{instance_id}/wake`, its test, `GET`/`PUT /meshes/{mesh_id}/wake`, the wake request `POST /meshes/{mesh_id}/peers/{instance_id}/wake`, `wakeable` and `dormant`. | `REGISTRY_MESH` | Every wake route answers the unknown-path `404` before any credential is read; no view carries `wakeable` or `dormant`. |
 | pq-links: `REGISTRY_MESH_PQ_LINKS` (§36) | `PUT /meshes/{mesh_id}/links`, the `links` card field and list claim. (The `pq_tls` record field needs no flag, §2.6.) | `REGISTRY_MESH` | The route answers the unknown-path `404`; no list carries the claim; a stored `links` is inert. |
 | pause: `REGISTRY_MESH_PAUSE` (§35) | The per-cell pause: `PUT /me/mesh/cells/{instance_id}/pause` and every check of §35.3. | `REGISTRY_MESH_CONSOLE` | The route answers the unknown-path `404`; a stored `paused` is inert (kept, ignored by every check, in force again once the flag is on). Revocation entries already written run out as usual (§4.7). |
@@ -4220,6 +4225,9 @@ field `400 bad_field`. An `Authorization` header is ignored.
   key origin (§34.10). It is a statement of the registry, for comparison only: the client never builds an address from it
   (§34.22). Absent, or another host than the client's own: the client shows no link of §34.22.1; the claim itself goes on with the
   plain `verification_url`.
+- **`connect_version`.** While the person-chat flag is on, a registry whose connect routes work as §34.22.1 says also sends
+  `connect_version: 2`, an integer. Absent, lower than 2 or not an integer: the client prints the plain `verification_url`
+  (§34.21.13).
 - **The poll secret** is `a4sx_mcl_` + 22 base64url characters (128 random bits). It appears only in this answer.
   The server stores its SHA-256 only; it never appears in a URL, a log line, an event, an error or an export, and
   the shared scrub rule (`a4sx_token`, with the other `a4sx_m…_` codes) redacts it from anything uploaded.
@@ -6167,7 +6175,8 @@ only; the console shows the unattended badge in both modes so a person sees what
   everything the `policy_mode` page shows for a switch (§26.19). A tightening save, for example a first deny, is applied
   at once like every tightening (§26.9): its switch only takes access away. The answer then carries `policy_mode:
   "grants"` and `clients_without_rules`, and a client SHOULD tell the person before the save what the switch stops. An
-  empty document in preset mode switches nothing.
+  empty document in preset mode switches nothing. A mesh that was on the default `open` stays on it: the join of a second account
+  still tightens its base layer to `own` (§27.2).
 - **No other request switches a mesh to grants mode.** A rollback and a first-contact permit in preset mode answer `409
   policy_mode_preset`.
 - The switch bumps `policy_rev`, writes a version (`kind: mode`; at a join or a release `kind: invite`) and a change
@@ -7300,8 +7309,11 @@ just accepts the default (the CLI's first-mesh question takes it on Enter), so a
 default. Any `PUT /meshes/{mesh_id}/traffic-policy` (or its confirm) ends it for good, including a `PUT` of `open` on
 a mesh that is on the default `open` by a person's session (the answer is the unchanged policy; the mesh's `rev`
 moves); the same `PUT` by an admin key changes nothing, so no key can take a mesh out of the automatic tightening
-without a person. Entering grants mode (§26.4) ends it too, and so does leaving grants mode for a preset, including
-`open`: the admins have chosen. In grants mode no join switches anything and the card shows no notice.
+without a person. The switch to grants mode with `PUT …/policy/mode` (§26.4) ends it too, and so does leaving grants mode for a
+preset, including `open`: a person confirmed it, and the admins have chosen. After that no join switches anything and the card
+shows no notice.
+**A first saved rule doesn't end it** (§26.4), whoever saved it, a person or a key. The mesh is in grants mode then and still on the
+default, and at a join as below the registry MUST tighten it: the base layer becomes `own`, and explicit grants stay.
 A join that itself brings the mesh into grants mode (§26.21) tightens the default first, by the rule below. A mesh
 with no record of being on the default is never on the default in this sense, whatever its policy: nothing
 records whether it was widened on purpose.
@@ -7329,6 +7341,12 @@ with the text "This mesh now uses the traffic policy own. A member from a second
 still on the default policy, open, so we tightened it: each member's cells can still message that member's other
 cells, but cells of different members can no longer message each other. To allow that again, the owner or an admin
 sets the traffic policy back to open and confirms it in the browser."
+
+In grants mode (after a first saved rule, above) the last sentence is replaced by: "Rules that were added explicitly still apply. To
+allow more, an admin adds a rule."
+
+Other members lose pairs by the switch too: their cells and other people's could message each other before. Only the owner and the
+admins get the notice; every other member sees the policy itself on the card (§23.4).
 
 ### 27.3 Access-rule changes and further codes
 
@@ -11664,7 +11682,9 @@ A device-authenticated list for the tab's chat, so the console never hands the k
   - **only with `own: true`** (v0.12.42), so that the person finds their own cell: `online` (bool: whether the registry holds a
     live peer record of the cell, §17.5), `harness` (the app it runs in, as the cell reported it, §38.4), `host` (the computer:
     the cell's `host_label`, §19.9, or `null`; self-reported) and `since` (when the cell was created, epoch seconds). They stand
-    in no entry of another person's cell, whatever a grant says.
+    in no entry of another person's cell, whatever a grant says. `harness` and `host` are the computer's own words. The
+    registry leaves out `harness`, and sends `host` as `null`, when the value contains an IPv4 or IPv6 address, a `/` or `\`, a
+    credential as the scrub rule finds it, or the person's own account id.
 - **Own cells the rules block (normative).** When the person's **own** cell is listed with `start: false`, or answers one of the
   person's lines with `ack refused`, the tab MUST say at that cell, and at the line, that the mesh's access rules block it; it
   MUST NOT fail silently or show it only as "not delivered". The reference text (informative): "Your mesh's rules don't let you
@@ -12359,8 +12379,9 @@ question, an answer or a line says. Records of the chain keep theirs (§34.18).
 
 | Data | Kept |
 |---|---|
-| Connect objects and a cell's answer to them (§34.22.1) | At the registry in memory only, 30 minutes. |
+| Connect objects and a cell's answer to them (§34.22.1) | At the registry in memory only, 30 minutes each, from its own first arrival. |
 | K (§34.22.1) | At the client and in the key origin's storage until it is spent or 30 minutes have passed. |
+| The last successful answer to a link (§34.22.1) | At the client, with the pin, for as long as K would have been valid, or until a new link for that cell or until the pin is forgotten. |
 | `asks` (§32.6) | As `held` (§32.3). |
 | Open questions; the last 200 lines; writing keys | At the proxy, in memory only. |
 | The computer's pin with its rule; ended times (§34.21.12) | On the computer; an ended time also after `forget-pin`. |
@@ -12378,6 +12399,15 @@ An export (§13.3) holds none of this. An erasure removes what the registry hold
 - *An older registry, or the flag off:* `accepts` doesn't list `asks`, so no proxy asks; the claim start names no `key_origin`, so
   the client prints the plain link; the connect routes answer the unknown-path `404`. A computer can then be connected by the
   words or by a check value (§34.22.2), which needs no route.
+- *A registry of v0.12.42* refuses every answer that has `re`. So a registry says that it knows `re` and the separate 30 minutes of
+  object and answer: it sends **`connect_version: 2`** in the claim start's answer (§20.3) and in the answer to a cell's peer record
+  (`PUT …/peers/self`, §5.7), and only while the person-chat flag is on. For a claim the client reads the first; for an existing cell
+  its proxy reads the second, the latest one it got. Where it is absent or lower, the client shows no link of §34.22.1: it prints the
+  plain link for a claim, and names the command and the words for an existing cell. In both cases it says: "This server can't
+  connect this computer by a link. Use the command or the eight words from your You tab." This decides only which way is offered; nothing
+  is trusted because of it.
+- *A client of v0.12.42:* its successful answer has no `re` and is refused (`400 bad_field`); that client has to be updated. Its
+  computer is connected all the same, and the page ends with K's 30 minutes.
 - *An older client* asks the question of §20.19 in its earlier form. Its mark doesn't cover reading and approving (§34.21.11).
 
 #### 34.21.14 Conformance notes and missing vectors (§34.21 and §34.22)
@@ -12388,6 +12418,12 @@ An implementation is checked against at least the rows below, and besides them:
 - when the relay, the registry or the devices fail while a prompt waits, the harness gets no decision and asks at the computer;
 - a client that gets no answer from the switch goes on answering; one that saw "off" doesn't, also after a restart, until a new
   version holds a newer measurement;
+- an object for a paused agent cell answers `204` and reaches the cell after its resume; one for a cell that is `reserved`,
+  `pending`, removed or revoked answers `404 peer_not_found`;
+- while the human cell is paused, the browser's routes answer `403 cell_paused`;
+- an object and its answer that are sent again after 20 minutes are each gone 30 minutes after their own first arrival;
+- `connect_version` is in the two answers of §34.21.13 with the flag on, and in none with it off; a client shows no link of §34.22.1
+  when it is absent, `1`, `"2"` or `true`;
 - a page takes `strong` from a cell once and names it; after the person has set `any`, the same cell's `strong` is shown and not
   taken;
 - a page that shows a part of Markdown (§34.6.5) shows a link, an image and HTML in a line as the characters that were sent, and
@@ -12442,14 +12478,67 @@ pass them before `person_chat` is offered to anyone outside a test.
 | A `msg` `v: 2` with the right signature; after `until`; signed for another cell; `v: 1` | confirmed; not confirmed three times |
 | A `msg` `v: 2` without `write_sig`; `v: 1` with it | `bad_frame` twice |
 | The MAC of §34.22.1 with fixed K; with another `human_iid`, `key_origin`, `cell_iid`, `dev`, `here`, `approve` or `rev`; with the other label | equal; different each time |
+| The MAC of the cell's answer (§34.22.1) with fixed K; with another `human_iid`, `cell_iid`, `pop_spki` or `suites`; with the other label | equal; different each time |
+| At a page that holds K: `ok: true` with a MAC over another `human_iid` than the page's own | "didn't match", nothing marked, K kept |
 | A wrong object for an `id`, then the right one | nothing confirmed; confirmed |
-| At a page that holds K: `ok: true` with the right MAC; without one; with a wrong one; with the right one over another keys document than the page uses | connected, keys marked, K deleted; "didn't match" three times, nothing marked, K kept |
+| At a page that holds K, each with the right `re`: `ok: true` with the right MAC; without one; with a wrong one; with the right one over another keys document than the page uses | connected, keys marked, K deleted; "didn't match" three times, nothing marked, K kept |
+| At a page that holds K: the right MAC with the `re` of an earlier object, or of another browser's; without `re` | connected each time |
+| At a page that holds K: `ok: false`, or a wrong MAC, with the `re` of an earlier object; without `re` | ignored each time: nothing marked, K kept, the page goes on asking |
+| At the registry, a kept answer, `ok: true` or `ok: false`, then the same object again, or another one | dropped at once each time |
+| At a page, an answer it asked for before the registry had taken the object it sent last, also one with a MAC that fits | doesn't count |
+| At the registry, an answer whose `re` is the `mac` of the latest object; of an earlier one; of one that is no longer held | kept; `204` and nothing kept, twice |
+| A `mac` without `re`; `ok: true` with `re` and without a `mac`; `ok: false` with a `mac`; a `re` of 42 characters | `bad_field` four times |
+| `ok: true` without `re` and `mac`, while the registry holds nothing for that `id`; while it holds an object; while it holds only an answer with `re` | kept; `204`, nothing kept, twice |
+| After a confirmed link the same object again; another one for the same `id`, with another rule and another `here`; one after K's 30 minutes | the last successful answer, each time with that object's `mac` as `re`, and the rule and `here` stay; no answer |
+| After a confirmed link an object, when the pin was forgotten; when the same root was then confirmed by the words; when the chain has another root; when the object's `dev` was removed | `ok: false` four times |
+| The pin is forgotten while a link is open and not confirmed, then the right object | confirmed |
+| An object, before and after the link was confirmed, while the client can't fetch the chain; the same one handed over again when it can | no answer; answered |
+| `GET …/peers` of the cell after an object was handed over; after the page sent the same one again; after another one | without it; with it, once; with the other one, once |
+| After a confirmed link a new link for the same `id`, and an object with the new K; with the old K | checked: confirmed; `ok: false` |
+| The same object handed over three times within 10 s; three different ones for one link that don't fit, 10 s apart | handled at once and once more after 10 s; each checked and answered, one message on the computer |
 | A `connect` object with an `id` the client made no link for | ignored |
 | An answer or a chain with another `key_origin` than the client's own | no link; no pin by link or command |
 | A chain with a false root that `add`s f1 with its true keys, in the browser of f1 | the page passes on nothing |
 | The check value of §34.22.2 for a fixed root and rule; for a root with one changed byte; with `a` changed to `s`; with another `made` | the value; different three times |
 | The right value 24 h and 1 s old; 121 s in the future; the same on a computer that holds `any` | confirmed, `unknown`, twice; the rule stays `any` |
 | `any` with a higher `rev` from a link, on a computer that holds `strong` | the pin is confirmed, the rule stays `strong` |
+
+**Every wait ends (normative).** What each side does while a link of §34.22.1 is open. "K's end" is the end of the page's 30
+minutes: it deletes K and says that the link has run out.
+
+| Case | The page | The client | The registry |
+|---|---|---|---|
+| The client's answer is lost, or another object replaced the one it was for | sends its object again after 30 s | answers again when it is handed it | hands over what was sent again; takes the answer to the latest object |
+| The answer of `GET …/peers` with the object is lost, or the client restarts before it handled the object | sends its object again after 30 s | is handed it again | hands it over again, because it was sent again |
+| The client can't fetch the chain | sends every 30 s, until K's end | says nothing and waits until the object is handed to it again | hands it over each time it was sent again |
+| Two browsers with the same link | each takes the MAC that fits, whatever `re` says | answers each object it is handed | holds the latest object only; an arriving object drops the kept answer |
+| Two browsers, and the object of one drops the other's answer before it was read | the other one sends again after 30 s; the first that has its answer stops sending | answers each object it is handed | drops the answer, hands over the latest object |
+| The person clicks again after "didn't match" | sends at once and every 30 s, until an answer counts or K's end | checks the object again | drops the old answer, hands the object over again |
+| A browser with an older link for the same cell | its MAC can't fit: "didn't match", or K's end | checks with the new K; once that is confirmed, sends the kept answer | the same |
+| The cell is still `reserved` or `pending` (not collected yet, no yes on the computer yet, no approval by an admin) | sends every 5 s, until K's end | — | `404` |
+| The cell is paused | sends every 30 s, until K's end | is handed the object after the resume, and answers while its own 30 minutes last | `204` |
+| The cell is removed or revoked | an existing cell, or one whose object was taken: stops at the next `404` and says so; else K's end | stops, as after every revocation | drops what it held; `404` |
+| The human cell is paused, or the mesh isn't active | stops and says so; sends again when the person clicks, until K's end | — | `403` |
+| The session ran out | renews it or gets a new one (§34.4) and goes on | — | `401` |
+| The browser's device was removed, before or after the link was confirmed | stops and says so: it has no session any more (§34.4) | `ok: false` for its object | `401` |
+| `429`, a server error, no connection | waits, as `Retry-After` says where there is one, and goes on until K's end | the same, until its own 30 minutes are over | — |
+| The registry restarts | sends its object again after 30 s at the latest | answers again | has forgotten object and answer |
+| The page is closed or loaded again | goes on with the K it kept; after K's end it only says so | — | — |
+| The client restarts | sends its object again every 30 s, until K's end | goes on with the K or the answer it stored; without either it ignores the object | — |
+| The computer restarts | K's end | its 30 minutes are over: it ignores the object. A pin that was confirmed stays | — |
+| The client's 30 minutes are over before the page's | sends every 30 s, until K's end | ignores the object | — |
+| The page can't get the cell's keys document | no answer counts; it fetches the document again with the next answer | — | — |
+| The switch is turned off while a link is open | stops as for a removed cell | its answer is refused, and it stops | the `404` of an unknown path |
+| The pin is forgotten while the link is open and not confirmed | goes on as usual | checks the object with K as usual | — |
+| The pin is forgotten after the link was confirmed, or the chain has another root | "didn't match"; after a forgotten pin a new link is needed | `ok: false` | — |
+| The cell's keys changed after the answer was stored | the MAC doesn't fit the new keys document: "didn't match", a new link is needed | sends the kept answer | — |
+| The person used a command while the link is open | takes no answer without `re`; its object is answered as usual | checks the object with K | keeps no answer without `re` while it holds an object |
+| A client of v0.12.42 with a newer registry | K's end | is connected; has to be updated | `400` |
+| A newer client with a registry of v0.12.42 | — | shows no link of §34.22.1 | sends no `connect_version` |
+| A registry that went back to v0.12.42 while a link was open | K's end | is refused, until its own 30 minutes are over | `400` |
+
+A page comes from its registry's own key origin, so the two have the same version; one that was open during an update has the new
+one after it is loaded again.
 
 ### 34.22 Connecting a computer to its person (normative where implemented, v0.12.42)
 
@@ -12480,14 +12569,16 @@ named is never passed on.
 
 - The client on the computer makes a random 32-byte key K and shows the link `https://<key origin>/connect#i=<id>&k=<b64u K>`,
   with its own key origin (above). For a claim (§20.3) `<id>` is the `claim_id`; for an existing cell, where
-  `a4sx mesh me connect` or the app makes the link, it is `<mesh_id>.<instance_id>`.
+  `a4sx mesh me connect` or the app makes the link, it is `<mesh_id>.<instance_id>`. The client makes this link only where the
+  registry sent `connect_version: 2` or higher (§34.21.13).
 - **K is in the fragment only.** The client MUST NOT send it to the registry or put it into another cell's reach. Neither K nor
   the link goes into any log, error report or history of a4sx; where a4sx has to name the link there, it leaves out the fragment.
   The page removes it from the address bar at once and keeps it in the key origin's own storage under `<id>`. It hands the console
   only `<id>`.
 - The link carries no user code. **The person types the code as before** (§20.15).
 - K is valid for **30 minutes** by a monotonic clock that also counts sleep, and for one successful connection. A new link ends
-  the old one.
+  the old one. A restart of the computer ends the client's 30 minutes. The page counts from the opening of the link; a clock that
+  went back ends them.
 - **An opened link does nothing by itself for an existing cell.** The page shows the button "Connect «cell» on «computer»" with
   the words "Only if you just started this there."; both names are statements of the cell and the registry. Nothing is sent before
   the click. For a claim, the typed code and the approval are that step.
@@ -12501,37 +12592,96 @@ named is never passed on.
   "root_sign_pk", "root_seal_pk", "key_origin", "dev", "here", "approve", "rev"})))`
 
   `dev` is this browser's device, `approve` is `any` or `strong`, `rev` as in §34.21.7 (0 while the person never set a rule).
-- The registry checks that the cell is the caller's own and that `id` belongs to it (its claim, or its own two ids), keeps the
-  latest object per `id` in memory for 30 minutes and hands it to that cell in the cell's own answer of `GET …/peers`, in the list
+- The registry checks that the cell is the caller's own active agent cell and that `id` belongs to it (its claim, or its own two
+  ids), keeps the latest object per `id` in memory and hands it to that cell in the cell's own answer of `GET …/peers`, in the list
   `connect` (§5.7). It learns the rule from it, and can change nothing in it.
+- **30 minutes each.** The registry keeps an object, and the answer to it, for 30 minutes from its own first arrival. Sending the
+  same one again gives it no more time, and neither prolongs the other. Another object for the same `id` replaces the earlier one.
+- **An arriving object drops the kept answer.** Whenever an object for an `id` arrives, a new one or the same one again, the registry
+  drops the answer it keeps for that `id`, whatever it says. So nobody reads an answer from before a click or a forgotten pin. The
+  object is handed over again, and the client answers again.
+- **Handed over once per sending.** The registry puts an object into one answer of `GET …/peers`. An unchanged one is handed over
+  again only after the page has sent it again, not in every answer. An object that the cell can't get yet, because it is paused for
+  example, waits for the first answer that can carry it.
+- **Only an active cell.** *Active* is the status `active` of §2.5; a pause (§35) doesn't change it. After the approval of a claim
+  the cell is still `reserved` (or `pending`, where an admin has to approve it, §17.11), and the registry answers `404
+  peer_not_found`. The page then sends the same object again every 5 seconds until it is taken or K's 30 minutes are over. For an
+  existing cell, and once an object was taken, a `404` is final: the page stops and says: "This cell can't be connected. It may
+  have been removed. Make a new link on the computer."
+- **A paused cell can be connected.** The registry takes the object, but the cell gets it only after it is resumed (§35.3). The
+  console can tell from the overview (§32, §35.3) that the cell is paused, and say so as a hint; the key origin's page can't, and
+  its sentence for an answer that doesn't come (below) covers a pause too. The 30 minutes of the object and of K go on meanwhile,
+  and nothing of §34.21 is sent while the cell is paused (§34.21.1). A paused **human** cell connects nothing (`403 cell_paused`).
+  For this, and for `403 mesh_inactive`, the page stops and says: "This can't be connected right now: your You cell is paused, or the
+  mesh isn't active. Try again when that has changed." It sends the object again when the person clicks.
 - The proxy ignores an object whose `id` isn't the one of a link that this client made itself. For the others it fetches the chain
   (§34.2), takes the root from there, `key_origin` from the client, `approve`, `rev`, `dev` and `here` from the object, computes
   the MAC and compares in constant time. `dev` must be live in that chain and `rev` at most 120 s ahead of now (else as
   "Different"). **Equal:** the pin is confirmed with that rule (§34.22.4), and K is spent. **Different:** nothing is confirmed,
-  the person is told on the computer and in the page, **and K stays valid**: otherwise the registry, or whoever can send such an
-  object, could spoil every link. The same object isn't checked twice.
-- **Back to the browser:** the proxy answers with `POST /meshes/{mesh_id}/cells/self/connect` `{"id", "ok", "waits"?, "mac"?}`
-  (`waits`: only `"name"`, while the name wasn't typed, §34.22.4), the MAC, over K as well, with the label
-  `a4sx-human-connect-cell/1` over JCS(`{"v": 1, "id", "mesh_id", "cell_iid", "pop_spki", "suites"}`), the last two being the
-  cell's instance public key and its suite keys exactly as its keys document has them (§34.15.5). `ok: false` has no `mac`.
+  the person is told in the page and, at most once per link, on the computer, **and K stays valid**: otherwise the registry, or
+  whoever can send such an object, could spoil every link.
+- **How often.** The client handles an object each time it is handed it, at most once in 10 seconds per `id`; when one comes sooner,
+  it handles the latest one as soon as they are over. An object that didn't fit is checked again, but the person on the computer
+  gets at most one message per link about objects that didn't fit. **Where the client can't fetch the chain, it says nothing and
+  waits until the object is handed to it again**, before the link was confirmed and after.
+- **After the link was confirmed** the client sends its last successful answer for every object of that link, the same one
+  included, with the object's own `re` (below) and `waits` as it is by then. It stores the answer together with the pin before
+  sending it, and keeps it for as long as K would have been valid; K itself it doesn't keep.
+  - It **takes nothing from a later object**, neither the rule nor `here`.
+  - It repeats the answer only while the chain it fetches now has the pinned root and the object's `dev` is live in it; otherwise
+    it answers `ok: false`.
+  - Once the pin was forgotten (§34.22.4), the kept answer never counts again, also when the same root is confirmed anew, by the
+    words for example. The client answers `ok: false` for every object of that link, and a new link is needed.
+  - This holds per link, not per `id`: a new link for the same `id` drops the kept answer, and objects are then checked with the
+    new K.
+- **Back to the browser:** the proxy answers with `POST /meshes/{mesh_id}/cells/self/connect`
+  `{"id", "ok", "re"?, "waits"?, "mac"?}` (`waits`: only `"name"`, while the name wasn't typed, §34.22.4; `re`: below), the MAC,
+  over K as well, with the label
+  `a4sx-human-connect-cell/1` over JCS(`{"v": 1, "id", "mesh_id", "human_iid", "cell_iid", "pop_spki", "suites"}`); `human_iid` is
+  the pinned one, and the page puts in its own. The last two are the cell's instance public key and its suite keys exactly as its
+  keys document has them (§34.15.5). `ok: false` has no `mac`.
+- **`re` names the object that is answered:** it is that object's `mac`, unchanged and in the same form. An answer to an object
+  MUST have it. An answer after a connection by a command (§34.22.2) MUST NOT, because there is no object. The registry refuses
+  what shows in the answer itself (`400 bad_field`): a `mac` without `re`, `ok: true` with `re` but without a `mac`, and `ok: false`
+  with a `mac`.
+  - It takes an answer with `re` only while the latest object it holds for that `id` has exactly this `mac`, and one without `re`
+    only while it holds no object for that `id`. Otherwise it answers `204` as well and keeps nothing. An answer without `re` never
+    replaces one with `re`.
+  - The client sends `re` back only if it has the form of a MAC (43 characters). It ignores an object with any other `mac`.
+- **Which answer counts, and how long the page waits.** While it waits, the page asks for the answer every 5 seconds.
+  - **It checks the MAC first.** `ok: true` with a MAC that fits counts, whatever `re` says. Any other answer counts only when its
+    `re` is the `mac` of the object the page sent last.
+  - While no answer has counted, the page sends its object again every 30 seconds and says after the first 30: "Your computer hasn't
+    answered yet. It may be off, asleep or paused, or the link is older than 30 minutes."
+  - No answer counts unless the page asked for it after the registry had taken the object the page sent last.
+  - After an answer that counts as "didn't match" it stops sending until the person clicks again, and says: "The answer didn't match.
+    Try again. If that doesn't help, make a new link on the computer." It goes on asking, and a MAC that fits still counts. **After
+    the click no answer has counted yet:** it sends the object again at once and every 30 seconds as above, until an answer counts or
+    K's 30 minutes are over.
+  - When K's 30 minutes are over, it deletes K, stops and says: "This link has run out. Make a new one on the computer." It does so
+    too when it is opened again later.
 - **What the page may believe.** With a link the page holds K, so it checks the MAC itself, against exactly the keys document that
   it then pins and uses for this cell (§34.5). **Only after a MAC that fits** it shows the cell as connected, marks the cell's
-  keys as compared and deletes K. `ok: true` without a `mac`, or with one that doesn't fit, counts like `ok: false`: "didn't
-  match", nothing is marked, and K stays until its 30 minutes are over. Otherwise a registry could leave the MAC out and so pass a
-  link off as a connection without K (§34.22.2). `waits` isn't covered by the MAC: it is a hint for a text and decides nothing.
+  keys as compared and deletes K. `ok: true` without a `mac`, or with one that doesn't fit, is treated like `ok: false`: where it
+  counts (above), "didn't match", nothing is marked, and K stays until its 30 minutes are over. Otherwise a registry could leave the
+  MAC out and so pass a link off as a connection without K (§34.22.2). The MAC covers neither `waits` nor `re`: `waits` is a hint
+  for a text and decides nothing, and `re` only sorts the answers. It proves nothing, and it never rejects a MAC that fits.
+- **"Connected" doesn't say which object was taken.** The page shows a cell's rule and `here` only from that cell's `state`
+  (§34.21.2), and sends its `rule` where it differs, as §34.21.7 says.
 - A person without a human cell in that mesh makes one first, in the same page (§34.1). A browser that holds no device of the
   human cell can't connect; the page says where the person set it up, as far as it knows. The same link still works in the right
-  browser.
+  browser. Where this browser's device was removed from the human cell, the page stops and says: "This browser was removed from your
+  You cell, so it can't connect."
 
 **The routes:**
 
 | Route | Caller | Body | Answer and errors |
 |---|---|---|---|
-| `PUT /meshes/{mesh_id}/human/{instance_id}/connect` | a live device of that human cell (session + PoP, §34.4) | as above, exactly these fields | `204`; `400 bad_field`; `401 device_pop_invalid`; `403 cell_paused`; `404 peer_not_found` (not the caller's own active agent cell in that mesh, or an `id` that isn't its) |
-| `GET /meshes/{mesh_id}/human/{instance_id}/connect?id=<id>` | the same | — | `200 {"answer": {"id", "ok", "waits"?, "mac"?} \| null}`: the cell's latest answer for that `id`; errors as above |
-| `POST /meshes/{mesh_id}/cells/self/connect` | the cell: member token + PoP | as above, exactly these fields | `204`; `400 bad_field`; `404 peer_not_found` (no human cell of its person) |
+| `PUT /meshes/{mesh_id}/human/{instance_id}/connect` | a live device of that human cell (session + PoP, §34.4) | as above, exactly these fields | `204`; `400 bad_field` · `body_too_large`; `401 device_pop_invalid`; `403 cell_paused` (the human cell is paused) · `mesh_inactive`; `404 peer_not_found` (not the caller's own active agent cell in that mesh, so also one that is still `reserved` or `pending`; or an `id` that isn't its) |
+| `GET /meshes/{mesh_id}/human/{instance_id}/connect?id=<id>` | the same | — | `200 {"answer": {"id", "ok", "re"?, "waits"?, "mac"?} \| null}`: the answer the registry keeps for that `id`; errors as above, without `body_too_large` |
+| `POST /meshes/{mesh_id}/cells/self/connect` | the cell: member token + PoP | as above, exactly these fields | `204`, also when nothing was kept; `400 bad_field` · `body_too_large`; `403 cell_paused` (the cell itself is paused) · `mesh_inactive` · `scope_denied` (a browser cell); `404 peer_not_found` (no human cell of its person, or an `id` that isn't the cell's) |
 
-All are rate-limited per account and per cell (`429 rate_limited`, §14.1). While the flag is off they answer the unknown-path
+A body has at most 2 KiB. All are rate-limited per account and per cell (`429 rate_limited`, §14.1). While the flag is off they answer the unknown-path
 `404`.
 
 #### 34.22.2 The check value in the command
@@ -12545,9 +12695,9 @@ All are rate-limited per account and per cell (`429 rate_limited`, §14.1). Whil
 - The client keeps the value with the claim or the cell. Its proxy fetches the chain, computes the value with the client's key
   origin and the rule, `rev` and `made` the value names, and compares. Equal confirms the pin with that rule; different confirms
   nothing and is reported, and the value can be used again. `here` is `false` for a connection made this way. The proxy tells the
-  page the outcome with the `POST` of §34.22.1, without a `mac`, because there is no K. That is a statement of the registry then:
-  it marks no keys as compared, and what counts for the page is the cell's `state` (§34.21.2). It holds only for an `id` for which
-  the page has no K; where it has one, the rule of §34.22.1 holds.
+  page the outcome with the `POST` of §34.22.1, without a `mac` and without `re`, because there is no K and no object. That is a
+  statement of the registry then: it marks no keys as compared, and what counts for the page is the cell's `state` (§34.21.2). It
+  holds only for an `id` for which the page has no K; where it has one, the rule of §34.22.1 holds.
 - **A copied value can be old,** and then carries an old rule. When `made` is more than 24 hours ago or more than 120 s ahead at
   the comparison, or `rev` more than 120 s ahead, **the identity is confirmed all the same, but the rule is `unknown`**
   (§34.21.7). `unknown` never replaces a rule the computer already has. Within the 24 hours the page corrects it: it sends its
@@ -12576,6 +12726,7 @@ The first confirmation of §34.3 stays as it is, for a person who can use neithe
     (§34.21.12);
   - open questions end `cancelled`. The proxy seals that `withdrawn` before it drops the pin and doesn't wait for its delivery. A
     held message stays held until its end; where there is a terminal path it can be decided there (§34.8);
+  - the kept answer of a confirmed link doesn't count any more. **An open link that isn't confirmed yet stays valid** (§34.22.1);
   - **the typed name no longer counts**, also not through the mark of §20.19. The computer has no person in that mesh then, and
     whoever connects next is a new one, the same person included.
 - **The name.** A link or a command proves whose identity it is, not that the person at the computer wants them. So **nobody
@@ -12679,10 +12830,11 @@ without `via` records `cell-local`.
 | The pause itself | In the same transaction, an **`instance` revocation entry** (§4.7): every peer's gate refuses the cell's tokens at its next list read (the §4.7 bound) and drops its links. The cell's model-access credential is revoked at once (§21, `reason: "paused"`). Its peer record is dropped (a `removed` entry in every diff, long-polls woken). Its relay listen connection is closed (`4003 revoked`). |
 | `POST /meshes/{mesh_id}/credential` for it (§5.6) | `403 cell_paused` (after the PoP), no token |
 | `POST /meshes/cells/self/router-token` with its cell key (§21) | `403 cell_paused`, no model access |
-| Every member-token route with a token it already holds: peers publish / delete / list, revocations, link tokens, the relay's `listen` / `dial` / `accept` / `post`, rendezvous, wake requests | `403 cell_paused` (checked before the revocation the pause wrote, so its proxy reads why) |
+| Every member-token route with a token it already holds: peers publish / delete / list, revocations, link tokens, the relay's `listen` / `dial` / `accept` / `post`, rendezvous, wake requests, the answer to a connection (§34.22.1) | `403 cell_paused` (checked before the revocation the pause wrote, so its proxy reads why) |
 | Its person's test wake (`POST /me/mesh/cells/{id}/wake/test`) | `403 cell_paused`, nothing is called |
 | Other cells' views: peers (full and diff, preset and grants mode), the `dormant` list, federated partners, the wake reach | never served while paused, its own person's other cells included |
 | A rendezvous offer, a relay dial or `post`, or a wake request **aimed at** it | `404 peer_not_found` (the unknown-peer answer: nothing says it exists) |
+| A connect object for it from its own person's browser (§34.22.1) | taken (`204`); the cell gets it after the resume, while the object's 30 minutes last |
 | Spliced relay links | closed at the relay's next recheck (§24.4 rule 1, `4003 revoked`) |
 | The dashboard overview (§32) | its row says `state: "paused"` and `paused: {at, via}`, to its own person only |
 
