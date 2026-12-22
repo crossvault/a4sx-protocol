@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.38
+# Known issues — a4sx mesh registry DRAFT v0.12.39
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
 are known and open; each names the section it affects.
@@ -79,9 +79,8 @@ these rules of the specification:
   heir) sends no removal email to the other members and doesn't delete their You cells' chains yet.
 - **The `chain_full` refusal text** tells the person to make a new You cell without saying first to remove the full
   one, as the text of §34.14 does.
-- **Reach holds** and the person-scoped reach routes (`GET /me/mesh/reach-holds`,
-  `POST /me/mesh/reach-holds/{hold_id}/lift`, `POST /me/mesh/human/reach`, `DELETE /me/mesh/human/reach/{instance_id}`,
-  §34.1) are not served.
+- **The person-scoped reach routes** (`POST /me/mesh/human/reach`, `DELETE /me/mesh/human/reach/{instance_id}`, §34.1)
+  are not served.
 - Not confirmed as implemented: the person check of §34.3 as written (all eight words, the committed root, `pin_id`
   and the hashed confirmed mark, `forget-pin`), eight words for cell keys and devices (§34.5, §34.17.2), approval
   requests to credentialed level-2 devices on a same-user keystore (§34.9), the instance list's rule for human cells
@@ -117,6 +116,12 @@ restart, §35.4b; a cell's condition, §42) are not confirmed as implemented in 
 The registration challenge of v0.12.15 (§4.3a) is not implemented in the reference registry, proxies and client
 yet: they register in the timestamp form only, so a proxy whose clock is more than 120 s off the registry's can't
 register with them.
+
+The additions and corrections of v0.12.39 are not confirmed as implemented in the reference registry, proxies and client
+yet: connect offers (§20.18), the yes on the computer (§20.19), invites with access rules (§26.21), the rule that a grant
+must name both sides of a pair with a personal cell (§33.5), the revocation rules of §4.7 (the entry in the same
+transaction, the check of the list number at the store, one shared counter, a restore from a backup, a clock set back), and the expiry rule of
+§4.8 (no message after a token's `exp` on a link let in within the 30 s).
 
 The reference relay doesn't yet re-check §24.4 rule 6 on already-spliced links (v0.12.17, closing them with
 `4003 not_granted` within 10 s of a grant tightening or when grants evaluation is off); new dials are refused
@@ -217,6 +222,9 @@ and `MR-KEYS-3` checks the keys document route (`PUT …/cells/self/keys`) when 
 read of the document (`GET …/cells/{instance_id}/keys`) needs a human-cell device and is not checked. There is no
 public registry to test against, and the online part of the suite needs credentials the authors don't publish.
 `conformance/` doesn't check §4.3a (the registration challenge, v0.12.15) yet.
+
+`conformance/` doesn't check the additions of v0.12.39 yet (§4.7, §20.18, §20.19, §26.21, §33.5). `MR-REV-3` still allows
+a revocation entry up to 5 s after the change; since v0.12.39 it is written in the same transaction (§4.7).
 
 `conformance/` doesn't check §43 (updating and restarting a cell on request, v0.12.16) yet; most of it is proxy
 behaviour, which the suite can't drive (below).
@@ -331,10 +339,12 @@ Specified since v0.12.10. The number is not reused.
 The host adapter profile is part of the specification since v0.12.10 (§41). Its conformance tests (§41.F) are not yet
 in `conformance/`, and several rows of its annex were read from the reference code, not measured on a running host.
 
-### KI-24 — Hub mode and the unattended-cell rule (§26.7)
+### KI-24 — Parts of hub mode are not specified (§26.22)
 
-Hub mode (a mesh whose hub cells reach every cell, and every cell its hubs) is not specified yet, and neither is the
-rule for unattended cells in a hub mesh. Planned for a later draft.
+§26.22 specifies the hub layer, the two `role:` identities and introductions, and the unattended-cell rule applies to a
+hub mesh without an exception. Invite links for very many people, the feed that tells a hub about new cells, and the
+sentences a client shows a member of a hub mesh are not specified. The reference registry has no flag of its own for the
+extension yet: there it comes with the grants flag.
 
 ### KI-25 — The registry-optional mesh is not implemented (§40)
 
@@ -347,7 +357,7 @@ in §40.11. Anyone can already run their own registry, implemented from this ope
 ### KI-26 — The reference registry's long-poll cap can delay a fresh revocation list (§4.7)
 
 The reference registry caps concurrent long-polls per IP and per account (today about 32 cells per account). Beyond
-that cap, a proxy that only long-polls doesn't meet the §4.7 bound of 60 s for a fresh revocation list: a cell may go
+that cap, a proxy that only long-polls doesn't meet the §4.7 bound (60 s plus the transfer time) for a fresh revocation list: a cell may go
 several minutes without a fresh list (revoked tokens still expire within 10 minutes; the 15-minute fail-closed holds).
 
 The reference client fixes this from a4sx CLI 0.59.113: while its long-poll is refused, it fetches the list with
@@ -414,6 +424,18 @@ one of the two conditions should be enough, whether the grant should live at the
 another person's cell at all, is open (§43, open point 1). The grant is a client setting: while the self-guard is off
 (the default, KI-32), a cell's agent can add an entry to its own grant (in tier (a) through the writable settings
 files, in tier (c) directly). The release manifest's format is not specified (§43, open point 2).
+
+### KI-34 — The yes on the computer is asked by the client (§20.19)
+
+The registry makes no key before the client says that the person said yes, but it can't check that anybody was asked. An
+agent that runs as the same user and controls the desktop, or can open a terminal of its own, can answer the question. An older client, and every client on a
+registry without the flag, collects the key first; a current client then asks before it uses the key and revokes it on a
+No.
+
+### KI-35 — Asking a person to open their personal cell is not specified (§33.5)
+
+Only a person can open their You cell or browser cell to someone else's cells. A way to ask them for it is reserved, with
+its limits (once, and again only 30 days after a no), but its route and storage are not specified yet.
 
 ## Residual risks that are by design
 
