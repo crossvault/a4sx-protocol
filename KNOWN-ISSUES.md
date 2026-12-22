@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.39
+# Known issues — a4sx mesh registry DRAFT v0.12.40
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
 are known and open; each names the section it affects.
@@ -30,7 +30,8 @@ presence wiring), on either path:
   the primitives and must pass the RFC 10073 vectors.
 
 **What passed.** The shared vectors (`vectors/human-cell-v1.json`, `vectors/human-cell-pq1.json`) passed in Node, in
-Chromium 153 (153.0.8010.12) and in Firefox 155 on the bundled path; Safari and other WebKit browsers were not run; no
+Chromium 153 (153.0.8010.12) and in Firefox 155 on the bundled path, and in Safari 27.2 on a Mac except for
+the standard Ed25519 vectors of the same run (§34.15.8); Safari on an iPhone was not run; no
 human-cell device has been used by a person in any browser. On Chromium 153 an X-Wing key made through WebCrypto with
 the browser's experimental post-quantum features switched on did not survive storage in IndexedDB, so the bundled path
 is used there; without those features no browser's WebCrypto has been shown to offer X-Wing. Edge and Opera are
@@ -38,7 +39,7 @@ Chromium-based and were not run separately. WebAuthn registration and assertion 
 authenticator through a test kit against a test deployment; the level-1 hybrid path only with its virtual `cable`
 transport, with no real phone. Each browser path must pass the shared vectors in that browser before it is used there
 (§34.15.8). **WebKit** (Safari on a Mac and every browser on an iPhone or iPad): no You cell device is made in a
-WebKit browser until the vectors pass in WebKit. An iPhone or iPad may be the cross-device authenticator of a level-1
+WebKit browser in this version. An iPhone or iPad may be the cross-device authenticator of a level-1
 credential (FIDO hybrid, through the computer's browser's own QR code, §34.17.2), which runs no a4sx page on it; this
 is not run on a real iPhone. Browsers use the interim suite `a4sx-hc-pqk1` (X-Wing sealing, a hybrid post-quantum key
 exchange, not independently reviewed; classical Ed25519 signatures), and the registry refuses every `a4sx-hc-pq1`
@@ -123,6 +124,9 @@ must name both sides of a pair with a personal cell (§33.5), the revocation rul
 transaction, the check of the list number at the store, one shared counter, a restore from a backup, a clock set back), and the expiry rule of
 §4.8 (no message after a token's `exp` on a link let in within the 30 s).
 
+Account passkeys (§44, v0.12.40) are not implemented in the reference registry, console and clients yet. The reference registry has
+no way yet for a person to change a verified address, with the notice to the old one and the 72 hours to stop it (§44.9).
+
 The reference relay doesn't yet re-check §24.4 rule 6 on already-spliced links (v0.12.17, closing them with
 `4003 not_granted` within 10 s of a grant tightening or when grants evaluation is off); new dials are refused
 immediately (`404 peer_not_found`) and honest proxies drop frames on policy update, while server-side splice close
@@ -200,7 +204,8 @@ no real phone (§34.15.8).
 The add-notice email goes to the account's verified address, which comes from the sign-in provider. What happens
 when the provider's address changes (whether it replaces the verified address at the next sign-in, and whether the
 old address is told) is not specified, so an agent with the person's GitHub session could redirect the email. This is
-a residual risk until the account rule is written.
+a residual risk until the account rule is written. For an account with passkeys it is written: a newly reported address never
+replaces the verified one (§44.6, §44.17).
 
 ### KI-6 — The `person` peer-record field (§2.6)
 
@@ -225,6 +230,9 @@ public registry to test against, and the online part of the suite needs credenti
 
 `conformance/` doesn't check the additions of v0.12.39 yet (§4.7, §20.18, §20.19, §26.21, §33.5). `MR-REV-3` still allows
 a revocation entry up to 5 s after the change; since v0.12.39 it is written in the same transaction (§4.7).
+
+`conformance/` doesn't check §44 (account passkeys, v0.12.40) yet, and `vectors/` has no vector for its statement and hash
+(§44.4). §44.19 lists what a check has to cover.
 
 `conformance/` doesn't check §43 (updating and restarting a cell on request, v0.12.16) yet; most of it is proxy
 behaviour, which the suite can't drive (below).
@@ -437,6 +445,44 @@ No.
 Only a person can open their You cell or browser cell to someone else's cells. A way to ask them for it is reserved, with
 its limits (once, and again only 30 days after a no), but its route and storage are not specified yet.
 
+### KI-36 — How a cell verifies an account passkey is open (§44.12)
+
+An account passkey signs in and confirms actions at the registry. It can't approve a held message yet: a cell checks the
+passkey behind an approval by itself, with a public key it pinned, and one public key for all meshes would let the holders of
+two chains recognise the same person. §44.12 compares the options and names
+the one the authors prefer, a hash per mesh whose values only the person's own cells get; it is not worked out or reviewed yet.
+Until then the aim of one passkey for everything isn't met: a human cell keeps a passkey of its own per
+device, a passkey of the computer still only reads there, and a decline of a held message needs a passkey like an approval.
+
+### KI-37 — Account passkeys are not tested in Safari or on an iPhone (§44.5, §34.15.8)
+
+Signing in with a passkey and managing passkeys are meant to work there. Neither was run. The run in Safari on a Mac
+(§34.15.8) covers the human cell's cryptography, not a passkey ceremony.
+
+### KI-38 — Two passkeys on one computer count as two devices (§44.1, §44.8)
+
+For a class C action the registry asks for a second passkey, but it can't tell whether that one is on another machine.
+
+### KI-39 — Undoing a passkey has gaps, and an account can be kept waiting (§44.7, §44.18)
+
+What was read, exported, paid, sent or run can't be taken back. A deletion or a removal made in a session that the passkey
+opened isn't reversed either: undoing takes power away, it restores nothing. Whoever has a session can freeze a new passkey once
+and cancel a recovery once. Whoever has the provider account can use up the codes by mail that a new device of the person would
+need; a known browser and a passkey have codes of their own (§44.4). Whoever has the provider account and the mailbox can cancel
+recoveries; after the second such cancel within 30 days no new one starts for 30 days, and support decides (§44.10).
+
+### KI-40 — A saved command-line sign-in can still move a cell to another computer (§30, §44.9)
+
+Whoever can read a saved `a4sx login` can start one of the person's cells that isn't running on another computer and get its key,
+without a passkey, although adding a cell now needs one. Closing this gap is planned for the next version.
+
+### KI-41 — An email accepted for sending isn't a read one (§44.6)
+
+The 72 hours of a waiting change, a recovery and a change of address begin when the registry's mail service has accepted the email
+about it, and stop when the registry learns that it couldn't be delivered. Many mail services report that late or never, and
+nobody reports that an email lies unread. Where an old address no longer exists, a change of address that waits stays on hold
+until support decides.
+
 ## Residual risks that are by design
 
 These are not defects; the specification states them so that nobody relies on more than the design gives. See
@@ -457,6 +503,15 @@ These are not defects; the specification states them so that nobody relies on mo
   instance, and on links between agent cells nobody could detect the substitution (§24.3, §26.17). A registry-optional mesh is specified as a normative direction (§40, KI-25).
 - **The key origin's code.** The registry serves the code that makes the device keys and signs. The signed decision is
   no boundary against a server that alters that code (§34.8, §34.10).
+- **Account passkeys rest on the registry (§44.18).** The registry stores the public keys, checks the signatures and serves the
+  passkey page. Account passkeys protect against a stolen session, a stolen provider account and script in the console,
+  within §44.18; they don't protect against the registry.
+- **An agent in the signed-in browser can use a real unlock (§44.18).** It can put its own action in front of the person's
+  passkey prompt. One unlock serves one action, notices follow, and with one passkey the lasting ones wait 72 hours.
+- **The only passkey in the wrong hands (§44.11, §44.18).** Whoever has a person's only passkey device and can unlock it can keep
+  the account: that passkey wins against every recovery, and only support helps. With a second passkey the person can suspend
+  the lost one; if that one objects, both are frozen, and the person settles it with a third passkey that has been established for 30 days, or gets the account back
+  with a new sign-in, a code by mail and 72 hours. If the other side can give the same two proofs, support decides.
 - **Classical signatures in pqk1.** In `a4sx-hc-pqk1`, the suite of this draft, every signature is classical. A
   quantum attacker can recover the signing keys from the public chain and forge decisions and chain records at any
   time; pqk1 protects recorded ciphertext only (§34.16.4, §34.11).

@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.39 (public Draft)
+# a4sx mesh registry — v0.12.40 (public Draft)
 
-> **Status: DRAFT v0.12.39 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.40 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
-> Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, §15) name the optional
+> Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, and `REGISTRY_ACCOUNT_*` for §44; §15) name the optional
 > parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
 > gives for every optional part. Rate limits and caps of a deployment are not part of this protocol (§14.1).
 > Sections marked *Informative* describe the reference implementation's product surface. The decision table of §1.3,
@@ -15,7 +15,7 @@
 This spec covers the **registry**: who may create, see, join and connect meshes, and how proxies on different hosts
 find each other. It says nothing about what cells say to each other. Nothing described here is active until the
 flags in §15 are turned on; all of them but the host-pairing flag default to off (§15), and while the mesh flag is off every route in this document
-answers like an unknown path.
+answers like an unknown path (the account passkeys of §44 have flags of their own).
 
 The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
@@ -80,7 +80,7 @@ A signed-in person, or an agent acting for that person with a scoped key, can:
   `intent_id`, §4.9), `trf_` (a transfer offer, §18.3), `pch_` (a policy change, §25), `clm_` (a cell claim, §20),
   `cof_` (a connect offer, §20.18),
   `mky_` (a key's pseudonymous registry id, §2.5), `rl_` (a relay link, §24.2), `itr_` (an introduction, §26.22),
-  `mpc_` (a pairing code's record,
+  `pky_` (an account passkey, §44.2), `dch_` (a waiting change, §44.8), `mpc_` (a pairing code's record,
   `precode_id`, §17.12; the code itself is a secret, below), and, derived rather than random,
   `mcr_` (a claim's event reference, §20.11) and `cor_` (a connect offer's event reference, §20.18). `mrk_` (a removal
   marker, §2.2) is internal and never returned. Ids of
@@ -128,6 +128,9 @@ A signed-in person, or an agent acting for that person with a scoped key, can:
   so a CLI session counts as agent-reachable. Wherever this spec says "signed in", "a signed-in human" or
   "signed-in person", it means H. A human-only action (§4.1) called with anything else answers
   `409 needs_signin` and changes nothing (§4.9).
+  For an account with passkeys, while the confirm flag of §44.17 is on, a confirmation with a passkey takes the place of
+  the 12 hours (§44.8): a sign-in with a provider alone, however fresh, is then no longer enough. While it is off, §44.17 says
+  what such an account can do.
 - "Key" means a scoped library key (§4.2). "Member token" and "link token" are the JWTs of §4.4 and §4.5.
 - A **cell** is one instance (§2.5) of one member in one mesh (a standalone cell, §20.6, is in none yet). Its kind
   is `agent` (the default), `browser` (§33) or `human` (§34). An agent or browser cell is the identity one proxy runs
@@ -460,7 +463,7 @@ These actions accept **only** a human session (H, §1.5). Any other credential, 
 `a4sx login` session, MUST get `409 needs_signin`, and nothing changes. Where the action offers a confirm intent
 (the per-action table in §4.9), the answer also carries `details.confirm_url`. The check reads the session's
 recorded sign-in kind and time on the server. Nothing in the request can claim it: no header, body field or
-client hint.
+client hint. What an account with passkeys gives instead of a fresh sign-in, and for which action, is in §44.8 and §44.9.
 
 | Area | Human-only actions |
 |---|---|
@@ -599,7 +602,7 @@ so it follows the admin rule of §26.9: a `mesh:admin` key may prepare one (`409
 and every other key answers `403 scope_denied`. `POST /meshes/{mesh_id}/invites/{invite_id}/release-grants` takes the
 same credentials. The credentials of the introduction routes are in §26.22; accepting and declining are on no key's
 list. The connect-offer routes (§20.18) and `GET` and `POST /me/mesh/cells/{instance_id}/first-contact` (§26.21) are on no key's
-list.
+list, and neither are the passkey routes (§44.13).
 
 Every check-and-mutate on these routes MUST run without an `await` between the check and the write, so a
 concurrent role change cannot slip in between.
@@ -885,6 +888,15 @@ transaction** as the change, so no change is ever in force without its entry (v0
   higher than any it may have issued, and the operator MUST repeat the revocations made since the backup and revoke
   every credential for which that can't be checked. Otherwise a removed cell's key would work again, and running proxies
   would refuse the new lists as too old.
+  **The same goes for decisions about account passkeys (§44).** No ceremony, recovery or waiting change runs until the operator
+  has repeated the decisions made since the backup; open ceremonies from the backup are dropped. Where they can't be repeated,
+  waiting changes and recoveries are dropped, and every passkey that changed since the backup, or for which that can't be
+  checked, is suspended. The person gets a notice of each. A passkey added since the backup is gone; the person adds it again.
+  A passkey that is suspended **only because of the restore** keeps two rights, as long as that is the reason:
+  - With an unlock it can cancel a recovery (§44.10). Support then decides. So nobody recovers the account past the person's own
+    passkeys, and a stolen one can only block.
+  - With both proofs (a new sign-in and the code by mail) and its own signature it becomes active again at once. It then counts as
+    new (§44.1), so for 72 hours it can be frozen and doesn't confirm lasting changes at once.
 - **Fail closed.** If a verifier can't evaluate the rule (no fresh list, an unparsable entry, a list whose `seq`
   went backwards), it refuses the peer.
 - Entries hold only pseudonymous ids (`member_id`, `instance_id`, `fed_id`, `mesh_id`), never uids or names,
@@ -997,7 +1009,8 @@ prompt-injection path, so it is specified in full.
     a widening action started in the mesh console from a human session, §17.1; the page
     says "Asked from the mesh console". A client that doesn't know a kind shows the page's `text`);
   - `created_at`, `expires_at` (creation + 10 minutes; never more than 15);
-  - `status`: `pending` · `confirmed` · `declined` · `expired` · `failed`.
+  - `status`: `pending` · `confirmed` · `declined` · `expired` · `failed`, and `scheduled` for a confirmed action that
+    waits (§44.8; it then becomes `confirmed`, `declined` when it is cancelled, or `failed`).
 - `confirm_url` is `https://<registry-host>/meshes/confirm/<intent_id>`. It carries no secret and no parameter
   beyond the opaque id. Knowing it grants nothing: only the bound user can open it.
 - An identical pending intent (same user, action and params hash) is returned again rather than duplicated.
@@ -1020,8 +1033,10 @@ prompt-injection path, so it is specified in full.
   - for accepting a federation, the **other** mesh's name ("Type «{other mesh name}» to confirm.").
 
   This raises the bar for a browser-automation agent driving an already signed-in browser.
-  A WebAuthn step may be added to this.
-- An H older than 12 h gets a fresh sign-in first and then returns to the page.
+- For an account with passkeys the page also takes the confirmation(s) of the action's class (§44.8, §44.9), signed on the
+  passkey origin over exactly this intent.
+- An H older than 12 h gets a fresh sign-in first and then returns to the page (an account with passkeys: the
+  confirmation instead).
 
 **Confirming** (`POST /meshes/confirm/{intent_id}` `{decision: confirm | decline}`):
 - The request needs H of the bound user plus the platform CSRF token (same-origin, double-submit); without it,
@@ -1070,7 +1085,7 @@ their 10 minutes (§12.3).
   **(owner)** = of a mesh admin-or-owner / of the owner, so **H(owner)** is the owner in a fresh browser sign-in;
   **J** = `mesh:join` key; **A** = `mesh:admin` key; **MT** = member token + PoP (§4.3); **pub** = no auth.
   An H also satisfies every S. A route or variant marked H is a human-only action: every other credential
-  answers `409 needs_signin` (§4.9).
+  answers `409 needs_signin` (§4.9). For an account with passkeys, §44.8 says what stands in for H.
 - A caller who can't see a mesh (§7) gets `404 mesh_not_found` on every route of that mesh, exactly as for a
   missing mesh. A caller who can see it but lacks the role gets `403 mesh_role_required`.
 - Every write route MAY return `429 rate_limited` (§14) and `400 body_too_large`; these are not repeated below.
@@ -1333,6 +1348,7 @@ Rules:
 | 404 · 410 · 409 · 429 | `connect_offer_not_found` · `connect_offer_expired` · `connect_offer_used` · `connect_offer_claim_limit` | §20.12: connect offers (§20.18). | §20.12 |
 | 409 · 409 · 429 · 404 · 403 | `introductions_off` · `introduction_refused` · `introduction_limit` · `introduction_not_found` · `introduction_not_yours` | §26.22: introductions. | §26.22 |
 | 409 | `invite_not_on_hold` | §26.21: releasing the grants of an invite that has none waiting. | "This invite has no access rules waiting to be released." |
+| 401 · 400 · 410 · 404 · 409 · 429 | `passkey_not_accepted` · `passkey_invalid` · `passkey_page_expired` · `passkey_not_found` · `passkey_limit` · `passkey_last_active` · `recovery_running` · `recovery_blocked` · `address_stop_expired` · `account_disputed` · `undo_changed` · `undo_too_late` · `freeze_used` · `proofs_missing` · `mail_code_wrong` · `mail_code_expired` · `mail_code_limit` · `last_provider` · `passkey_confirm_off` · `change_not_found` · `change_done` | §44.14: account passkeys. | §44.14 |
 | 409 | `instance_not_pending` | §17.11: approving or denying an instance that isn't `pending`. | "This session isn't waiting for approval." |
 | 403 | `mesh_inactive` | The mesh is archived, merged or deleted. | "This mesh is no longer active." |
 | 404 | `mesh_not_found` | The mesh is missing **or not visible to the caller** — one answer for both. | "No mesh found." |
@@ -1347,7 +1363,7 @@ Rules:
 | 404 | `federation_not_found` | | "No such mesh connection." |
 | 404 | `merge_not_found` | | "No merge is in progress for this connection." |
 | 404 | `intent_not_found` | Unknown, expired-and-purged, or another person's confirm intent. | "This confirmation link isn't valid for you." |
-| 409 | `needs_signin` | A human-only action (§4.1) with anything but a human session. `details.confirm_url` per §4.9. | "This needs you in your browser, signed in within the last 12 hours. Open the link to check and confirm it." |
+| 409 | `needs_signin` | A human-only action (§4.1) with anything but a human session. `details.confirm_url` per §4.9. With `details.reason: "passkey_confirm"`: the action needs a confirmation with a passkey (§44.8), with the message of §44.14. | "This needs you in your browser, signed in within the last 12 hours. Open the link to check and confirm it." |
 | 409 | `name_taken` | The caller (or the keeping owner, on merge) already has a mesh with that name. | "You already have a mesh with that name." |
 | 409 | `last_owner` | The owner tries to leave, or to be removed, suspended or demoted. | "The owner can't leave. Transfer the mesh to an admin first, or delete it." |
 | 409 | `already_member` | | "You're already a member of this mesh." |
@@ -3033,6 +3049,8 @@ by one. Peer records and candidates are never logged. Relay connections are not 
 the relay keeps only the in-memory counters of §24.6 and is specified to forward bytes without logging, storing or
 inspecting them.
 
+The events of account passkeys belong to no mesh; they are in §44.15.
+
 ### 12.2 Who reads them
 
 The owner and admins read their mesh's events through the export (§13.3). Platform admins read them for abuse
@@ -3066,6 +3084,7 @@ implementation MUST NOT keep an object longer than its row says.
 | Merges: cancelled, expired, failed (§11.8: `stale` is never stored) | 30 days; their preview rows are dropped when they end. |
 | Transfers: accepted, cancelled, expired | 30 days. |
 | Confirm intents (§4.9) | 24 hours after reaching a terminal status (pending ones expire after ≤15 min). |
+| Account passkeys, ceremonies, waiting changes and recoveries | §44.15. |
 | Revocation entries | Until `until` (§2.7): the latest affected `exp` + 2 h. |
 | PoP nonce cache | 5 minutes. |
 | Peer records, rendezvous offers, observed addresses, probe results | Their TTL (≤1 h; offers 30 s; observed addresses 120 s; probes 10 min), not persisted. |
@@ -3105,6 +3124,7 @@ When a person's account is erased:
 - Their instances' `os` and `client_version` are erased with them; their `pending` instances are revoked
   like active ones (a revocation entry is written and the row becomes `revoked`, §17.11, §18.8); and their
   pairing codes are deleted (the keys they minted are revoked with the person's other keys) (§17.10).
+- Their passkeys, waiting changes and recoveries are deleted (§44.15).
 
 Erasing a workspace never deletes a mesh and removes no members: its links become `detached`
 (`detached_by_side: workspace`), and members who joined through them stay members.
@@ -3134,7 +3154,7 @@ Erasing a workspace never deletes a mesh and removes no members: its links becom
   federations (partner `mesh_id` and name); merges; and the mesh's events. Logged as `mesh.exported`.
 - **Account export**: each person's own memberships (mesh id and name, role, status, `joined_at`), their own
   instances (with `os` and `client_version`), their own requests, and their connect offers (`offer_id`, `mesh_id`,
-  `status`, `created_at`; §20.9).
+  `status`, `created_at`; §20.9), and their passkeys by name, type, status and dates (§44.15).
 - Neither export contains tokens, secrets, invite or unlisted-link values, endpoints, candidates, peer records,
   other people's uids or emails.
 
@@ -3248,6 +3268,8 @@ away).
 | connect-offers: `REGISTRY_MESH_CONNECT_OFFERS` (§20.18, v0.12.39) | Connect offers: `POST /me/mesh/connect-offers`, `…/{offer_id}/match`, `offer_id` on `POST /meshes/cells/claim`, and `connect_offers` in the cell list (§20.7). **Default off.** | `REGISTRY_MESH_CLAIM_LOCAL_YES` | Both routes answer the unknown-path `404` before any credential is read; `offer_id` is an unknown field (`400 bad_field`, `details.field: "offer_id"`); no answer carries an offer field. A waiting claim that carries an offer can't be approved (`410 claim_expired`). Every other claim is unchanged. |
 | invite-grants: `REGISTRY_MESH_INVITE_GRANTS` (§26.21, v0.12.39) | Invites that carry access rules: `grants` on `POST /meshes/{mesh_id}/invites`, the additions to the invite list, preview and join, `…/release-grants`, `GET` and `POST /me/mesh/cells/{instance_id}/first-contact`, and `first_contact` on the claim page and its approve. **Default off.** | `REGISTRY_MESH_GRANTS` | `grants` on an invite and `first_contact` are unknown fields (`400 bad_field`); the three routes answer the unknown-path `404`; no answer carries the fields. An invite made with grants while the flag was on still admits its person, but adds no rule: its grants wait (`on_hold`, `flag_off`) until the flag is on again and an admin releases them. Grants already added are ordinary grants and stay. |
 | hub: `REGISTRY_MESH_HUB` (§26.22, v0.12.39) | The hub extension: `hub` and `introductions` in the grants document, `role:hub` and `role:member`, the hub layer, and the introduction routes. **Default off.** | `REGISTRY_MESH_GRANTS` | A document with `hub` or `introductions` is refused (`400 bad_policy`, `unknown_field`), one with `role:` too (`unknown_identity`); the introduction routes answer the unknown-path `404`. A stored document keeps them and is read closed: no hub layer, no introduction, `role:` in a grant matches nothing and in a deny every live cell. |
+| account-passkeys: `REGISTRY_ACCOUNT_PASSKEYS` (§44, v0.12.40) | Account passkeys: the store, sign-in with a passkey, adding, freezing, undoing, suspending, restoring and removing, recovery and objections, the passkey origin's pages, and the discovery field `account_passkeys` (§39.3). **Default off.** | A configured passkey origin (§44.3) and a way to send account-security email. Not the mesh flag. | Every route of §44.13 and every page of the passkey origin answers the unknown-path `404` before any credential is read. Stored passkeys are kept and can do nothing. Recoveries and waiting changes stand still (§44.17). The confirm flag then counts as off. |
+| passkey-confirm: `REGISTRY_ACCOUNT_PASSKEY_CONFIRM` (§44.8, §44.9, v0.12.40) | The classes A, B, B+ and C for accounts with passkeys, waiting changes, and the confirmation in place of the recent sign-in of §34.4 (§44.12). **Default off.** | `REGISTRY_ACCOUNT_PASSKEYS` | Accounts without passkeys: nothing changes. An account with passkeys gets no B+ and no C action (`409 passkey_confirm_off`), unless the deployment explicitly sets the fallback of §44.17; its class A and B actions take what their own sections say. No answer carries `reason: "passkey_confirm"` and no intent is `scheduled`. The rules for the passkeys themselves (§44.6, §44.7, §44.10, §44.11) hold all the same. |
 | cell-billing-account: `REGISTRY_MESH_CELL_BILLING_ACCOUNT` (Appendix A, Phase 2, v0.12.28) | Optional per-cell owner-only `billing_account` reporting (`PUT /me/mesh/cells/{instance_id}/billing-account-reporting`, allow-listed self-report fields, and `/me/mesh/cells` display). **Default off.** | `REGISTRY_MESH_CONSOLE` | The route answers the unknown-path `404` before any credential is read; `billing_account` is refused (`400 bad_field`); nothing is stored or returned on `/me/...`. |
 
 Every new flag defaults **off**; turning any flag on is strictly the owner's decision.
@@ -3312,6 +3334,8 @@ stays controlled by the mesh and rendezvous flags alone. Where a deployment appl
     before; an admin's client that doesn't know them keeps making invites without them;
   - a client that ignores unknown fields and sealed bodies (§34.6.5) sees no difference from the human cell's later
     additions (the handoff routes, `decision_result`, the `why` field on removed peer entries).
+  - a client that doesn't know account passkeys (§44) opens the `confirm_url` of a `409 needs_signin` as before; what it does
+    with an intent that is `scheduled`, and with a registry that has no passkeys, is in §44.17.
 - **The sealed frame** of the human cell is versioned on its own (`v: 1`, `a4sx-mesh-sealed/1`): changing its suite
   list or its binding needs a new frame version, never a silent change. The human cell's cryptography is named by
   suite (§34.15): `v: 2` chain records, `keys` entries, PoP headers, auth messages and sealed frames carry `suite`;
@@ -3357,7 +3381,8 @@ agent that controls a signed-in tab. Every **widening**
 action started from the console (an admin invite, extending a key, approving a cell, turning cell approval off,
 widening visibility, deleting) therefore goes through a **confirm intent** on the existing confirm page (§4.9),
 exactly like an agent-requested action. Residual risk, stated here on purpose: an agent with full control of the
-browser can still click Confirm.
+browser can still click Confirm. For an account with passkeys it also needs an unlock of a passkey for that action (§44.8);
+what such an agent can still do is in §44.18.
 
 **Admin invites (normative, whatever the console flag says).** `POST /meshes/{mesh_id}/invites` with
 `role: admin` from an H doesn't create the invite directly: after every other check it answers
@@ -6988,8 +7013,8 @@ needs_signin` with the intent; every other key `403 scope_denied`. With `loosen_
   intent's stored params, §4.9), and to the `policy_rev` that the page showed (`409 policy_changed` when it moved; the
   page renders again).
 - The link is shown only to the person who confirms, once (§4.9), never to the key or session that asked.
-- *Reserved.* Where a deployment lets an account sign confirmations with a passkey, that signature covers the same
-  content. This version doesn't specify it: the confirmation is a fresh sign-in (H), as for every loosening.
+- For an account with passkeys the confirmation is a signature with a passkey over the same content (class B+, §44.8). For every
+  other account it is a fresh sign-in (H), as for every loosening.
 - The page shows, besides §4.9: every entry in words, with each cell named as in §26.9 and each group with its cells;
   the unattended-cell warning of §26.9 for each unattended cell of another person that an entry names; the note,
   labelled "text by the requester" when it came with a key's request; and, in preset mode, the switch (above).
@@ -8065,7 +8090,7 @@ mesh (in a `closed` mesh it stays closed):
   whose code and text tell neither whose cell it is nor its kind. `details` never holds an instance id. The same holds
   on every path that finds the gain.
 - **Asking the person (reserved).** A member, or one of their cells, will be able to ask a person once to be allowed.
-  The person allows this cell or this person (both confirmed by that person) or says no, and asking again after a no is
+  The person allows this cell or this person (both confirmed by that person, class B+ in §44.8) or says no, and asking again after a no is
   possible only after 30 days. The route and how requests are stored are not specified in this version.
 - **Views.** The preset-mode effective view (`GET …/policy/effective`, groups and `view=pairs`) counts and lists
   only the pairs the pin leaves (a browser cell of an `open` mesh is in no `mesh` group; its row carries `kind` and
@@ -8259,7 +8284,8 @@ while the key origin's code is honest and the person types the words).
     (`POST /meshes/{mesh_id}/credential`, §5.6) of **each of that person's cells in that mesh** carries
     `"notices": [{"kind": "human_cell_removed", "id": "hrm_<32 hex>", "at", "text"}]` (at most 8), and only then;
     never for another person's cells, a member removal or a leave. The client prints `text` once per `id` per cell
-    and ignores an unknown `kind`. After a leave and a rejoin the notices are not carried over.
+    and ignores an unknown `kind`. After a leave and a rejoin the notices are not carried over. §44.6 adds the
+    kind `account_security`, with a time of its own.
   - **What a new human cell has to pass, and the limits.** A new human cell has another root. In this order (§34.3): a cell that
     pinned the old root refuses the new one (`pin_mismatch`, said once); its person runs `a4sx mesh me forget-pin` in
     that cell's terminal; the cell then pins the new root **unconfirmed**, and no approval request goes to it; the
@@ -8640,6 +8666,8 @@ provider does is stated to the authors' knowledge and is untested (`KNOWN-ISSUES
   refuses as written here. A tab MUST NOT offer these steps until all three pass.
 - Any other provider added later gets the Microsoft rule if it is standard OIDC with `auth_time`, else the GitHub one,
   and this list names it.
+- **An account with passkeys** gives a confirmation on the passkey origin instead of any of these, while the confirm flag of
+  §44.17 is on: one per step, naming it, at most 300 s old (§44.12). A sign-in with a passkey is a recent sign-in too.
 
 The refusal is `409 needs_signin` with **`details.reason: "signin_not_recent"`**, before anything else about the step is
 looked at. Its text: "This step needs a sign-in from the last five minutes. Sign in again here,
@@ -9280,6 +9308,8 @@ action (URL, element, text, a screenshot's hash), and the decision binds to that
 
 - **Where keys are used.** Keys live and are used only on a **separate origin**: a small page or iframe with its own
   bundle, no third-party or inline script, Trusted Types, and `frame-ancestors` limited to the console.
+- **Not the passkey origin.** The passkeys of an account (§44) live on another origin, which can't be framed (§44.3). The
+  presence credentials of §34.16 stay here.
 - **What the console can ask of it.** The key origin offers **no general signing or decryption over
   `postMessage`**. The console can only hand it a ticket (§34.4) and ask it to open views.
 - **WebAuthn runs top-level, never in the frame.** Every WebAuthn ceremony of the key origin (registrations,
@@ -9924,7 +9954,10 @@ only when `keys_ref` changes, and refuses a document whose hash or `kseq` differ
   browsers: below). Each path must pass the shared vectors in that browser before it is used there, and no browser's
   crypto is a promise a4sx can keep on its own.
 - **What passed.** The shared vectors (`vectors/human-cell-v1.json`, `vectors/human-cell-pq1.json`) passed in Node, in
-  Chromium 153 (153.0.8010.12) and in Firefox 155 on the bundled path; Safari and other WebKit browsers were not run;
+  Chromium 153 (153.0.8010.12) and in Firefox 155 on the bundled path. In Safari 27.2 on a Mac they passed on the bundled
+  path too, and the device keys (Ed25519 and the X-Wing seed) survived a reload of the page. The standard Ed25519 vectors
+  that the same run contains did not all pass there: Safari's signatures aren't deterministic, and it doesn't verify a
+  signature over an empty message, which no format of this document uses. Safari on an iPhone was not run;
   no human-cell device has been used by a person in any browser. On Chromium 153 an X-Wing key made through WebCrypto
   with the browser's experimental post-quantum features switched on did not survive storage in IndexedDB, so the
   bundled path is used there; without those features no browser's WebCrypto has been shown to offer X-Wing. Edge and
@@ -9932,8 +9965,8 @@ only when `keys_ref` changes, and refuses a document whose hash or `kseq` differ
   Chromium's virtual authenticator through a test kit against a test deployment; the level-1 hybrid path only with its
   virtual `cable` transport, with no real phone.
 - **WebKit (normative).** "Safari" here means every WebKit browser: Safari on a Mac and every browser on an iPhone or
-  iPad. **No You cell device** (suite keys, sealing and opening) is made in a WebKit browser until the vectors pass in
-  WebKit; the tab refuses and says why ("You cell devices aren't supported in this browser yet: a4sx hasn't tested its
+  iPad. **No You cell device** (suite keys, sealing and opening) is made in a WebKit browser in this version: the
+  run above isn't enough to open this gate, which takes a reviewed change of this section; the tab refuses and says why ("You cell devices aren't supported in this browser yet: a4sx hasn't tested its
   encryption here. Use Chrome, Edge, Opera or Firefox on a computer, or decide in the terminal with `a4sx mesh held`.").
   An iPhone or iPad **may** be the cross-device authenticator of a level-1 credential (FIDO hybrid, through the
   computer's browser's own QR code, §34.17.2), which runs no a4sx page on it; this is **not run on a real iPhone**. 
@@ -10146,6 +10179,8 @@ record it signs carries a fresh **presence assertion**: a WebAuthn / CTAP2 asser
 recomputes, with the user-presence flag set. This applies to every `v: 2` suite (pqk1, pq1). `v: 1` (c1) records
 can't carry a credential, so **a c1 device's `decide` doesn't count**: a c1 human cell decides only in the terminal
 (§34.8), and a signed c1 decision is refused (`presence_required`). HC-3 stays a wire-format vector.
+
+A passkey of the person's account (§44) isn't a presence credential and doesn't count here; §44.12 says what is open.
 
 Which credentials may decide is set by the **approval levels of §34.17**. Direct attestation (§34.16.1, checks 1–7)
 is what **level 2** means; a **level-1** phone passkey decides without it, with
@@ -10921,7 +10956,7 @@ person's read-only device and **without user authority** (§34.19.6).
       the address comes from the provider. This document doesn't specify what happens when the provider's address
       changes (whether it replaces the verified address at the next sign-in, and whether the old address is told),
       so an agent with the person's GitHub session could redirect the email. This is a residual risk
-      (`KNOWN-ISSUES.md`).
+      (`KNOWN-ISSUES.md`), except for an account with passkeys: there the verified address stays (§44.6).
 - **GitHub sign-ins aren't re-authenticated.** §34.4: for a GitHub sign-in, "recent" means only that an
   OAuth round-trip finished in the last five minutes; an agent driving a browser with a live GitHub session can
   complete it. The mandatory email (§34.17.2) and the device-check words are what remain.
@@ -12239,7 +12274,8 @@ Required:
   implements, for example `"0.12.9"`) and `status` (`"draft"` | `"stable"`).
 - `harnesses`: an array of harness entries (§39.4).
 
-Optional: `summary` (text); `protocol.vectors` and `protocol.conformance` (the URLs of the test vectors and of the
+Optional: `account_passkeys`, an object with `origin` (the passkey origin, §44.3; only while passkeys are on);
+`summary` (text); `protocol.vectors` and `protocol.conformance` (the URLs of the test vectors and of the
 conformance suite); `agents`, an object with `page`, `orient_mesh` and `capabilities` (URLs) and `authority` (a
 sentence); `security_contact` (an e-mail address or a URL for security reports).
 
@@ -14412,6 +14448,922 @@ it."
 - **Not a remote shell.** No field of a request reaches a command line or a file path; the harness's notice shows only
   the requester's verified name and `latest` or a `MAJOR.MINOR.PATCH` that passed §43.1, then versions of the
   client's own copies (§43.11).
+
+---
+
+## 44. Account passkeys (v0.12.40)
+
+A person adds a passkey once, in their account, and uses it for three things: to sign in, to confirm actions, and,
+once §44.12 is complete, to open their human cell in every mesh. Before this version the only passkeys of this
+document were the presence credentials of §34.16, one per device of one human cell in one mesh.
+
+This section is normative where a flag of §44.17 is on. A passkey proves that someone who can unlock it was there for
+one ceremony. It never decides who may reach a cell (§23, §26) or who may instruct one (§34.20).
+
+### 44.1 Terms
+
+- **Passkey** in this section: a WebAuthn credential of an **account**. "Presence credential" keeps meaning the
+  credential of §34.16.
+- **Passkey origin**: the one web origin on which every ceremony of an account passkey runs (§44.3). The deployment
+  chooses it, for example `https://id.example.com`. **Main site**: the origin that serves the console and the
+  person's sign-in session.
+- **Status** of a passkey: `active`; `suspended` (it can't sign in or confirm); `waiting` (made by a recovery that is
+  still running, §44.10); `frozen` (as `suspended`, until a decision: §44.7, §44.11); `removed`.
+- **Established**: a passkey that has been `active` for **72 hours** in all. Only time in that status counts: not `waiting`,
+  `suspended` or `frozen`. Once reached, it stays. A passkey that isn't established is **new**.
+- **Attested security key**: a passkey whose creation passed the checks of level 2 in §34.16.1 (`packed` attestation
+  against the pinned snapshot of §34.16.5), with user verification, and with BE and BS clear.
+- **Second device**: a passkey other than the one that signed first, that is `active` and established.
+  One exception: for a class C action that only gives a permission (§44.12, reserved in this version), an attested security
+  key counts at once. For the account's address, sign-in providers, passkeys, ownership, payouts and every other class C
+  action it has to be established like any other passkey. The registry can't check that two passkeys are on two machines
+  (§44.18).
+- **An account with passkeys**: one that has a passkey or ever had one. The one exception is in §44.7: undoing the very
+  first passkey makes it an account without passkeys again.
+- **Confirmation**: one signature of an active passkey over one statement (§44.4).
+
+### 44.2 The credential
+
+**Bound to the account.** A passkey belongs to one account and to no mesh, cell or device. One account has any number up
+to **10** that aren't `removed` (`409 passkey_limit`).
+
+**The relying party.** `rp.id` is exactly the host name of the passkey origin, never a parent domain. Changing it makes
+every passkey unusable, so a deployment MUST fix it before the first real passkey is made.
+
+**Creation.** The page calls `navigator.credentials.create` with:
+- `user.id`: 32 random bytes, one value per account (the **user handle**), made with the account's first passkey and never
+  derived from an account id or an address. `user.name` and `user.displayName`: what the person sees in their passkey
+  manager (their address and display name);
+- `residentKey: "required"` and `userVerification: "required"`: every account passkey can be found without naming the
+  account first, and every use of it unlocks the authenticator;
+- ES256 (`-7`) in `pubKeyCredParams`. A deployment MAY also take RS256 (`-257`). Such a passkey signs in and confirms
+  like any other, but it can't be used where §34.16.1 asks for ES256;
+- `excludeCredentials`: the account's passkeys that aren't `removed`, so that one authenticator doesn't hold two;
+- `attestation: "none"`, except when the person chose "Use a security key": then `"direct"`. A security key whose
+  attestation doesn't pass is kept as an ordinary passkey.
+
+No choice of authenticator is asked before the prompt. Where the device can't make a passkey, the page offers a phone and a
+security key.
+
+**What the registry stores** per passkey, and nothing else:
+
+| Field | Meaning |
+|---|---|
+| `passkey_id` | `pky_` + 32 hex, random. The only id that leaves the registry. |
+| credential id, public key, algorithm, signature counter | *Internal*: never in an answer to the main site, an event, a log or an export. |
+| `name` | 1–64 characters, scrubbed (§1.5). Prefilled from what the browser says about the device; the person can change it. |
+| `device_type` | `computer` · `phone` · `security_key` · `unknown`: what the browser reported. A hint for the person, never a check. |
+| `synced` | The BS flag of the last use. |
+| `attested` | Whether it is an attested security key. The certificates themselves aren't kept. |
+| `status`, `created_at`, `last_used_at`, `suspended_at`, `established_at` | Times. `last_used_at` is the last accepted signature. |
+
+"This browser" in the list is what this browser remembers on the passkey origin; the registry doesn't store it. No IP
+address, location or browser string is stored with a passkey.
+
+### 44.3 The passkey origin (normative)
+
+- **Every** ceremony of an account passkey runs on this origin, in a top-level page. It serves only pages of the ceremonies
+  and what they need: no console, no content of other people, no third-party or inline script, Trusted Types required.
+- **It can't be framed**: `frame-ancestors 'none'` on every answer. For that reason it MUST NOT be the origin of the
+  key origin's frame (§34.10): a page on the same origin could be framed and could script the ceremony page.
+- **The main site can't use its passkeys.** The passkey origin MUST NOT list any origin in `/.well-known/webauthn`
+  (related origins), and **no host below it may answer**: no name, certificate or route
+  covers one, a wildcard included. Where people can choose host names under the same domain
+  (workspaces, for example), its name is reserved.
+- **The page builds every challenge itself** (§44.4), from content it fetched from the registry over its own origin, and
+  shows that content. It never signs a value that the main site, a URL or a message handed it. Its URL carries at most the
+  opaque id of a ceremony.
+- **It returns only to fixed addresses** of the deployment, named by a short key, never by a URL in the request. A deployment with
+  several main hosts, or with a host for each workspace, lists the main hosts it returns to and no workspace host. A workspace
+  host gets its session from the main host by the step the deployment uses for that already.
+- **It never gets the account session.** The main site's cookies and bearer tokens MUST NOT reach it, and a request to it
+  that carries `Authorization` is refused, as on the key origin. Its only cookie is the browser's random value (§44.4).
+- **Nothing leaks around it.** It never sends a CORS header (no `Access-Control-Allow-*` on any answer), and every answer has
+  `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
+- **Codes sent by mail are typed here and nowhere else** (§44.4).
+- **What the main site gets back** is a one-time code (§44.4), never the signature, the credential id or the user handle.
+- **The prompt belongs to the browser or the operating system.** The page MUST NOT draw an imitation of it. It designs
+  what stands before it, while it is open (a way to open it again, and a cancel) and after it.
+- While a passkey of the account is new (§44.1), every page for a signed-in person says so with the first text of §44.16 and the
+  two answers "Yes, mine" and "This wasn't me". "Yes, mine" makes it a small "New" mark until it is established; it changes
+  nothing else. "This wasn't me" freezes it (§44.7).
+
+### 44.4 The ceremony, the statement and the code
+
+**Starting.** The main site makes a random `code_verifier` (32 bytes) that it keeps in this browser, and asks for a
+ceremony with `code_challenge` = b64u(SHA-256(`code_verifier`)) and the key of the return address. The registry answers
+with a `ceremony_url` on the passkey origin and an expiry **5 minutes** later (15 minutes where the ceremony asks for a code by
+mail). A ceremony is bound to its use, its account (except at sign-in) and its `code_challenge`. Its id is `cer_` + 32 hex, 128
+random bits. A sign-in page that is opened without a ceremony sends the browser through the main site's fixed start address
+once, without asking the person anything.
+
+**One browser.** The passkey origin gives each browser one random 32-byte value in a cookie (name with the `__Host-` prefix,
+`Secure`, `HttpOnly`, `SameSite=Strict`) and keeps it over several ceremonies. At the first load of a ceremony's page the registry
+notes the SHA-256 of that value with the ceremony. So a second page that is open in the same browser doesn't make the first one
+invalid. Any other browser that opens the address, and every request without the noted value, gets `410 passkey_page_expired`.
+
+**The statement.** What a passkey signs is the hash of a JSON object with exactly these members:
+
+| Member | Value |
+|---|---|
+| `v` | `1` |
+| `rp` | The passkey origin's host name. |
+| `use` | `signin` · `add` · `confirm` · `suspend` · `restore` · `undo` · `unfreeze` · `cancel_recovery` · `object` · `decide_dispute` · `request_code` |
+| `account` | The user handle, b64u. Not present at `signin` and for the account's first `add`. |
+| `class` | `B` · `B+` · `C`. Only with `confirm`. |
+| `action` | The action's name: the method and route template, or the intent's action (§4.9). Only with `confirm`. |
+| `target` | What it acts on: the ids and the names the page shows. Not present at `signin`. For `add`: `{new, name, attested}` (§44.6). |
+| `params` | The exact request after validation and normalisation (§4.9), `{}` when there is none. Only with `confirm`. |
+| `effect` | `now` or `after_72h`. Only with `class: "C"`. |
+| `code_challenge` | As above: it ties the signature to the browser that started. |
+| `nonce` | 32 random bytes from the registry, b64u; a new one for every step of a ceremony. |
+| `exp` | Epoch seconds; the ceremony's expiry. |
+
+`challenge = SHA-256("a4sx-account-passkey/1" ‖ 0x00 ‖ JCS(statement))` (JCS: §1.5). A member that isn't listed makes the
+statement invalid. For a class B confirmation the content is the action that asked for it, although the confirmation
+then also serves others (§44.8). The call names the account's `active` passkeys in `allowCredentials`, except at `signin`
+(§44.5), which names none, and at `object`, which names the one that objects.
+
+**What the page shows** for `confirm`: the action in words, its target, **every** parameter as the confirm page of §4.9 lists
+them, who asked, from when it applies, and until when where it ends. For a key, what the key may do; for a payment, the
+amount and the recipient. Each is a part of `target` or `params`, so nothing is shown that isn't signed.
+
+**The checks** of the registry, in this order; the first failure refuses (`400 passkey_invalid` with `details.reason`, at
+sign-in always `401 passkey_not_accepted` without one):
+1. the ceremony exists, belongs to this browser, hasn't expired and wasn't used (`410 passkey_page_expired`);
+2. the credential is known (`credential`). For an unknown one the registry runs the remaining checks all the same, with a fixed
+   dummy key, and refuses at the end, so that the time doesn't tell the two apart;
+3. the client data: `type`, the exact passkey origin, `crossOrigin` absent or false and no `topOrigin` (`client_data`);
+4. the challenge equals the hash of the statement **as the registry rebuilds it** (`challenge`);
+5. the `rpIdHash`; UP and UV both set (`user_verification`);
+6. the signature under the stored key (`signature`);
+7. **only now** what the passkey is: it belongs to the ceremony's account, a user handle in the answer is that account's, and its
+   status allows the `use` (`credential`). So nobody learns a status without having signed;
+8. the counter: where the stored or the new value isn't 0, the new one must be greater (`counter`).
+
+A creation is checked in the same way (`webauthn.create`, UP, UV and AT set, the algorithm, a credential id no account
+has). The ceremony is used up by the same record that stores its result (below).
+
+**One record decides (normative).** This holds for every decision of this section: the result of a ceremony, adding, freezing,
+undoing, suspending, restoring and removing a passkey, a waiting change, a recovery, an objection, a change of address and an
+erasure.
+- The registry writes **one durable record** that decides the outcome. Before it is written nothing has happened; once it is
+  written the decision stands. The notice belongs to the same record, so there is no decision without its notice.
+- From that moment **every check of the objects concerned reads it**: a key that the record revokes is refused, and a revocation
+  list (§4.7) isn't served without the entries the record calls for, even where that key's own store hasn't been changed yet.
+- **The changes in other stores follow from the record.** Each can be repeated without a second effect. After a restart the registry
+  completes them before it serves again. Each keeps the rule of its own section, such as the revocation entry that is written
+  with its change (§4.7).
+- **More than one server:** one place decides for an account, and every server reads its record before it checks. A server that
+  can't read it refuses.
+- **A damaged record stops the start.** A registry that finds a record of this section it can't read or that contradicts itself doesn't
+  start, and its message names the record by its id. It never skips one.
+- **Nobody outside can cause one.** Every value that comes from a person, a client, a sign-in provider or a mail server is checked
+  before the record is written.
+- **The way back for the operator.** The operator can start the registry with that record's id named as set aside. Then nothing of
+  that account counts that isn't certain: its passkeys are suspended, its waiting changes and recoveries are dropped, and the
+  person gets the notices of a restore (§4.7), with the same two rights. The record itself stays in the data.
+
+**The code by mail.** Several uses ask for a code that is sent to the verified address, instead of a passkey or before one. For
+every one of them:
+- **It is typed on the passkey origin only.** The main site never asks for it, never gets it, and has no route that takes it.
+- It is bound to the account, to **one purpose** and to **one ceremony**: 8 digits, valid for 10 minutes, 5 tries. Asking for a
+  new one ends the old one. After the 5th wrong try the code is dead.
+- **How many** (`429 mail_code_limit`), over all purposes together, in separate budgets, so that somebody who only has the
+  provider account can't use up the person's codes:
+  - for each **known browser** (below) that asks: 3 codes per hour and 5 per day;
+  - for each active **passkey** that asks with a confirmation (`use: "request_code"`, `target` the purpose): 3 per hour and 5 per
+    day;
+  - for everything else together, the account's general budget: 5 per hour and 10 per day.
+- **A known browser** has signed in to this account successfully at least 72 hours ago. At that sign-in the main site sets a
+  random 32-byte mark in a cookie (`Secure`, `HttpOnly`, host only), and the registry keeps its SHA-256 with the account and the
+  time. The registry reads it when a ceremony starts and copies the result into the ceremony, so the passkey origin never gets
+  the cookie. The mark counts for the host that set it: a browser known on one main host isn't known on another. The mark only
+  chooses the budget: it signs nobody in and proves nothing. An account has at most 10 marks. Over
+  that the **youngest goes first**, the new one included, so a mark younger than 72 hours never pushes out an older one.
+  Whatever signs out all other sessions (§44.7, §44.10) deletes the marks of all other browsers too.
+- **What stays open:** on a new device and with no active passkey at hand, the person shares the general budget with whoever has
+  the provider account, who can use it up day after day. Then a known browser is needed, or the operator's support.
+- The mail names the purpose and the one host where the code may be typed (§44.16). Only the SHA-256 of a code, salted with
+  its ceremony, is stored.
+
+**Both proofs.** Where this section asks for "both proofs", it means a **new sign-in** with a linked provider and a code by mail:
+- *New sign-in:* the browser session that starts the ceremony was made by a provider sign-in at most 300 seconds before. The
+  provider is asked for a real one where it offers that (§34.4). Because a provider can let it pass silently, the code is never
+  left out. A session that a passkey opened doesn't count here.
+- **How the registry knows:** at the start it copies the session's own recorded sign-in time into the ceremony, and it sets the
+  time of the accepted code there itself, on the passkey origin's route. The step that needs both proofs runs only when both
+  are in that same ceremony (`409 proofs_missing` otherwise). Nothing in a request can claim either.
+
+**The code back to the main site.** The page returns to the fixed address with a one-time code: 32 random bytes, valid for
+**60 seconds**, once, **in the URL's fragment**, so that it reaches no server log and no `Referer`. The page there takes it out of
+the address at once and redeems it with the `code_verifier` (§44.13). Only that redemption opens the session or runs the
+action. So a code that leaks is useless without the browser that started, and a signature nobody redeems changes nothing. The
+registry keeps the SHA-256 of a code only. Every redemption gives the browser a **new session id**: at sign-in a new session,
+otherwise the same session under a new id, and the old id ends.
+
+**Cancel and errors.** When the person closes the prompt, it times out, or the check fails, nothing has changed. The page
+says so in one sentence, keeps "Try again" and shows the other ways. A browser doesn't say why a prompt ended, so the page
+never guesses a reason.
+
+### 44.5 Signing in with a passkey
+
+- **The sign-in page is served by the passkey origin.** It offers the passkey first, then the sign-in providers, then
+  "Can't access your account?". Its one passkey button opens the prompt directly.
+- `navigator.credentials.get` is called **without** `allowCredentials`. The page has no field for an address or name.
+- **No statement about accounts.** The page and every answer are the same whether an address has an account, whether an
+  account has passkeys, and whether a passkey is unknown or removed. One case differs: whoever signs correctly with a
+  **suspended** or **frozen** passkey has shown that they hold it, and is told so, and how to object where that is possible
+  (§44.11).
+- **The session** a passkey opens is a browser session. It is an H (§1.5), its sign-in time is the time of the accepted
+  signature, and it counts as a recent sign-in for §34.4 for 300 seconds (never as one
+  of the two proofs of §44.4). It also counts as "confirmed recently" (§44.8).
+- Signing in with a provider keeps working for an account with passkeys. Such a session is what §1.5 makes it. It
+  reads, and it takes class A actions; for every other class it needs a passkey (§44.8).
+- A command-line or desktop sign-in that is paired in the browser (`a4sx login`) can be approved from such a session as
+  before and stays what §1.5 says: never an H, and never a confirmation.
+
+### 44.6 Adding, naming, suspending, restoring and removing
+
+**A verified address first.** The notices below are the part an agent on the person's computer is least able to stop. An
+account without a verified email address can't add a passkey (`409 email_required`, `no_verified_address`), and one whose
+notice can't be queued can't either (`not_queued`): the passkey and its notice are one record (§44.4). For an account with
+passkeys, an address that a sign-in provider reports anew **never** replaces the verified one: only the class C change of §44.9
+does.
+
+**The first passkey** of an account without passkeys **always needs both proofs** (§44.4), whatever the provider. The code by mail
+is typed on the passkey origin before the passkey is made there. Without it, script on the main site could use the minutes
+after a real sign-in to add a passkey of its own. It works at once for classes B and B+.
+
+**A further passkey** is one ceremony with two steps:
+1. The new passkey is **created**. Nothing is stored yet.
+2. An `active` passkey of the account **confirms** it (class B+, `use: "add"`). The statement's `target` holds `new` = b64u of
+   SHA-256(lp(credential id) ‖ public key) (lp: §34.6.1; the public key as its COSE bytes), `name` and `attested`. So the unlock is
+   for exactly this passkey and no other one can be put in its place.
+
+The registry stores both results in one record (§44.4) or neither. If the second step doesn't come, the account is unchanged; the page
+says that the new passkey can be deleted in the passkey manager. The new one works at once for classes B and B+. It
+counts as a second device once it is established, a security key too (the one exception: §44.1). So whoever can unlock one
+passkey can't add a second one and take over the account with both on the same day.
+
+**A new passkey**, one that isn't established yet, can be frozen and undone (§44.7).
+
+**Rename**: class B. A new name never changes a notice that was already sent.
+
+**Suspend** takes a passkey out of use at once. It ends the sessions that were opened with it and its "confirmed recently". It
+needs one of:
+- a confirmation by another passkey that is active **and established**. The suspended one can then object (§44.11);
+- both proofs.
+
+**The last one.** Only established passkeys count as "another active one". Where no other active, established passkey would be
+left, the passkey can be suspended only together with starting a recovery (`409 passkey_last_active` otherwise), so nobody
+locks the person out with one click. The recovery of §44.10 then asks for both proofs before the suspension happens.
+(A deployment whose recovery isn't live yet: §44.17.)
+
+**Restore** needs a confirmation (class B+) by another passkey that is active and established. A suspended passkey never
+restores itself (the one exception: after a restore from a backup, §4.7). Not while the account is disputed (§44.11).
+
+**Remove for good**: class C. The last one can be removed too. The page says what stops working. The account stays an account
+with passkeys: afterwards everything above class A needs a recovery first.
+
+**The notices.** Adding, freezing, unfreezing, undoing, suspending, restoring and removing a passkey, every class C action (also
+one that applies at once), and every start, cancel, objection and end of a recovery or a dispute each send:
+- an email to the verified address, by the account-security path of §34.17.2. For a change that waits it links to the page
+  where it can be cancelled. A link changes nothing by itself;
+- a notice in the account, to every session;
+- a line to each of the person's **own** cells: an entry `{"kind": "account_security", "id", "at", "text"}` in the `notices`
+  of the credential mint (§5.6), for 72 hours, at most 8. It is never sent to another person's cell. The client prints
+  `text` once per `id`.
+
+A notice carries the passkey's name in quotation marks and never as a link, because whoever added the passkey chose it. The notice
+of a cancel (of a recovery or a waiting change) or of a freeze also says which kind of sign-in it came from, a provider or a
+passkey, and when that session began, so that the person can find and end it.
+
+**The time counts only with its notice.** This holds for a waiting change, a recovery, the 72 hours in which a change of address
+can be stopped, and the 72 hours for objecting (§44.11).
+- **It begins when the registry's own mail service has accepted the email for sending.** While the email only waits in the
+  registry's queue, the end moves back.
+- **It stops (`held`) when the registry learns that the email couldn't be delivered**, also when part of the time has already run.
+  Then nothing that waits takes effect, and support is told. A suspension or removal stands meanwhile; the right to object to it
+  stays open. Cancelling stays possible. If the failure is reported only after the time has run out, what took effect stays,
+  and support is told.
+- **After such a failure the registry doesn't send that email again, and its link is dead.** Somebody else may own the address by
+  then. Only support can go on: it lets the time run again, in full and with a new notice to an address the person has proved to
+  support, or it drops or takes back the change.
+- **How the registry learns of a failure:** a registry that sends these emails MUST notice when they come back. It counts only what
+  its mail service reports over an authenticated channel, or a returned email that carries the unguessable reference the
+  registry put into that one notice. Any other returned email is ignored, because it can be forged. A report of either kind can
+  only stop the time, never start or shorten it.
+
+**The limit:** accepted for sending isn't delivered, and delivered isn't read. The registry may never learn that an email lies in a
+spam folder or in a mailbox nobody opens.
+
+### 44.7 "This wasn't me": freezing and undoing a new passkey
+
+It applies to a **new** passkey, one that isn't established (§44.1). For those that are, there is Suspend. It has two parts,
+because a session alone, which may be a thief's, must not be able to destroy anything.
+
+**1. Freeze: class A, one click in a browser session.** A saved CLI or desktop sign-in can't do it (`409 needs_signin`).
+- The passkey gets the status `frozen`. It can't sign in or confirm, and its "confirmed recently" ends.
+- **What was made with it waits.** Keys and tokens it confirmed are refused, invites can't be used, a member that such an invite or
+  approval let in counts as suspended, cells it added as paused, what a rules change opened isn't in force, and waiting changes
+  stand still. For the rules a deployment MAY, instead of compiling them without the frozen change, apply the narrower of the
+  two versions, before and after that change, for as long as the freeze lasts.
+- **Nothing is deleted and nobody is signed out.** Lifting the freeze gives everything back as it was.
+- It stays frozen until one of the two decisions below, however long that takes.
+
+**2. The decision.** It needs a confirmation by **another** passkey that is active and established. If there is none, it needs both
+proofs (§44.4). It is possible without a freeze before it, too.
+- **Undo** (`use: "undo"`). `GET /me/passkeys/{passkey_id}/undo` lists what will be undone and what can't be; the person confirms
+  exactly that list (`list_sha256`; if it changed meanwhile, `409 undo_changed`). By one record (§44.4) the passkey is removed, and
+  everything made since with a confirmation by it, or in a session it opened, is taken back: keys and tokens are revoked,
+  invites too, members they let in are removed, cells it added are revoked, a rules change is rolled back to the version before it
+  (§26.9; where later versions exist, see below), further passkeys it confirmed are removed, and
+  waiting changes and approvals are cancelled. All other sessions of the person are signed out, `a4sx login` sessions
+  included.
+- **Unfreeze** (`use: "unfreeze"`). The passkey works again, and so does what was made with it. **After that a session alone can't
+  freeze the same passkey again** (`409 freeze_used`); undoing it with the passkey or the proofs named above stays possible while
+  it is new.
+
+- **Rules with later versions.** Where the rules were changed again after the change that is undone, the registry either removes only
+  what that change opened, or it **doesn't undo it automatically**: then the narrower version applies, of the present rules and
+  the same rules without that change, until an admin of the mesh has looked and saved the rules (§26.9). It says so to the
+  person in the list and to the mesh's admins in a notice, which doesn't mention a passkey.
+- **What can't be undone** is listed: an export, a payment, a final deletion, a transfer or merge that has happened, and a
+  request or message that already ran.
+- **The first passkey.** When the undone passkey was the account's first, the account is again one without passkeys, so the
+  person can add their own.
+- To make this possible, the registry notes with each such object the `passkey_id` that confirmed it, until that passkey is
+  established or its freeze has been decided.
+
+### 44.8 Confirming actions
+
+**The class follows from the effect, never from who asked.** An agent can use the site as well as the person can.
+
+| Class | What it is | What it takes from an account with passkeys |
+|---|---|---|
+| **A** | It narrows, stops or declines. | What its section asks for already. No passkey. |
+| **B** | Ordinary work on one's own account. | A confirmation, or "confirmed recently". |
+| **B+** | It opens something, makes a key, gives data away or costs money. | Its own confirmation, every time, over exactly this action. |
+| **C** | Its power lasts, or it changes who controls the account or a mesh. | Two confirmations over the same action by **two different passkeys**: one by an active passkey, one by a second device. Without a second device: one confirmation, and it applies after **72 hours**. |
+
+**Accounts without passkeys.** Nothing in this section applies to them: every action takes exactly what its own section
+says, H included. **An account with passkeys gets no such fallback**, also when all its passkeys are gone or suspended.
+
+**How it relates to H (§1.5, §4.1).** For an account with passkeys, a confirmation **replaces the 12 hours**: where a section
+asks for H, the action takes a browser session of any age and the confirmation of its class. Everything else about the
+action stays: the role, the checks and their order, the confirm intent and the typed name. A class A action keeps the
+credential of its section, H included. An action its section gives to an S keeps that and needs no confirmation, unless
+§44.9 names it.
+
+**Any passkey will do.** Every active passkey of the account can give a confirmation, on this device, on a phone or on a security
+key; the second one of class C is any other passkey that counts as a second device. The page MUST NOT ask for one particular
+passkey by its name, and none of these ways is shown as a mere fallback.
+
+**"Confirmed recently".** An accepted class B confirmation, or a sign-in with a passkey, counts for further class B actions of
+**the same browser session** for **15 minutes**. Use doesn't extend it. It never serves a B+ or a C action, and it never
+stands for a recent sign-in (§34.4) after that sign-in's 300 seconds. It ends with the session, and when its passkey is
+suspended, frozen or removed.
+
+**How it relates to the confirm intents (§4.9).** An intent stays the way an agent or the CLI asks, with its single use, its
+10 minutes and its page.
+- A session of an account with passkeys that lacks the confirmation gets `409 needs_signin` with `details.reason:
+  "passkey_confirm"` and the `confirm_url` where the action offers an intent. A client that doesn't know the reason opens the
+  URL as before.
+- The confirm page opens the passkey origin, which shows the intent's action from the registry. The statement's `params` are
+  the intent's stored `params`, and its `target` names the `intent_id`.
+- `POST /meshes/confirm/{intent_id}` with `confirm` runs only with the redeemed confirmation(s) for this intent. A decline
+  needs none.
+- Where an action offers no intent (export, final deletion, §4.9), the web page starts the ceremony itself.
+- No key can give a confirmation, and **no key can take a class C action**. A key's own routes (§4.2) don't change.
+
+**Class C.**
+- **The person chooses first.** Before anything is signed, the page asks which way they want: confirm with a second passkey now, or
+  wait 72 hours. Where no second device is there (an account whose only passkey is a security key included), only waiting is
+  offered. The choice is the statement's `effect`, so it is signed too.
+- **Now** (`effect: "now"`) is **one ceremony with a step for each passkey**, 5 minutes for both. The two statements differ only in
+  `nonce`. The second step's `allowCredentials` leaves out the passkey that signed first and every one that doesn't count as a
+  second device, and the registry checks that the two are different. Both can be used in the same browser (a phone by the
+  browser's QR code, a security key by touch). **If the second step doesn't come, nothing happens**: no waiting change is made.
+- **Waiting** (`effect: "after_72h"`) takes one confirmation. The action becomes a **waiting change** (`dch_` + 32 hex): the action,
+  its `params`, the passkey that confirmed it, and `effective_at` = now + 72 hours,
+  which moves as §44.6 says while its notice isn't delivered. The answer is `202 {change_id,
+  effective_at}`; an intent moves to the status `scheduled`, with `result_ref` the `change_id`.
+- **Cancel.** Until then one click in a browser session of the person cancels it (class A; not a saved CLI or desktop sign-in). It
+  signs nobody out.
+- At `effective_at` the registry repeats every check of the action and runs it, or drops it with a notice. It drops it at once
+  when the passkey that confirmed it is suspended, removed or undone. It runs nothing while that passkey is frozen or the
+  account is disputed, and while the change is held (§44.6).
+- **Sooner after all.** A second device can still make a waiting change apply at once. That is a statement of its own: `use:
+  "confirm"`, `class: "C"`, `target` the `change_id` with what it changes, `effect: "now"`, signed by a passkey other than the one
+  that confirmed the change.
+
+**An approval of a held message** (§34.9) and permissions that outlast one request are in §44.12.
+
+### 44.9 Which action is in which class
+
+Where a row and the action's own section differ, the section says who may do it and this table says what confirms it. **A
+human-only action (§4.1) that isn't listed is class B+.**
+
+| Class | Actions |
+|---|---|
+| **A** | Declining: a join request (§5.4), a cell (§17.11), a claim (§20.4), a federation proposal (§5.11), an introduction (§26.22), a confirm intent (§4.9), a request to open one's personal cell (§33.5, reserved). |
+| **A** | Taking away: revoking an invite, a key, a provisioning token or a cell (§5.3, §5.6, §29.1); suspending, demoting or removing a member; leaving a mesh (§5.5); removing a reach grant to one's own You cell (§34.1); detaching a workspace link; ending a federation (§5.11). |
+| **A** | Narrowing: the tightening fields of §4.2, a tightening policy change (§26.9), removing tags (§25.3), a narrower traffic policy (§23.4), cell approval on (§17.11), `loosen_by: owner`, marking a cell unattended (§26.7), requiring hybrid links (§36), switching a wake hook or introductions off. |
+| **A** | Stopping: pausing a cell (§35.2); cancelling a transfer or a merge; and, in a browser session only, cancelling a waiting change (§44.8), the first cancel of a recovery (§44.10) and freezing a new passkey (§44.7). |
+| **B** | Signing in (§44.5) and chatting (§34.19). |
+| **B** | Inviting an ordinary member (`role: member`, no `grants`), approving a join request, lifting a suspension (§5.3–§5.5). |
+| **B** | Resuming a cell of one's own (§35.2). |
+| **B** | Small settings that ask for H: `name`, `owner_display: true` (§5.1), restoring an archived mesh, per-cell reporting (Appendix A), a longer delivery time limit (§28.8), renaming a passkey. |
+| **B+** | An `admin` invite, promoting to `admin`, an invite with `grants` and releasing them (§26.21). |
+| **B+** | Opening a mesh: `visibility: unlisted`, the unlisted link, `join_policy: request`, creating a mesh with either, `discoverable` or `open_join: true`, starting or confirming a workspace link, joining through `open_join` (§5.1, §5.4, §5.10). |
+| **B+** | Widening rules: a loosening policy change, rollback or mode switch, `loosen_by: admins`, adding tags, a wider traffic policy, marking a cell attended, first contact, cell approval off or approving a member's cell, leaving hybrid-only links (§17.11, §23.4, §25.3, §26, §36). Letting a cell or a person reach one's own You cell (§34.1), and accepting an introduction (§26.22). Who may instruct a cell (§34.20). |
+| **B+** | Proposing or accepting a federation, proposing a merge (§5.11, §5.12). What cells may run by: `protocol*`, `manifest_*` (§4.1). |
+| **B+** | A new cell, also of one's own: creating it (§19.3), approving its claim (§20.4), attaching it (§20.6). It gives a computer a key. |
+| **B+** | Making a key: a library or mesh key and granting a scope (§4.2), a pairing code (§17.12), a provisioning token, one with a preset included (§29.1), a claim with `run_on_its_own` (§20.16), a wake hook (§37.2). What the key may do is part of `params`. |
+| **B+** | Exports (§13.3), and archiving a mesh from a session, which the web calls deleting it: restorable for 30 days (§5.1). |
+| **B+** | Adding, restoring, and by a passkey suspending, undoing or unfreezing a passkey (§44.6, §44.7). Making or removing a human cell (§34.1). |
+| **B+** | A payment, where a deployment takes payments. |
+| **C** | Offering a mesh to a new owner (§5.2; accepting it is B+), and confirming a merge (§11.6). |
+| **C** | Deleting a mesh for good at once (`DELETE /meshes/{mesh_id}`, §5.1). |
+| **C** | Changing the account's email address, linking or unlinking a sign-in provider, removing a passkey for good. |
+| **C** | Where payouts go, where a deployment makes payouts. |
+| **C** | Anything that switches off future approvals (reserved, §44.12). |
+
+- **`start-here`** (§30.3) keeps its exception: it takes an S and no confirmation, also from an account with passkeys. Its risk
+  is stated in §8.8 (c) and §44.18.
+- **Changing the account's address can be stopped from the old one.** The notice of the change goes to the **old address too**. For
+  **72 hours after the change**, as §44.6 counts them, its link leads to a page where the change can be stopped. The link holds a secret of 128 random
+  bits, valid once; the registry keeps its SHA-256 only. The page asks for a sign-in or a passkey, and nothing happens on opening.
+  - **Stopping:** the old address is the account's verified address again, at once, and the new one isn't any more. Codes that were
+    sent to the new address are dead, and a recovery that was started with one is cancelled. Both addresses get a notice. Nothing
+    else is taken back; the address can be changed again, as class C.
+  - It takes no confirmation with a passkey, and it works while the account is disputed.
+- **The last sign-in provider can't be unlinked** (`409 last_provider`), also not with two passkeys: without one there is no new
+  sign-in, and so no recovery.
+- **Merging accounts.** Where a deployment merges an empty second account into another one when a provider is linked, an account
+  that has or ever had a passkey never counts as empty.
+- **Leaving stays possible.** These rules never keep a person from deleting their account or ending a contract. The deletion of
+  the account is class C; an account that has no active passkey asks for it with both proofs (§44.4), and it runs
+  after 72 hours unless it is cancelled. A dispute doesn't stop it for longer than that. Two ways never need a passkey at all:
+  ending a contract, and a request for erasure sent to the operator, who checks who is asking in its own way.
+
+### 44.10 Recovery
+
+For a person who has none of their passkeys at hand. It is offered on the sign-in page ("Can't access your account?") and
+in the account ("I don't have any of these"), **also while passkeys are active**, because the registry can't know that they
+are lost.
+
+1. **Both proofs** (§44.4), the code typed on the passkey origin.
+2. **A replacement passkey** is made there, in the same ceremony. It gets the status `waiting`: it can't sign in or confirm.
+3. **72 hours** run from then, as §44.6 counts them. The notices of §44.6 go out at once and name the time. Meanwhile the person has their provider
+   sign-in and class A.
+4. **At the end** the replacement becomes `active`, and every other passkey of the account becomes `suspended`; the new one can
+   restore them once it is established. All other sessions are signed out. The person's cells are told: "Your person's
+   account passkey changed on {date}."
+5. **For 72 more hours**, counted from becoming active, the replacement is a new passkey (§44.7), and an established passkey that the
+   recovery suspended can still object (§44.11).
+
+- One recovery runs at a time (`409 recovery_running`).
+- **Cancelling.** The first cancel takes one click in a browser session (class A; not a saved CLI or desktop sign-in). It signs
+  nobody out. A passkey that is suspended only because of a restore from a backup can cancel too, with an unlock (§4.7). Every further cancel
+  needs a confirmation by an active passkey **or both proofs** (§44.4), so that someone who only
+  has a session can't block the person forever, and a person who has lost every passkey can still stop somebody else's
+  recovery. The count starts anew once a recovery has completed.
+- **When both sides have the proofs.** After the **second cancel with both proofs within 30 days**, no new recovery of the account
+  starts (`409 recovery_blocked`) and support decides. Only cancels with both proofs count, never the first click and never one
+  with a passkey. The block ends 30 days after that second cancel, or earlier by support's decision.
+  - It concerns recoveries only. Active passkeys go on working, for everything.
+  - A dispute that only a recovery could end (§44.11) goes to support while the block lasts; its passkeys stay frozen.
+  - Each side is told why: on the page of the cancel, on every try to start a recovery, and by the notices of §44.6.
+- The cancel link in the email opens a page that asks for a sign-in or a passkey. It never acts on opening.
+- A cancelled recovery drops its replacement passkey.
+- A completed recovery drops the waiting changes that an earlier passkey confirmed. It shortens no other waiting time.
+
+**Support.** Whoever can't give both proofs, and a dispute that §44.11 sends there, needs the operator's support, the last resort.
+Support never lifts, restores or adds a passkey at once: what it decides is announced with the same notices and takes effect
+after the same 72 hours. How it finds out who is asking is the operator's matter and isn't described here.
+
+### 44.11 Objections and disputed accounts
+
+**Taking a passkey away doesn't take its right to object.** To object, the person signs in with that
+passkey (§44.5; an email links there). The page says what was done to it, and a second unlock over exactly this objection
+(`use: "object"`) makes it. No session is opened. Only a passkey that was **established**
+when it was taken away can object.
+
+**A. Objecting to a recovery.** A passkey that was suspended or removed can object to a recovery for 72 hours after that, and
+longer while a recovery that began within those 72 hours still runs. One that the recovery itself suspended at its end can
+object for 72 hours from then.
+- **Is there a passkey that can decide?** One can decide when it is active, was established before the objection, and
+  isn't the one that objected.
+  - **None:** the existing passkey wins. The recovery is cancelled, and the passkey that objected is active again, at once. If the
+    recovery had completed, its replacement passkey is undone as in §44.7.
+  - **At least one:** the account is **disputed** until one of them decides (`use: "decide_dispute"`: keep the passkeys, or
+    let the recovery complete at its time), at most for 72 hours. After that the existing passkey wins as above.
+- While it is disputed, no class C action is taken and no waiting change runs; no passkey is added or restored. Chat and
+  approvals go on for passkeys that aren't suspended.
+
+**B. Objecting to a suspension.** A passkey that **another passkey** suspended (§44.6) can object to that for 72 hours. The registry
+can't tell which of the two is the person's, so it trusts neither:
+- **Both become `frozen`**, and the account is **disputed**: nobody takes a B+ or C action, no passkey is added or restored, and no
+  waiting change runs, apart from the decision below. Keys and cells go on.
+- **A third passkey can settle it**: one that is active, became established **at least 30 days** ago and is neither of the two. It says
+  which of the two is the person's (`use: "decide_dispute"`, `target` both passkeys and the one that stays), with one unlock over
+  exactly that. At once that one is active again, the other one is suspended and can't object to that again, and the notices of §44.6
+  go out. A recovery that is running then follows the ordinary rules (§44.10, part A). If another such passkey decides the
+  other way within 72 hours, both are frozen again, and only a recovery is left. A younger one doesn't settle anything,
+  because it may be the other side's; then the recovery decides.
+- Otherwise only a **recovery** ends it. It needs both proofs as always. While the dispute lasts, **no passkey that the account
+  had before can cancel the recovery or object to it**, and none can in the 72 hours after it.
+- The first cancel by one click (§44.10) exists here too. A further cancel needs **both proofs** instead of a passkey. Whoever gives
+  them shows that both sides have them: the recovery stops, and **support decides** (§44.10).
+- **Removed for good by two passkeys** (class C, at once, §44.8). If both became established at least 30 days ago, the removed
+  passkey can't object to that, nor to a suspension before it. If one of the two is younger, the removed passkey keeps its right to
+  object for 72 hours after the removal. An objection then freezes all three, the removed one included, and the rules of this
+  part hold for them.
+
+Every session and every passkey page says that the account is disputed, since when, about what, and what ends it.
+
+**Said plainly.**
+- **One passkey.** Whoever has a person's only passkey device and can unlock it can keep the account: that passkey objects to
+  every recovery, and it wins. Only support helps then.
+- **More passkeys.** With a third one that has been established for 30 days the person settles a dispute at once. So could
+  somebody else whose own passkey stayed unnoticed that long; before that, the recovery decides.
+- **Two passkeys.** A second passkey doesn't prevent a dispute. What it does: whoever holds the lost one can't take the
+  account quietly, because either passkey can stop the other; and the person then gets the account back with both proofs
+  after 72 hours, without the lost passkey having a say. Where the other side has both proofs too, for example an open
+  mailbox on the stolen computer, support decides.
+- Part A prefers the passkey to the proofs because the opposite mistake is worse: a stolen provider account and mailbox would take
+  an account from the person who still has their passkey.
+
+### 44.12 The human cell and account passkeys
+
+**The aim.** The person adds one passkey. In each mesh they open "You", confirm once with it, and chat and approve there. No
+second passkey is made for a mesh, a cell or a device.
+
+**What holds in this version**, while the confirm flag (§44.17) is on, for an account with passkeys:
+- Making a human cell, removing it, and letting someone reach it (§34.1) are class B+.
+- A confirmation takes the place of the **recent sign-in** of §34.4 for the creation ticket, the phone ticket, an append under
+  the bootstrap, a record signed by a touch-only credential, and the removal. It names the step, the mesh and, where there
+  is one, the device; it is class B+, at most 300 seconds old and serves that one step. The ticket carries the time of the
+  confirmation where it would carry that of the sign-in.
+- **Everything else in §34 is unchanged.** A device still registers its own presence credential (§34.16), and its approval level
+  decides what it may do (§34.17). In particular an account passkey gives no device the right to approve, and a passkey of the
+  computer still only reads (level 3).
+
+**What is open: how a cell verifies an account passkey.** A holding proxy accepts a decision only after it has checked the
+presence assertion itself, with a public key that is signed into the person's device chain and pinned (§34.9, §34.16.3). An
+account passkey has one credential id and one public key for all meshes. Three aims can't all be met by just putting it into
+the chain: one passkey for every mesh; no value that links a person across meshes; and a check that doesn't rely on the
+registry. A registry MUST NOT accept an account passkey in a chain record, and a proxy MUST NOT count one, before a version of
+this document defines the form. **So the aim above, one passkey for the human cell too, isn't met before that.**
+
+**The preferred form is (b)**, a hash per mesh whose values are given only to the person's own cells. It is being worked out and hasn't
+been reviewed. This names a direction; it is not a rule, and nothing may be built on it yet. The options that were compared:
+
+| | The chain record holds | One passkey | Links a person across meshes | The cell checks by itself |
+|---|---|---|---|---|
+| (a) | the credential id and the public key | yes | for everyone who may read the chain: the person's own cells, and other people's cells they gave reach (§34.1) | yes |
+| (b) | a hash per mesh over credential id and public key; the two values themselves are given only to the person's **own** cells | yes | only for the person's own cells | the person's own cells: yes. Other people's cells check the device's signature but not the passkey |
+| (c) | a hash per mesh; the registry checks the passkey and signs the result | yes | no | no: a registry could then invent an approval |
+| (d) | a public key per mesh, derived in the page from the passkey (WebAuthn `prf`) | yes | no | yes, but the derived key exists in the page for a moment, so a signature no longer proves an unlock of its own; not every authenticator can do it |
+| (e) | a presence credential per mesh, as today | no | no | yes |
+
+**What any form MUST meet:**
+- One unlock per decision, over exactly that request (§34.9). "Confirmed recently" never covers an approval.
+- No credential id, public key or user handle of an account passkey reaches another person's cell in a form that is the same
+  in two meshes.
+- Proxies that don't know it refuse, as they do today (§34.17.3). None reads a level-3 record as able to approve.
+- Suspending or removing a passkey ends the connections of the devices it opened and stops the registry from forwarding their
+  frames, at once. The signed removal in the chain stays the only thing a proxy relies on by itself.
+- Giving a **further** device of a human cell the right to approve is class C; the first device of a new human cell gets it with
+  the class B+ confirmation that makes the cell. A cell that knew an earlier human cell of the person still refuses the new
+  one until the person confirms it there (§34.1, §34.3).
+
+**Permissions that last (reserved).** §34.9 knows one decision about one held message, and nothing in this document lets an
+approval apply to later requests. Where a later version adds that: "Allow for today" is class B+, ends at the person's local midnight and
+says so; "always allow", a looser permission mode and anything else that switches off future approvals is class C. A
+decline is meant to be class A, one click; today every signed decision, a decline included, needs its assertion (§34.9 step 5).
+
+**Human cells that exist already.**
+- They keep working with their own credentials, their devices keep their levels, and nothing is converted by itself. A device
+  that could only read never becomes one that can approve because the account got a passkey.
+- When the form above is defined, a person moves by **adding** a device to the existing chain, signed by a device that may
+  approve (§34.17.4). So the cell keeps its id and its pins, and no cell has to be confirmed again.
+- The chat is kept on each device, in the site data of the key origin (§34.10, §34.19.9). Making a human cell anew, or
+  moving the key origin to another host, leaves it behind, and a changed key origin host makes every cell refuse signed
+  decisions until its person confirms it again (§34.3). So the passkey origin is a host of its own, next to the key origin.
+- A deployment with test cells only MAY drop them instead. It says so before it does.
+
+### 44.13 Routes
+
+On the registry, for the person's own account. Keys, member tokens and link tokens are refused as in §17.1. **B** here means a
+browser session of any age; anything else that is signed in gets `409 needs_signin` there and changes nothing.
+
+| Route | Auth | Body | Answer and errors |
+|---|---|---|---|
+| `GET /me/passkeys` | S | — | `200 {passkeys: [{passkey_id, name, device_type, synced, attested, status, created_at, last_used_at, is_new, freezable, waiting_until?, can_object_until?}], has_or_had, second_device: bool, recovery?: {started_at, effective_at, held: bool, cancel_needs: "nothing" \| "passkey_or_proofs" \| "proofs"}, recovery_blocked_until?, disputed?: {about: "recovery" \| "suspension", since, until?, support: bool}, confirmed_until?}` |
+| `PATCH /me/passkeys/{passkey_id}` | B + class B | `{name}` | `200 {passkey}`; `400 bad_field`; `404 passkey_not_found` |
+| `POST /me/passkeys/ceremonies` | B; without a session only for `signin` (`object` is a second step of it) | `{use, code_challenge, return, passkey_id?, intent_id?, change_id?, action?, params?, list_sha256?, wait?}`. `use` is one of §44.4 or `recover` · `delete_account`; `wait: true` is the person's choice of the 72 hours (§44.8) | `201 {ceremony_url, expires_at, needs: [step]}` (`step`: `mail_code` · `create` · `passkey` · `second_passkey`); `400 bad_field`; `404 passkey_not_found` · `intent_not_found` · `change_not_found`; `409 needs_signin` (`signin_not_recent`: where both proofs are needed) · `passkey_limit` · `passkey_last_active` · `recovery_running` · `recovery_blocked` · `account_disputed` · `undo_too_late` · `undo_changed` · `email_required` · `last_provider` |
+| `POST /me/passkeys/ceremonies/redeem` | the code and its verifier; the same browser session, except at `signin` | `{code, code_verifier}` | `200 {use, result}` and the new session id (§44.4), set as the deployment sets its sessions; `400 passkey_invalid`; `409 undo_changed` · `account_disputed`; `410 passkey_page_expired` |
+| `POST /me/passkeys/{passkey_id}/freeze` | B | — | `204`; `404 passkey_not_found`; `409 undo_too_late` · `freeze_used` |
+| `GET /me/passkeys/{passkey_id}/undo` | S | — | `200 {items: [{kind, id, name?, undoable, narrowed?: true}], sessions, list_sha256}`; `404 passkey_not_found`; `409 undo_too_late` |
+| `GET /me/changes` | S | — | `200 {changes: [{change_id, action, target, created_at, effective_at, held: bool}]}` |
+| `POST /me/changes/{change_id}/cancel` | B | — | `204`; `404 change_not_found`; `409 change_done` |
+| `POST /me/address-change/stop` | B | `{secret}` (from the link in the mail to the old address, §44.9) | `204`; `410 address_stop_expired` (unknown, used or older than 72 hours) |
+| `POST /me/passkeys/recovery/cancel` | B | — | `204`, the first time; then `409 needs_signin` (`passkey_confirm`): the person cancels by a ceremony (`cancel_recovery`, with a passkey or both proofs); `404 change_not_found` |
+
+**On the passkey origin**, for its own pages only, with the browser's cookie (§44.4) and nothing else as credential:
+
+| Route | Body | Answer and errors |
+|---|---|---|
+| `POST /ceremonies/{ceremony_id}/mail-code` | — | `202 {expires_at}`: sends a code for this ceremony's purpose and ends the one before; `410 passkey_page_expired`; `429 mail_code_limit` |
+| `POST /ceremonies/{ceremony_id}/mail-code/verify` | `{code}` | `204`; `400 mail_code_wrong` (`details.tries_left`); `410 mail_code_expired` · `passkey_page_expired` |
+
+- The write routes of a browser session need the CSRF token of §4.9. All are rate-limited per account and per IP (§14.1);
+  cancelling, freezing, undoing and suspending never count against the limit for adding.
+- A desktop app or the CLI holds an S: it reads the list and the waiting changes. For everything else, cancelling and freezing
+  included, it opens the web page in the browser. It learns the outcome by reading again, not by a link back into the app.
+- How the ceremony page does its other steps with the registry on its own origin is the deployment's matter; §44.3 and §44.4
+  bind it.
+
+### 44.14 Errors
+
+| Status | Code | When | Message |
+|---|---|---|---|
+| 401 | `passkey_not_accepted` | Signing in: any failed check. The same answer whatever the reason. | "That passkey didn't work. Try again, or sign in another way." |
+| 400 | `passkey_invalid` | A signed-in ceremony whose check failed (`details.reason`, §44.4). | "Your passkey couldn't be checked. Nothing was changed. Try again." |
+| 410 | `passkey_page_expired` | The ceremony or its code is unknown, used or too old. | "This page has expired. Go back and start again." |
+| 404 | `passkey_not_found` | Not one of the person's passkeys. | "That passkey isn't in your account any more." |
+| 409 | `passkey_limit` | §44.2: 10 passkeys. | "You have 10 passkeys already. Remove one first." |
+| 409 | `passkey_last_active` | §44.6: suspending the last one without a recovery. | "This is your only working passkey. If you suspend it, a recovery starts so you can set up a new one." Where another one is active but newer than 72 hours: "Your other passkey is less than 72 hours old, so it can't take over yet. If you suspend this one, a recovery starts so you can set up a new one." |
+| 409 | `recovery_running` | §44.10. | "A recovery is already running. You can cancel it on your passkeys page." |
+| 409 | `recovery_blocked` | §44.10: two cancels with both proofs within 30 days (`details.until`). | "Recovery is blocked until {date}, because two recoveries of this account were stopped by someone who could sign in and read its mail. Your passkeys go on working. Please contact support." |
+| 410 | `address_stop_expired` | §44.9. | "This link no longer works. A change of address can be stopped for 72 hours, and only once." |
+| 409 | `account_disputed` | §44.11 (`details.about`). | `recovery`: "Someone objected to a recovery of this account. Until that is settled, you can't add or restore passkeys or make lasting changes." · `suspension`: "Two passkeys of this account are in dispute, so both are frozen. Start a recovery to get your account back." |
+| 409 | `undo_changed` | §44.7: the list changed since it was shown. | "The list has changed. Check it again." |
+| 409 | `undo_too_late` | §44.7: the passkey is established. | "This passkey isn't new any more. You can suspend it instead." |
+| 409 | `freeze_used` | §44.7: a freeze of this passkey was lifted before. | "This passkey was frozen before and then confirmed. To stop it now, undo it or suspend it." |
+| 409 | `proofs_missing` | §44.4: a step that needs the new sign-in and the code by mail, without both in this ceremony. | "Sign in again and enter the code we email you." |
+| 400 | `mail_code_wrong` | §44.4 (`details.tries_left`). | "That code isn't right. You have {n} tries left." |
+| 410 | `mail_code_expired` | §44.4: too old, replaced by a newer one, or 5 wrong tries. | "That code no longer works. Ask for a new one." |
+| 429 | `mail_code_limit` | §44.4: the budget that applies is used up (`details.retry_after_s`). | "We've sent as many codes as we can for now. Try again {when}." |
+| 409 | `last_provider` | §44.9. | "This is your last way to sign in without a passkey, so it can't be removed. Link another one first." |
+| 409 | `passkey_confirm_off` | §44.17: the confirm flag is off and the account has passkeys. | "This isn't possible for your account right now, because confirming with a passkey is switched off. Try again later." |
+| 404 | `change_not_found` | No such waiting change or recovery of this person. | "There is nothing to cancel." |
+| 409 | `change_done` | The change has taken effect already. | "This change has already taken effect." |
+
+`409 needs_signin` with `details.reason: "passkey_confirm"` (§44.8) has the message "Confirm with your passkey to continue."
+`409 email_required` for a passkey: "Nothing was changed: a4sx emails you whenever a passkey is added, and your account has no
+verified email address. Verify one first, then try again." (`no_verified_address`) · "Nothing was changed: a4sx couldn't send the
+email about your new passkey. Try again in a few minutes." (`not_queued`).
+
+### 44.15 Events, retention, erasure and export
+
+**Events** go to the platform's event log; they belong to no mesh. They hold `passkey_id`, `change_id`, enum values and counts:
+never a name, a credential id, a public key, an address, an IP address or the signed content.
+
+**Only the registry itself writes them.** An event of one of these types that comes from anyone else (a cell, a key, a person's session,
+a workspace, an import) is refused and never applied, neither when it arrives nor when a registry rebuilds its state from its
+log. The prefix `account.` alone doesn't reserve a type; a registry checks for the types of this table by name.
+
+| Event | Payload |
+|---|---|
+| `account.passkey.added` · `.suspended` · `.restored` · `.removed` | `passkey_id`; `first` (bool) and `attested` (bool) for `added`; `by` (`passkey` · `proofs` · `recovery`) for `suspended` |
+| `account.passkey.frozen` · `.unfrozen` | `passkey_id`; `by` (`session` · `dispute`) for `frozen`, (`passkey` · `proofs`) for `unfrozen` |
+| `account.passkey.undone` | `passkey_id`; `undone`, `not_undone` (counts) |
+| `account.confirmed` | `passkey_id`, `second_passkey_id?`, `class`, `action`, `intent_id?` |
+| `account.change.scheduled` · `.applied` · `.cancelled` · `.dropped` | `change_id`, `action`; `reason` (enum) for `dropped` |
+| `account.notice.held` · `.resumed` | `about` (`change` · `recovery` · `address` · `objection`), `change_id?` |
+| `account.recovery.started` · `.cancelled` · `.completed` · `.objected` · `.decided` | `passkey_id`; `outcome` (`keep` · `recover` · `none_to_decide` · `timeout`) for `decided` |
+| `account.recovery.blocked` · `.unblocked` | `reason` (`time` · `support`) for `unblocked` |
+| `account.address.changed` · `.stopped` | none (never an address) |
+| `account.dispute.opened` · `.ended` | the two `passkey_id`s for `opened`; `outcome` (`settled` · `recovered` · `support`) for `ended`; `.reopened` when two decisions differ |
+
+A failed sign-in and a code by mail are counted, not logged one by one. A mesh's own events (§12.1) stay as they are and don't
+say which passkey confirmed an action: a mesh's admins learn nothing about a member's passkeys.
+
+**Retention.**
+
+| Data | Kept |
+|---|---|
+| An `active`, `suspended`, `frozen` or `waiting` passkey | With the account. |
+| A removed passkey (id, credential id, public key, times) | Until its right to object has ended (§44.11): 72 hours, or the end of a recovery that began within them. One without that right: not kept. |
+| That an account had a passkey (one bit) | With the account. |
+| A ceremony, its statement and code | 24 hours after it ended. The signature is dropped once it was checked. |
+| Waiting changes and recoveries | 30 days after they ended. |
+| Which passkey confirmed an object (§44.7) | Until that passkey is established, or its freeze was decided, whichever is later. |
+| Codes by mail | With their ceremony. The count for the limits: 24 hours. |
+| The old address after a change (§44.9) | Until the 72 hours have run (§44.6; longer while they are on hold), or the change is stopped. |
+| Cancels of recoveries with both proofs (§44.10) | 30 days, or as long as the block they led to. |
+| The mark of a known browser (§44.4) | As its SHA-256 and a time: 1 year after that browser's last sign-in, at most 10 per account (the youngest goes first), and until all other sessions are signed out. |
+| Events | 1 year (§12.3). |
+
+**Erasure** (§13.1) is decided by one record (§44.4), the one that erases the account: from then on none of its passkeys, ceremonies
+and waiting changes counts, and running recoveries end. All of it is then deleted, notices that still wait included; the last
+email goes out as §34.1 says. The record keeps only the account's pseudonymous id, so that the erasure can be completed after a
+restart and repeated after a restore from a backup (§4.7). A passkey that is still in the person's passkey manager then opens nothing; the last page says that it can be deleted there.
+
+**Export.** The account export (§13.3) lists each passkey's name, type, `synced`, status and dates, and the person's waiting
+changes. Never a credential id, a public key or the user handle. The owner's export of a mesh holds nothing about passkeys.
+
+### 44.16 Texts
+
+`{date}` is written in the person's locale, with the time and the time zone wherever something takes effect. No text says "level",
+"credential" or "assertion"; the word is **passkey**.
+
+| Where | Text |
+|---|---|
+| Every page, while a passkey is new | "New device added on {date}. Yours?" · "Yes, mine" · "This wasn't me" |
+| Sign-in page | "Sign in to a4sx" · "Sign in with a passkey" · "or" · "Continue with {provider}" · "Can't access your account?" |
+| Under the passkey button | "Use a phone, computer or security key." |
+| While the prompt is open | "Choose a device in the passkey window." · "Reopen passkey prompt" · "Cancel" |
+| Sign-in ended without a result | "Sign-in didn't finish. Nothing was changed." · "Try again" |
+| Signed in with a suspended passkey | "This passkey is suspended, so it can't sign you in." While a recovery runs: "If you didn't start the recovery of this account, you can stop it." · "Stop the recovery". Within 72 hours after another passkey suspended it: "It was suspended with the passkey «{name}» on {date}. If that wasn't you, you can object." · "Object" |
+| Passkeys page, first line | "Add a passkey once. Use it to sign in and to confirm changes." |
+| No passkeys yet | "Add a passkey to sign in without a password and to confirm changes." Once §44.12 is complete: "Add a passkey: it is how the cells in your meshes know a message is really from you." |
+| Adding ended without a result | "No passkey was added. Try again, or use your phone or a security key." |
+| The authenticator holds one already | "This device already has a passkey for your account." |
+| First passkey, code by mail | "We sent an 8-digit code to {address}. Enter it here to add your first passkey." |
+| After the first one, once | "Add a second passkey on another device. If you lose this one, you can still confirm things and stop the lost one." · "Not now" |
+| Class B | "Confirm it's you" · "Confirm with a passkey" · "I don't have any of these" |
+| Class B+ | "Confirm this action" · "You are confirming exactly this:" |
+| Class C, the choice | "This change keeps working after today. How do you want to confirm it?" · "With a second passkey, now" · "With one passkey, and wait 72 hours" |
+| Class C, now, the two steps | "This change keeps working after today, so please confirm it on a second device or with a security key." · "Step 1 of 2: any of your passkeys" · "Step 2 of 2: another passkey" · when the second step doesn't come: "The second passkey is missing. Nothing was changed." |
+| Class C, one device | "You only have one device set up, so this takes effect in 72 hours. You can cancel until then." |
+| Class C, the second device is too new | "Your second device was added less than 72 hours ago, so this takes effect in 72 hours. You can cancel until then." |
+| On hold, a waiting change or a recovery | "This is on hold, because we couldn't deliver the email about it. Nothing changes until that is settled. Please contact support, or cancel it." |
+| On hold, after a change of address | "We couldn't reach your old address, so the 72 hours for stopping this change are on hold. Your new address works. We told our support." |
+| Undo, rules with later versions | "Access rules of «{mesh}»: they were changed again later, so we can't undo this automatically. The narrower rules apply until an admin has checked them." |
+| To the mesh's admins | "A change to the access rules of «{mesh}» was withdrawn by the person who made it, and the rules were changed again since. The narrower rules apply until an admin checks and saves them." |
+| After a restore from a backup, passkey suspended | "We had to restore our data and can't tell whether your passkey «{name}» was changed since. So it is suspended." |
+| A waiting change | "Takes effect on {date}. You can cancel until then." · "Cancel change" |
+| Freeze | "This wasn't me" · "The passkey «{name}» stops working now, and so does everything made with it. Nothing is deleted." · "Freeze" · "Keep passkey" |
+| Frozen | "«{name}» is frozen. Was it you after all?" · "Yes, unfreeze it" · "No, undo it" · "To decide, confirm with another passkey." or, without one: "To decide, sign in again and enter the code we email you." |
+| Unfrozen | "«{name}» works again, and so does everything made with it." |
+| Undo, title and text | "Undo this passkey" · "This removes the passkey and undoes what was made with it. All your other sessions are signed out." · "Can't be undone:" · "Remove and undo" |
+| Suspend | "«{name}» stops working at once. It can't turn itself on again." · "Suspend" |
+| Suspend the last one | "This is your only working passkey. If you suspend it, a recovery starts so you can set up a new one." (where another one is newer than 72 hours: the second text of `passkey_last_active`, §44.14) · "Suspend and start recovery" |
+| Remove the last one | "This is your last passkey. You can still sign in with {provider}, but to confirm anything you then need a recovery, which takes 72 hours." |
+| A code by mail, everywhere | "We sent an 8-digit code to {address}. Enter it here." · "Send a new code" · "We only ever ask for this code on this page." |
+| Adding a further passkey | "Step 1 of 2: create the new passkey" · "Step 2 of 2: confirm with a passkey you already have" · when the second step doesn't come: "The new passkey wasn't added. You can delete it on the device where you created it." |
+| Recovery, start | "I don't have any of my passkeys" · "Sign in again, enter the code we email you, and add a new passkey. It starts working after 72 hours." |
+| Recovery, running | "Your new passkey starts working on {date}. Not you? Cancel it." · "Cancel recovery" |
+| Recovery, second cancel | "This recovery was cancelled before. To cancel it again, confirm with a passkey, or sign in again and enter the code we email you." |
+| Recovery, first cancel | "The recovery is cancelled. If you didn't start it, check who can sign in to your account." |
+| Recovery, blocked, on the page of the second cancel with both proofs | "The recovery is stopped. This was the second time in 30 days that someone who can sign in and read the mail stopped one. We can't tell who is right, so no new recovery can start until {date}. Your passkeys go on working. Please contact support." |
+| Changing the address | "We tell your old address too. For 72 hours it can stop this change." |
+| Stopping a change of address | "Stop this change?" · "Your account's address was changed from {old} to {new} on {date}. If you stop it, {old} is your address again right away." · "Stop the change" · "Keep the new address" |
+| Stopped | "{old} is your address again. If you didn't make the change, check your passkeys and who can sign in to your account." |
+| Recovery, done | "Your new passkey works now. Your other passkeys are suspended." |
+| Disputed | "Someone with a passkey of this account objected to its recovery on {date}. This is settled on {date} at the latest. Until then you can't add or restore passkeys or make lasting changes." |
+| Objecting to a suspension | "If you object, both passkeys are frozen. To get the account back, someone then has to sign in again and enter a code we email. That takes 72 hours." · "Object" |
+| Disputed, about a suspension | "Two passkeys of this account are in dispute: «{name}» and «{name}». We can't tell which one is yours, so both are frozen. To get your account back, start a recovery." · "Start recovery" |
+| Settling it with a third passkey | "Which of these two passkeys is yours? The other one is suspended." · "«{name}» is mine" · shown instead of "Start recovery" to a passkey that may settle it (§44.11) |
+| Two decisions that differ | "Your other passkeys decided differently, so both are frozen again. To get your account back, start a recovery." |
+| Both sides gave both proofs | "Both sides showed that this account is theirs, so we stopped the recovery. Please contact support." |
+| Deciding a dispute | "Keep my passkeys and stop the recovery" · "Let the recovery finish" |
+| To the person's cells | "A passkey was added to your person's account on {date}." · "Your person's account passkey changed on {date}." |
+| Desktop, after the page | "Done. You can close this tab." |
+
+**The emails**, English and German (§34.17.2). Each ends with "a4sx never asks you to reply to this email." / "a4sx bittet Sie
+nie, auf diese E-Mail zu antworten."
+
+| Email | English | German |
+|---|---|---|
+| Passkey added | "A passkey was added to your a4sx account: «{name}» ({at}). If that wasn't you, open your passkeys page before {until} and choose «This wasn't me»." | "Ihrem a4sx-Konto wurde ein Passkey hinzugefügt: «{name}» ({at}). Falls Sie das nicht waren, öffnen Sie vor {until} Ihre Passkey-Seite und wählen Sie «This wasn't me»." |
+| Code by mail | "Your a4sx code: {code}. It is for one thing only: {purpose}. It works for 10 minutes. Enter it only on {host}. If you didn't ask for it, don't give it to anyone, and check who can sign in to your account." with {purpose} one of: "adding your first passkey" · "recovering your account" · "deciding about a new passkey" · "suspending a passkey" · "stopping a recovery" · "deleting your account" | "Ihr a4sx-Code: {code}. Er gilt nur für eines: {purpose}. Er funktioniert 10 Minuten lang. Geben Sie ihn nur auf {host} ein. Falls Sie ihn nicht angefordert haben, geben Sie ihn niemandem und prüfen Sie, wer sich in Ihrem Konto anmelden kann." mit {purpose}: "Ihren ersten Passkey hinzufügen" · "Ihr Konto wiederherstellen" · "über einen neuen Passkey entscheiden" · "einen Passkey sperren" · "eine Wiederherstellung stoppen" · "Ihr Konto löschen" |
+| Passkey frozen | "The new passkey «{name}» of your a4sx account was frozen ({at}), and what was made with it waits. Open your passkeys page to undo it or to let it work again. It was frozen from a session that began {since} with {sign-in}. If you don't know that session, end it." with {sign-in} one of: "{provider}" · "the passkey «{name}»" | "Der neue Passkey «{name}» Ihres a4sx-Kontos wurde eingefroren ({at}), und was damit gemacht wurde, ruht. Öffnen Sie Ihre Passkey-Seite, um ihn rückgängig zu machen oder wieder freizugeben. Eingefroren wurde er aus einer Sitzung, die {since} mit {sign-in} begann. Falls Sie diese Sitzung nicht kennen, beenden Sie sie." mit {sign-in}: "{provider}" · "dem Passkey «{name}»" |
+| Freeze lifted | "The passkey «{name}» of your a4sx account works again ({at}), and so does what was made with it. If that wasn't you, open your passkeys page and undo it." | "Der Passkey «{name}» Ihres a4sx-Kontos funktioniert wieder ({at}), ebenso was damit gemacht wurde. Falls Sie das nicht waren, öffnen Sie Ihre Passkey-Seite und machen Sie ihn rückgängig." |
+| Passkey undone | "The passkey «{name}» was removed from your a4sx account, and what was made with it was undone ({at})." | "Der Passkey «{name}» wurde aus Ihrem a4sx-Konto entfernt, und was damit gemacht wurde, wurde rückgängig gemacht ({at})." |
+| Passkey suspended | "The passkey «{name}» of your a4sx account was suspended ({at}). If that wasn't you, sign in to a4sx with that passkey before {until} to object." (suspended with both proofs, or by a recovery: "If that wasn't you, sign in to a4sx and check your passkeys.") | "Der Passkey «{name}» Ihres a4sx-Kontos wurde gesperrt ({at}). Falls Sie das nicht waren, melden Sie sich vor {until} mit diesem Passkey bei a4sx an und widersprechen Sie." (sonst: "Falls Sie das nicht waren, melden Sie sich bei a4sx an und prüfen Sie Ihre Passkeys.") |
+| Someone objected to a suspension | "Someone objected with the passkey «{name}», which was suspended in your a4sx account ({at}). We can't tell which passkey is yours, so both are frozen. To get your account back, start a recovery." | "Jemand hat mit dem Passkey «{name}» widersprochen, der in Ihrem a4sx-Konto gesperrt worden war ({at}). Wir können nicht erkennen, welcher Passkey Ihrer ist, deshalb sind beide eingefroren. Starten Sie eine Wiederherstellung, um Ihr Konto zurückzubekommen." |
+| Dispute settled | "The dispute about two passkeys of your a4sx account was settled with the passkey «{name}» ({at}): «{kept}» works again, «{other}» is suspended. If that wasn't you, sign in to a4sx and check your passkeys." | "Der Streit um zwei Passkeys Ihres a4sx-Kontos wurde mit dem Passkey «{name}» entschieden ({at}): «{kept}» funktioniert wieder, «{other}» ist gesperrt. Falls Sie das nicht waren, melden Sie sich bei a4sx an und prüfen Sie Ihre Passkeys." |
+| Passkey restored | "The passkey «{name}» of your a4sx account works again ({at}). If that wasn't you, sign in to a4sx and suspend it." | "Der Passkey «{name}» Ihres a4sx-Kontos funktioniert wieder ({at}). Falls Sie das nicht waren, melden Sie sich bei a4sx an und sperren Sie ihn." |
+| A class C action, waiting | "This change to your a4sx account takes effect on {effective}: {action}. If you don't want it, cancel it before then." | "Diese Änderung an Ihrem a4sx-Konto wird am {effective} wirksam: {action}. Falls Sie sie nicht möchten, brechen Sie sie vorher ab." |
+| A class C action, done | "This change was made to your a4sx account ({at}): {action}. If that wasn't you, sign in to a4sx and check your passkeys." | "Diese Änderung an Ihrem a4sx-Konto wurde vorgenommen ({at}): {action}. Falls Sie das nicht waren, melden Sie sich bei a4sx an und prüfen Sie Ihre Passkeys." |
+| Recovery started | "Someone started a recovery of your a4sx account ({at}). A new passkey starts working on {effective}, and your other passkeys stop. If that wasn't you, cancel it before then." | "Für Ihr a4sx-Konto wurde eine Wiederherstellung gestartet ({at}). Am {effective} beginnt ein neuer Passkey zu funktionieren, und Ihre anderen Passkeys werden gesperrt. Falls Sie das nicht waren, brechen Sie sie vorher ab." |
+| Recovery completed | "The recovery of your a4sx account is finished ({at}). Your new passkey works now, and your other passkeys are suspended." | "Die Wiederherstellung Ihres a4sx-Kontos ist abgeschlossen ({at}). Ihr neuer Passkey funktioniert jetzt, und Ihre anderen Passkeys sind gesperrt." |
+| Recovery cancelled | "The recovery of your a4sx account was cancelled ({at}), from a session that began {since} with {sign-in}. If that wasn't you, end that session, start the recovery again and check who can sign in to your account." | "Die Wiederherstellung Ihres a4sx-Kontos wurde abgebrochen ({at}), aus einer Sitzung, die {since} mit {sign-in} begann. Falls Sie das nicht waren, beenden Sie diese Sitzung, starten Sie die Wiederherstellung erneut und prüfen Sie, wer sich in Ihrem Konto anmelden kann." |
+| Recovery blocked | "The recovery of your a4sx account was stopped ({at}), for the second time in 30 days, by someone who can sign in and read the mail. We can't tell who is right, so no new recovery can start until {until}. Your passkeys go on working. Please contact support." | "Die Wiederherstellung Ihres a4sx-Kontos wurde gestoppt ({at}), zum zweiten Mal in 30 Tagen, von jemandem, der sich anmelden und die E-Mails lesen kann. Wir können nicht erkennen, wer im Recht ist, deshalb kann bis {until} keine neue Wiederherstellung beginnen. Ihre Passkeys funktionieren weiter. Bitte wenden Sie sich an den Support." |
+| A waiting change cancelled | "This change to your a4sx account was cancelled ({at}): {action}. It was cancelled from a session that began {since} with {sign-in}. If you don't know that session, end it." | "Diese Änderung an Ihrem a4sx-Konto wurde abgebrochen ({at}): {action}. Abgebrochen wurde sie aus einer Sitzung, die {since} mit {sign-in} begann. Falls Sie diese Sitzung nicht kennen, beenden Sie sie." |
+| After a restore from a backup | "We had to restore the data of a4sx from a backup. We can't tell whether these were changed or finished since, so we stopped them: {list}. Sign in to a4sx to check your passkeys and start again what you still want." with {list} made of: "the passkey «{name}» (suspended)" · "the recovery of your account" · "the change {action}" | "Wir mussten die Daten von a4sx aus einer Sicherung wiederherstellen. Wir können nicht erkennen, ob Folgendes seitdem geändert oder abgeschlossen wurde, deshalb haben wir es gestoppt: {list}. Melden Sie sich bei a4sx an, prüfen Sie Ihre Passkeys und starten Sie neu, was Sie noch möchten." mit {list} aus: "der Passkey «{name}» (gesperrt)" · "die Wiederherstellung Ihres Kontos" · "die Änderung {action}" |
+| Address changed, to the old address | "The address of your a4sx account was changed from this one to {new} ({at}). If that wasn't you, stop it before {until}: {link}. You will be asked to sign in or to use a passkey." | "Die Adresse Ihres a4sx-Kontos wurde von dieser auf {new} geändert ({at}). Falls Sie das nicht waren, stoppen Sie die Änderung vor {until}: {link}. Sie werden gebeten, sich anzumelden oder einen Passkey zu verwenden." |
+| Change of address stopped, to both addresses | "The change of address of your a4sx account was stopped ({at}). The account's address is {old} again. If that wasn't you, check who can sign in to your account." | "Die Änderung der Adresse Ihres a4sx-Kontos wurde gestoppt ({at}). Die Adresse des Kontos ist wieder {old}. Falls Sie das nicht waren, prüfen Sie, wer sich in Ihrem Konto anmelden kann." |
+| Someone objected | "Someone with a passkey of your a4sx account objected to its recovery ({at}). Sign in to a4sx to see what happens next." | "Jemand mit einem Passkey Ihres a4sx-Kontos hat der Wiederherstellung widersprochen ({at}). Melden Sie sich bei a4sx an, um zu sehen, wie es weitergeht." |
+
+### 44.17 Flags, older clients and older registries
+
+The rows are in §15. **`REGISTRY_ACCOUNT_PASSKEYS`**: the store, sign-in, recovery and the page.
+**`REGISTRY_ACCOUNT_PASSKEY_CONFIRM`**: the classes (§44.8, §44.9) and the first list of §44.12. The human cell on an account
+passkey has no flag yet: its form is open.
+
+- **Turning a flag off** never lets a waiting time run out unseen: waiting changes and recoveries stop, nothing takes effect,
+  and the rest of the 72 hours runs once the flag is on again.
+- **While the confirm flag is off, an account with passkeys stays blocked for B+ and C** (`409 passkey_confirm_off`); it isn't let
+  through with a sign-in alone. Class A and B then take what their own sections say. The account's own deletion (§44.9) stays
+  possible, and the passkeys' own steps (§44.6, §44.7, §44.10, §44.11) don't depend on this flag. A deployment can set otherwise, only by a setting of its own that names this
+  (`REGISTRY_ACCOUNT_PASSKEY_CONFIRM_FALLBACK=sign-in`): then every account falls back to the sign-in rules of §4.1. That
+  weakens accounts with passkeys, and the deployment SHOULD tell them.
+- **A deployment that starts with sign-in only** SHOULD set this fallback and keep it until confirming, waiting changes and recovery
+  are all live, and remove it then. Without it, whoever adds a passkey can't make a key or add a cell until that day. The
+  release that brings sign-in MUST bring **suspending and freezing** too: nobody may have a passkey they can't stop. While
+  recovery isn't live, the last passkey can be suspended with both proofs alone (§44.6 ties it to a recovery otherwise).
+- **The verified address.** For an account with passkeys, an address newly reported by a provider never replaces the verified one
+  (§44.6). Every other rule of a registry that uses the provider's latest address, for example for an invite bound to an address
+  (§5.3) or a request about personal data, uses the verified one for such an account.
+- **An older client** (a CLI, a desktop app, an extension) sees `409 needs_signin` with a `confirm_url`, as it does today. An
+  intent status `scheduled` is a value it doesn't know (§16): it MUST NOT report the action as done, and it may show
+  "waiting". `409 passkey_confirm_off` is a refusal like any other (§6.1).
+- **An older console** that expects `200` or `201` for a direct action gets `409 needs_signin` or `202`; nothing is changed until
+  the person confirms.
+- **A client** sends passkey requests only to a registry whose discovery document (§39) has `account_passkeys: {"origin":
+  "https://<passkey origin>"}`, or that answers `GET /me/passkeys`. The field is informative and is never a trust signal
+  (§39.1): a browser binds a passkey to the origin it is on.
+- **Proxies and cells** see nothing new except the notices of §44.6, which they ignore when they don't know them.
+- **Keys** keep working as they were made. Nothing is revoked when an account gets its first passkey.
+
+### 44.18 Security notes
+
+What each of these can and can't do. "Confirm" is one ceremony of §44.4.
+
+| Who | Can | Can't |
+|---|---|---|
+| **A compromised main site** (script in the console, or its web pages) | Use the session: read, take class A actions, freeze a new passkey. Use a running "confirmed recently" for class B. In the 300 seconds after a real sign-in, start the adding of a **first** passkey of its own; it then lacks the code (right). Draw a false field and ask the person for the code. Give a false reason and send them to the passkey page. Hide or falsely describe notices and waiting changes on its own pages. Take a key or an invite that is shown on it after a confirmation. | Run a ceremony or see a signature: that is another origin, which it can't frame. Get a B+ or C action signed without that action standing on the passkey page. Read a mail code, or hand one in: only the passkey origin takes it, and only for a ceremony in the browser that opened it first. (A person who types the code into a false field and has the attacker's own browser use it is lost here; so the mail names the one host.) Undo or remove a passkey. Stop the emails. |
+| **A compromised registry**, or whoever runs it | Everything in an account: the registry checks the signatures and keeps the public keys, so it can add a passkey, skip a check, or serve a changed passkey page that shows one thing and signs another. | Read the private keys, which never leave the authenticator or its passkey manager; use the passkeys at another service. **An account passkey is no protection against the registry**, which stays the trust root (§26.17). What cells check by themselves is §34. |
+| **An agent that drives the person's signed-in browser** | Everything the session can. Open the passkey page itself, and wait: the person may unlock a prompt that belongs to the agent's action, not theirs. Use "confirmed recently". On an account **without** passkeys: sign in again where the provider lets it pass silently, read the mail code only where that browser can open the mailbox, and then add a passkey it emulates. With one device: get a class C action confirmed by one such unlock, and it applies when nobody reads the notices for 72 hours. | Get a signature of a real authenticator without an unlock. Use one unlock for two B+ or C actions, or change what was signed. Skip the 72 hours where there is only one passkey. |
+| **A person at a stolen, unlocked computer** | Everything the open session can, the first cancel of a recovery and freezing a new passkey included. With an open mailbox and provider session there: both proofs (§44.4). If they can also unlock the passkey (the PIN): every B and B+ action, adding a passkey of their own included; class C after 72 hours, unless the owner cancels it; suspend the owner's other passkey, and object when it suspends theirs (§44.11). If it is the person's only passkey: keep the account (below). | Without that unlock: confirm anything once "confirmed recently" has run out. |
+| **Whoever holds a synced passkey** | A synced passkey is on every device of one passkey-manager account, so it survives the loss of a device. Whoever takes over that account can use it. | Use it as a second device: one synced passkey is one passkey, on however many devices. The registry sees that it can be synced, not where it is. |
+| **Whoever holds the sign-in provider's account** | Sign in, read, take class A actions, freeze a new passkey. Use up the mail codes that a new device of the person would need (below). **With the mailbox too**: suspend passkeys, undo a new one, and start a recovery, which completes after 72 hours if nobody cancels or objects. On an account without passkeys: everything a sign-in allows; with the mailbox, add the first passkey. | Without the mailbox: add, undo or suspend a passkey, or recover. Confirm anything on an account with passkeys before a recovery has completed. Win against a passkey that objects to it, except in a dispute about a suspension (§44.11). |
+
+**Further limits.**
+- **The only passkey in the wrong hands.** Whoever has a person's only passkey device **and can unlock it** can keep the account.
+  Every recovery fails against that passkey (§44.11), and only the operator's support helps.
+- **What a second passkey does and doesn't do.** It lets the person suspend the lost one at once, and stops the other side from
+  taking the account quietly. It doesn't end the matter: a lost passkey that can be unlocked can object, then both are frozen,
+  and the person needs a third passkey, or both proofs and 72 hours. Where the other side has both proofs too, support decides. Moving first
+  gives neither side the account.
+- **Someone can keep an account waiting.** A session can freeze a new passkey once. That is counted **per passkey**, so it can
+  freeze the next new one too; the remedy is to end that session, and the notice says which one it was (§44.6). A session can also
+  cancel a recovery once, whoever has the
+  provider account can use up the mail codes for new devices day after day (§44.4: not those for a known browser or a passkey),
+  whoever has both proofs can cancel two recoveries and so block further ones for 30 days (§44.10), and a passkey that objects can freeze another. Each costs the person
+  time, and none of them gives the other side the account.
+- **An unlock proves an unlock.** What the person saw is what the passkey page showed; on a computer an agent controls, that
+  screen can be the agent's (§34.16.4, §34.17.6). A phone used by QR code signs what the computer asked for and doesn't show it.
+- **Two passkeys can be on one machine** (the system's own and a browser's). The registry can't tell, so after 72 hours they
+  count as two devices.
+- **Undoing has limits.** What was read, exported, paid, run or sent stays so (§44.7).
+- **Notices are the backstop of every waiting time.** Whoever reads neither mail nor account for 72 hours isn't protected by it. The time stops only
+  when the email can't be delivered, not when nobody reads it (§44.6).
+- **Who gets there first.** Whoever holds the provider account **and** the mailbox of a person without passkeys can add the first one.
+  Once established, that passkey counts as the existing one (§44.11), and the person needs support.
+- **Isolation.** Nothing in this section relies on where an agent's cell runs. An agent in a reduced-isolation cell (§8.8 (c))
+  that can reach the person's browser is the third row. A saved `a4sx login` still allows `start-here` (§30.5).
+- **Not reviewed.** The composition of this section hasn't had an outside review.
+
+### 44.19 Conformance notes and open points
+
+An implementation is checked against at least these:
+- a signature is refused with another origin, `crossOrigin: true`, a `topOrigin`, without UV, for another statement, a second
+  time, after the expiry, and with a counter that didn't grow;
+- a code is refused with another verifier, a second time and after 60 seconds;
+- the answers at sign-in don't differ between an unknown passkey, a removed one and a wrong signature, nor in their timing;
+- an account with passkeys gets no class B, B+ or C action by a sign-in with a provider alone, also with no active passkey left
+  (the account's own deletion after 72 hours is the one exception, §44.9);
+- a class C action with one passkey changes nothing before 72 hours, and nothing after a cancel; one with a first step only changes
+  nothing at all, and the same passkey is refused in both steps;
+- a further passkey is stored only with a confirmation whose `target.new` is the hash of that very passkey;
+- a mail code is refused on the main site's routes, in another ceremony or for another purpose, after a newer one, after 5 wrong
+  tries, and none is sent once its budget is used up (§44.4); a first passkey without a code is refused for every provider;
+- a ceremony opened in a second browser is refused; no answer of the passkey origin has a CORS header;
+- a browser session can cancel a recovery once, and not twice, and freeze a passkey, and not again after the freeze was lifted; a
+  CLI session can do neither; a freeze deletes nothing and ends no session;
+- a passkey that wasn't established can't suspend another, restore one or object; time spent suspended, frozen or waiting
+  doesn't make it established;
+- an objection to a suspension freezes both passkeys, and neither can stop the recovery that follows; a third passkey settles
+  it only when it became established at least 30 days ago, and two that differ don't;
+- a passkey removed by two others can object for 72 hours if one of the two became established less than 30 days ago, else not;
+- both proofs cancel a recovery also after the first cancel; after the second cancel with both proofs within 30 days no recovery
+  starts, cancels by click or passkey don't count, and active passkeys go on working;
+- a second ceremony opened in the same browser leaves the first one valid;
+- a change of address can be stopped from the old address for 72 hours, once, and not without a sign-in;
+- codes used up without a passkey from an unknown browser don't stop a known one from getting a code, and a mark younger than 72
+  hours doesn't count;
+- undoing leaves everything that is older than the passkey;
+- after a stop at any point between the deciding record and the changes that follow, the outcome is the one of the record, and no key
+  it revokes is accepted meanwhile; a record that can't be read stops the start;
+- a waiting change, a recovery and a change of address don't get past their 72 hours while the email only waits in the
+  registry's queue, or once the registry knows that it couldn't be delivered; a returned email without the notice's reference changes
+  nothing;
+- an event of §44.15 from anyone but the registry changes nothing, live or in a rebuild;
+- a host below the passkey origin's host doesn't answer;
+- with the confirm flag off, an account with passkeys gets no B+ or C action by a sign-in;
+- while the flags are off, every route of §44.13 answers like an unknown path and, for an account without passkeys, every other
+  route as in v0.12.39.
+
+**Open:** the form for the human cell (§44.12); WebKit, where neither signing in nor adding was tested, in Safari or on an
+iPhone; test vectors for the statement and its hash. `KNOWN-ISSUES.md` lists them.
 
 ---
 
