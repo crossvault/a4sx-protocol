@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.40 (public Draft)
+# a4sx mesh registry — v0.12.41 (public Draft)
 
-> **Status: DRAFT v0.12.40 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.41 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
-> Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, and `REGISTRY_ACCOUNT_*` for §44; §15) name the optional
-> parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour this document
-> gives for every optional part. Rate limits and caps of a deployment are not part of this protocol (§14.1).
+> Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, and `REGISTRY_ACCOUNT_*` for §44 and §45; §15)
+> name the optional parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour
+> this document gives for every optional part. Rate limits and caps of a deployment are not part of this protocol (§14.1).
 > Sections marked *Informative* describe the reference implementation's product surface. The decision table of §1.3,
 > the console feature table of §17.3 and the residual-risk lists are informative too; the rest of the numbered
 > sections is normative.
@@ -15,7 +15,7 @@
 This spec covers the **registry**: who may create, see, join and connect meshes, and how proxies on different hosts
 find each other. It says nothing about what cells say to each other. Nothing described here is active until the
 flags in §15 are turned on; all of them but the host-pairing flag default to off (§15), and while the mesh flag is off every route in this document
-answers like an unknown path (the account passkeys of §44 have flags of their own).
+answers like an unknown path (the account passkeys of §44 and the passwords of §45 have flags of their own).
 
 The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
@@ -99,7 +99,7 @@ A signed-in person, or an agent acting for that person with a scoped key, can:
     them). Used by the aid's inception (§2.5: its bytes are the literal shown there, ASCII only, the same under either
     encoding), the grants document's size limit and its `document_sha256` (§26.2, §26.9), and everything in §34
     (chain records and their hashes, frame bodies, items, decisions, keys documents and `keys_ref`, presence
-    challenges).
+    challenges), and the statement of §44.4.
   - **ASCII JSON**: keys sorted by Unicode code point, no whitespace (`,` and `:` as separators), `"` and `\` as
     `\"` and `\\`, the controls U+0008, U+000C, U+000A, U+000D and U+0009 as `\b`, `\f`, `\n`, `\r` and `\t`, and
     every other character outside U+0020–U+007E as `\uXXXX` with lowercase hex (above U+FFFF, as a UTF-16 surrogate
@@ -118,7 +118,8 @@ A signed-in person, or an agent acting for that person with a scoped key, can:
   (Unicode category Cf, such as U+200B, U+2060–2064 and U+FEFF; the joiners U+200C and U+200D are allowed, since
   Persian, Indic and emoji text need them) is refused with `400 bad_field`
   (`details: {field, reason: "hidden_characters"}`). A person's display name comes from their sign-in provider, so
-  it is not refused: the registry shows each such character as a visible marker (`⟦U+202E⟧`).
+  it is not refused: the registry shows each such character as a visible marker (`⟦U+202E⟧`). A display name that the person
+  types when creating an account with a password (§45.4) is refused like any other typed name.
 - **Account session (S)** means any sign-in session of a person: a web session, or the CLI's `a4sx login`
   session. It is enough for routes that admit nobody and widen nothing, with one stated exception: starting one's
   own cell on another computer (§30) hands that computer a new key for the cell on an account session alone.
@@ -129,7 +130,7 @@ A signed-in person, or an agent acting for that person with a scoped key, can:
   "signed-in person", it means H. A human-only action (§4.1) called with anything else answers
   `409 needs_signin` and changes nothing (§4.9).
   For an account with passkeys, while the confirm flag of §44.17 is on, a confirmation with a passkey takes the place of
-  the 12 hours (§44.8): a sign-in with a provider alone, however fresh, is then no longer enough. While it is off, §44.17 says
+  the 12 hours (§44.8): a sign-in with a provider or a password alone, however fresh, is then no longer enough. While it is off, §44.17 says
   what such an account can do.
 - "Key" means a scoped library key (§4.2). "Member token" and "link token" are the JWTs of §4.4 and §4.5.
 - A **cell** is one instance (§2.5) of one member in one mesh (a standalone cell, §20.6, is in none yet). Its kind
@@ -897,6 +898,9 @@ transaction** as the change, so no change is ever in force without its entry (v0
     passkeys, and a stolen one can only block.
   - With both proofs (a new sign-in and the code by mail) and its own signature it becomes active again at once. It then counts as
     new (§44.1), so for 72 hours it can be frozen and doesn't confirm lasting changes at once.
+
+  **And for passwords and authenticator apps (§45):** what then holds for a password from before the restore, for known browsers,
+  recovery codes and app codes is in §45.14.
 - **Fail closed.** If a verifier can't evaluate the rule (no fresh list, an unparsable entry, a list whose `seq`
   went backwards), it refuses the peer.
 - Entries hold only pseudonymous ids (`member_id`, `instance_id`, `fed_id`, `mesh_id`), never uids or names,
@@ -1349,6 +1353,7 @@ Rules:
 | 409 · 409 · 429 · 404 · 403 | `introductions_off` · `introduction_refused` · `introduction_limit` · `introduction_not_found` · `introduction_not_yours` | §26.22: introductions. | §26.22 |
 | 409 | `invite_not_on_hold` | §26.21: releasing the grants of an invite that has none waiting. | "This invite has no access rules waiting to be released." |
 | 401 · 400 · 410 · 404 · 409 · 429 | `passkey_not_accepted` · `passkey_invalid` · `passkey_page_expired` · `passkey_not_found` · `passkey_limit` · `passkey_last_active` · `recovery_running` · `recovery_blocked` · `address_stop_expired` · `account_disputed` · `undo_changed` · `undo_too_late` · `freeze_used` · `proofs_missing` · `mail_code_wrong` · `mail_code_expired` · `mail_code_limit` · `last_provider` · `passkey_confirm_off` · `change_not_found` · `change_done` | §44.14: account passkeys. | §44.14 |
+| 401 · 409 · 400 | `signin_not_accepted` · `mail_code_first` · `browser_changed` · `app_code_wrong` · `app_code_paused` · `password_refused` · `second_thing_needed` · `wait_after_reset` · `signin_change_waiting` · `address_in_use` · `provider_unlinked` · `signin_change_blocked` | §45.11: password and authenticator app. | §45.11 |
 | 409 | `instance_not_pending` | §17.11: approving or denying an instance that isn't `pending`. | "This session isn't waiting for approval." |
 | 403 | `mesh_inactive` | The mesh is archived, merged or deleted. | "This mesh is no longer active." |
 | 404 | `mesh_not_found` | The mesh is missing **or not visible to the caller** — one answer for both. | "No mesh found." |
@@ -3124,7 +3129,7 @@ When a person's account is erased:
 - Their instances' `os` and `client_version` are erased with them; their `pending` instances are revoked
   like active ones (a revocation entry is written and the row becomes `revoked`, §17.11, §18.8); and their
   pairing codes are deleted (the keys they minted are revoked with the person's other keys) (§17.10).
-- Their passkeys, waiting changes and recoveries are deleted (§44.15).
+- Their passkeys, waiting changes and recoveries are deleted (§44.15), and their password, app and recovery codes (§45.12).
 
 Erasing a workspace never deletes a mesh and removes no members: its links become `detached`
 (`detached_by_side: workspace`), and members who joined through them stay members.
@@ -3153,8 +3158,9 @@ Erasing a workspace never deletes a mesh and removes no members: its links becom
   `grants_state`); join requests; workspace links;
   federations (partner `mesh_id` and name); merges; and the mesh's events. Logged as `mesh.exported`.
 - **Account export**: each person's own memberships (mesh id and name, role, status, `joined_at`), their own
-  instances (with `os` and `client_version`), their own requests, and their connect offers (`offer_id`, `mesh_id`,
-  `status`, `created_at`; §20.9), and their passkeys by name, type, status and dates (§44.15).
+  instances (with `os` and `client_version`), their own requests, their connect offers (`offer_id`, `mesh_id`,
+  `status`, `created_at`; §20.9), their passkeys by name, type, status and dates (§44.15), and that they
+  have a password and an authenticator app, and since when (§45.12).
 - Neither export contains tokens, secrets, invite or unlisted-link values, endpoints, candidates, peer records,
   other people's uids or emails.
 
@@ -3270,6 +3276,8 @@ away).
 | hub: `REGISTRY_MESH_HUB` (§26.22, v0.12.39) | The hub extension: `hub` and `introductions` in the grants document, `role:hub` and `role:member`, the hub layer, and the introduction routes. **Default off.** | `REGISTRY_MESH_GRANTS` | A document with `hub` or `introductions` is refused (`400 bad_policy`, `unknown_field`), one with `role:` too (`unknown_identity`); the introduction routes answer the unknown-path `404`. A stored document keeps them and is read closed: no hub layer, no introduction, `role:` in a grant matches nothing and in a deny every live cell. |
 | account-passkeys: `REGISTRY_ACCOUNT_PASSKEYS` (§44, v0.12.40) | Account passkeys: the store, sign-in with a passkey, adding, freezing, undoing, suspending, restoring and removing, recovery and objections, the passkey origin's pages, and the discovery field `account_passkeys` (§39.3). **Default off.** | A configured passkey origin (§44.3) and a way to send account-security email. Not the mesh flag. | Every route of §44.13 and every page of the passkey origin answers the unknown-path `404` before any credential is read. Stored passkeys are kept and can do nothing. Recoveries and waiting changes stand still (§44.17). The confirm flag then counts as off. |
 | passkey-confirm: `REGISTRY_ACCOUNT_PASSKEY_CONFIRM` (§44.8, §44.9, v0.12.40) | The classes A, B, B+ and C for accounts with passkeys, waiting changes, and the confirmation in place of the recent sign-in of §34.4 (§44.12). **Default off.** | `REGISTRY_ACCOUNT_PASSKEYS` | Accounts without passkeys: nothing changes. An account with passkeys gets no B+ and no C action (`409 passkey_confirm_off`), unless the deployment explicitly sets the fallback of §44.17; its class A and B actions take what their own sections say. No answer carries `reason: "passkey_confirm"` and no intent is `scheduled`. The rules for the passkeys themselves (§44.6, §44.7, §44.10, §44.11) hold all the same. |
+| account-password: `REGISTRY_ACCOUNT_PASSWORD` (§45, v0.12.41) | Signing in with an address and a password, the authenticator app and recovery codes, for accounts that exist: every `use`, route and field of §45 but creating an account. **Default off.** | `REGISTRY_ACCOUNT_PASSKEYS` (the passkey origin and its ceremonies) | The routes and every `use` of §45.10 answer as if they didn't exist (`404` for an unknown path, `400 bad_field` for `use`), and the sign-in page has no form. Stored passwords and apps are kept and can do nothing. Waiting changes of §45.6 and the 72 hours of an undo stand still (§45.15). "Both proofs" then need a linked provider. |
+| account-signup: `REGISTRY_ACCOUNT_SIGNUP` (§45.4, v0.12.41) | Creating an account with an address and a password. **Default off.** | `REGISTRY_ACCOUNT_PASSWORD` | `use: "signup"` is refused (`400 bad_field`) and the sign-in page doesn't offer it. Accounts made while it was on stay as they are. |
 | cell-billing-account: `REGISTRY_MESH_CELL_BILLING_ACCOUNT` (Appendix A, Phase 2, v0.12.28) | Optional per-cell owner-only `billing_account` reporting (`PUT /me/mesh/cells/{instance_id}/billing-account-reporting`, allow-listed self-report fields, and `/me/mesh/cells` display). **Default off.** | `REGISTRY_MESH_CONSOLE` | The route answers the unknown-path `404` before any credential is read; `billing_account` is refused (`400 bad_field`); nothing is stored or returned on `/me/...`. |
 
 Every new flag defaults **off**; turning any flag on is strictly the owner's decision.
@@ -8664,6 +8672,9 @@ provider does is stated to the authors' knowledge and is untested (`KNOWN-ISSUES
 - **Tested per provider.** One test per provider (Google, Microsoft, GitHub) shows what a step-up really does there
   (a forced login or not, `auth_time` present and its value after a silent redirect) and that the check accepts and
   refuses as written here. A tab MUST NOT offer these steps until all three pass.
+- **A password (§45)** typed on the passkey origin at most 300 s before, with its second step, is a recent sign-in, unless it is
+  young (§45.1) or from before a restore (§45.14). An account that has a password uses it, or a passkey, for these steps; a round trip
+  to a provider counts there only while the password is young.
 - Any other provider added later gets the Microsoft rule if it is standard OIDC with `auth_time`, else the GitHub one,
   and this list names it.
 - **An account with passkeys** gives a confirmation on the passkey origin instead of any of these, while the confirm flag of
@@ -14540,7 +14551,7 @@ address, location or browser string is stored with a passkey.
   that carries `Authorization` is refused, as on the key origin. Its only cookie is the browser's random value (§44.4).
 - **Nothing leaks around it.** It never sends a CORS header (no `Access-Control-Allow-*` on any answer), and every answer has
   `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
-- **Codes sent by mail are typed here and nowhere else** (§44.4).
+- **Codes sent by mail are typed here and nowhere else** (§44.4), and so are passwords, app codes and recovery codes (§45).
 - **What the main site gets back** is a one-time code (§44.4), never the signature, the credential id or the user handle.
 - **The prompt belongs to the browser or the operating system.** The page MUST NOT draw an imitation of it. It designs
   what stands before it, while it is open (a way to open it again, and a cancel) and after it.
@@ -14558,9 +14569,20 @@ random bits. A sign-in page that is opened without a ceremony sends the browser 
 once, without asking the person anything.
 
 **One browser.** The passkey origin gives each browser one random 32-byte value in a cookie (name with the `__Host-` prefix,
-`Secure`, `HttpOnly`, `SameSite=Strict`) and keeps it over several ceremonies. At the first load of a ceremony's page the registry
-notes the SHA-256 of that value with the ceremony. So a second page that is open in the same browser doesn't make the first one
-invalid. Any other browser that opens the address, and every request without the noted value, gets `410 passkey_page_expired`.
+`Secure`, `HttpOnly`, `SameSite=Strict`) and keeps it over several ceremonies.
+- **Loading the page does nothing:** it neither sets nor changes the cookie, and binds nothing. A browser doesn't send this cookie when
+  it comes from another site, for example from a sign-in provider or a link in an email. A page that then set a new one would make the
+  other ceremonies of this browser invalid.
+- **The page's first request binds.** It goes from the loaded page to its own origin (`POST /ceremonies/{ceremony_id}/open`, §44.13), so
+  the browser sends the cookie if it has one. The registry notes the SHA-256 of the value with the ceremony. **Only this answer sets a
+  cookie, and only if the request carried none.** The registry refuses the request unless its `Origin` is exactly the passkey origin, so
+  that no other site can make a browser send it; an `Origin` of `null` or a missing one is refused too. If two pages of a browser that
+  has no cookie yet send it at the same moment, the one whose value was replaced has to start again.
+- **The first binding wins,** and it is never changed. The same browser can load the page again. Any other browser that opens the address,
+  and every request without the noted value, gets `410 passkey_page_expired`. So does every other request for a ceremony that isn't bound
+  yet.
+
+So a second page that is open in the same browser doesn't make the first one invalid.
 
 **The statement.** What a passkey signs is the hash of a JSON object with exactly these members:
 
@@ -14580,9 +14602,12 @@ invalid. Any other browser that opens the address, and every request without the
 | `exp` | Epoch seconds; the ceremony's expiry. |
 
 `challenge = SHA-256("a4sx-account-passkey/1" ‖ 0x00 ‖ JCS(statement))` (JCS: §1.5). A member that isn't listed makes the
-statement invalid. For a class B confirmation the content is the action that asked for it, although the confirmation
-then also serves others (§44.8). The call names the account's `active` passkeys in `allowCredentials`, except at `signin`
-(§44.5), which names none, and at `object`, which names the one that objects.
+statement invalid. **`params` holds only** strings, integers within ±(2^53 − 1), booleans, null, lists and objects. A request with
+anything else, for example a number with a fraction or an exponent, with a string or a member name that isn't valid Unicode (a lone
+surrogate), or with a member name that occurs twice in one object, is refused with `400 bad_field` before a statement is made. So
+every implementation gets the same bytes. For a class B confirmation the content is the action that asked for it, although the
+confirmation then also serves others (§44.8). The call names the account's `active` passkeys in `allowCredentials`, except at
+`signin` (§44.5), which names none, and at `object`, which names the one that objects.
 
 **What the page shows** for `confirm`: the action in words, its target, **every** parameter as the confirm page of §4.9 lists
 them, who asked, from when it applies, and until when where it ends. For a key, what the key may do; for a payment, the
@@ -14604,7 +14629,7 @@ sign-in always `401 passkey_not_accepted` without one):
 A creation is checked in the same way (`webauthn.create`, UP, UV and AT set, the algorithm, a credential id no account
 has). The ceremony is used up by the same record that stores its result (below).
 
-**One record decides (normative).** This holds for every decision of this section: the result of a ceremony, adding, freezing,
+**One record decides (normative).** This holds for every decision of this section and of §45: the result of a ceremony, adding, freezing,
 undoing, suspending, restoring and removing a passkey, a waiting change, a recovery, an objection, a change of address and an
 erasure.
 - The registry writes **one durable record** that decides the outcome. Before it is written nothing has happened; once it is
@@ -14634,23 +14659,34 @@ every one of them:
   - for each **known browser** (below) that asks: 3 codes per hour and 5 per day;
   - for each active **passkey** that asks with a confirmation (`use: "request_code"`, `target` the purpose): 3 per hour and 5 per
     day;
-  - for everything else together, the account's general budget: 5 per hour and 10 per day.
+  - for everyone else who has shown a linked provider's sign-in or the account's password in that ceremony or session, together: the
+    account's general budget, 5 per hour and 10 per day;
+  - for requests that show **only an address** (§45: a reset, the code before a password, creating an account), together: 3 per hour
+    and 10 per day for that address, and a limit for each requester (§14.1). These never count against another budget;
+  - for requests with the link of a notice (§45.8), for each such link: 5 per hour and 10 per day.
 - **A known browser** has signed in to this account successfully at least 72 hours ago. At that sign-in the main site sets a
   random 32-byte mark in a cookie (`Secure`, `HttpOnly`, host only), and the registry keeps its SHA-256 with the account and the
   time. The registry reads it when a ceremony starts and copies the result into the ceremony, so the passkey origin never gets
-  the cookie. The mark counts for the host that set it: a browser known on one main host isn't known on another. The mark only
-  chooses the budget: it signs nobody in and proves nothing. An account has at most 10 marks. Over
+  the cookie. The mark counts for the host that set it: a browser known on one main host isn't known on another. Alone the mark
+  signs nobody in and proves nothing. It chooses the budget, and next to a password or a code by mail it is the second thing of §45,
+  where it is checked again at the redemption (§45.5). An account has at most 10 marks. Over
   that the **youngest goes first**, the new one included, so a mark younger than 72 hours never pushes out an older one.
-  Whatever signs out all other sessions (§44.7, §44.10) deletes the marks of all other browsers too.
+  Whatever signs out all other sessions (§44.7, §44.10, §45.7) deletes the marks of all other browsers too; they may
+  still serve to undo a sign-in change, for as long as that is possible, and for nothing else (§45.8).
 - **What stays open:** on a new device and with no active passkey at hand, the person shares the general budget with whoever has
-  the provider account, who can use it up day after day. Then a known browser is needed, or the operator's support.
+  the provider account or the password, who can use it up day after day; and a person who can show only their address shares that
+  budget with everybody who knows the address (§45.16). Then a known browser is needed, or the operator's support.
 - The mail names the purpose and the one host where the code may be typed (§44.16). Only the SHA-256 of a code, salted with
   its ceremony, is stored.
 
-**Both proofs.** Where this section asks for "both proofs", it means a **new sign-in** with a linked provider and a code by mail:
-- *New sign-in:* the browser session that starts the ceremony was made by a provider sign-in at most 300 seconds before. The
+**Both proofs.** Where this section asks for "both proofs", it means a **new sign-in**, with a linked provider or the account's
+password, and a code by mail:
+- *New sign-in with a provider:* the browser session that starts the ceremony was made by a provider sign-in at most 300 seconds before. The
   provider is asked for a real one where it offers that (§34.4). Because a provider can let it pass silently, the code is never
   left out. A session that a passkey opened doesn't count here.
+- *New sign-in with a password* (§45): the password was typed on the passkey origin at most 300 seconds before, with its second step.
+  A young password (§45.1) and one from before a restore (§45.14) don't count. A code by mail that was that second step isn't the
+  second proof too; that takes a code of its own.
 - **How the registry knows:** at the start it copies the session's own recorded sign-in time into the ceremony, and it sets the
   time of the accepted code there itself, on the passkey origin's route. The step that needs both proofs runs only when both
   are in that same ceremony (`409 proofs_missing` otherwise). Nothing in a request can claim either.
@@ -14668,9 +14704,12 @@ never guesses a reason.
 
 ### 44.5 Signing in with a passkey
 
-- **The sign-in page is served by the passkey origin.** It offers the passkey first, then the sign-in providers, then
-  "Can't access your account?". Its one passkey button opens the prompt directly.
-- `navigator.credentials.get` is called **without** `allowCredentials`. The page has no field for an address or name.
+- **The sign-in page is served by the passkey origin.** It offers the passkey first, then address and password
+  where passwords are on (§45.5, §45.15), then the sign-in providers, then "Can't access your account?". Its one passkey button opens the
+  prompt directly. Where the browser can offer passkeys while the person fills in the address field (conditional mediation), the page
+  SHOULD use it, in the same ceremony.
+- `navigator.credentials.get` is called **without** `allowCredentials`. A passkey never needs an address or name; the only field for
+  one is that of the password.
 - **No statement about accounts.** The page and every answer are the same whether an address has an account, whether an
   account has passkeys, and whether a passkey is unknown or removed. One case differs: whoever signs correctly with a
   **suspended** or **frozen** passkey has shown that they hold it, and is told so, and how to object where that is possible
@@ -14678,7 +14717,7 @@ never guesses a reason.
 - **The session** a passkey opens is a browser session. It is an H (§1.5), its sign-in time is the time of the accepted
   signature, and it counts as a recent sign-in for §34.4 for 300 seconds (never as one
   of the two proofs of §44.4). It also counts as "confirmed recently" (§44.8).
-- Signing in with a provider keeps working for an account with passkeys. Such a session is what §1.5 makes it. It
+- Signing in with a provider or a password (§45) keeps working for an account with passkeys. Such a session is what §1.5 makes it. It
   reads, and it takes class A actions; for every other class it needs a passkey (§44.8).
 - A command-line or desktop sign-in that is paired in the browser (`a4sx login`) can be approved from such a session as
   before and stays what §1.5 says: never an H, and never a confirmation.
@@ -14777,9 +14816,9 @@ proofs (§44.4). It is possible without a freeze before it, too.
 - **Undo** (`use: "undo"`). `GET /me/passkeys/{passkey_id}/undo` lists what will be undone and what can't be; the person confirms
   exactly that list (`list_sha256`; if it changed meanwhile, `409 undo_changed`). By one record (§44.4) the passkey is removed, and
   everything made since with a confirmation by it, or in a session it opened, is taken back: keys and tokens are revoked,
-  invites too, members they let in are removed, cells it added are revoked, a rules change is rolled back to the version before it
-  (§26.9; where later versions exist, see below), further passkeys it confirmed are removed, and
-  waiting changes and approvals are cancelled. All other sessions of the person are signed out, `a4sx login` sessions
+  invites too, members they let in are removed, owner and admin rights it gave are withdrawn (below), cells it added are revoked, a
+  rules change is rolled back to the version before it (§26.9; where later versions exist, see below), further passkeys it confirmed
+  are removed, and waiting changes and approvals are cancelled. All other sessions of the person are signed out, `a4sx login` sessions
   included.
 - **Unfreeze** (`use: "unfreeze"`). The passkey works again, and so does what was made with it. **After that a session alone can't
   freeze the same passkey again** (`409 freeze_used`); undoing it with the passkey or the proofs named above stays possible while
@@ -14789,6 +14828,8 @@ proofs (§44.4). It is possible without a freeze before it, too.
   what that change opened, or it **doesn't undo it automatically**: then the narrower version applies, of the present rules and
   the same rules without that change, until an admin of the mesh has looked and saved the rules (§26.9). It says so to the
   person in the list and to the mesh's admins in a notice, which doesn't mention a passkey.
+- **Owner and admin rights.** Whoever was made an admin has the role from before again. An offer of ownership that nobody has accepted
+  yet is withdrawn. What a new admin did with the right meanwhile stays, and is listed as something that can't be undone.
 - **What can't be undone** is listed: an export, a payment, a final deletion, a transfer or merge that has happened, and a
   request or message that already ran.
 - **The first passkey.** When the undone passkey was the account's first, the account is again one without passkeys, so the
@@ -14883,10 +14924,11 @@ human-only action (§4.1) that isn't listed is class B+.**
 | **B+** | Making a key: a library or mesh key and granting a scope (§4.2), a pairing code (§17.12), a provisioning token, one with a preset included (§29.1), a claim with `run_on_its_own` (§20.16), a wake hook (§37.2). What the key may do is part of `params`. |
 | **B+** | Exports (§13.3), and archiving a mesh from a session, which the web calls deleting it: restorable for 30 days (§5.1). |
 | **B+** | Adding, restoring, and by a passkey suspending, undoing or unfreezing a passkey (§44.6, §44.7). Making or removing a human cell (§34.1). |
+| **B+** | The sign-in changes that §45.7 marks B+: changing the password, adding a first authenticator app. |
 | **B+** | A payment, where a deployment takes payments. |
 | **C** | Offering a mesh to a new owner (§5.2; accepting it is B+), and confirming a merge (§11.6). |
 | **C** | Deleting a mesh for good at once (`DELETE /meshes/{mesh_id}`, §5.1). |
-| **C** | Changing the account's email address, linking or unlinking a sign-in provider, removing a passkey for good. |
+| **C** | Changing the account's email address, linking or unlinking a sign-in provider, removing a passkey for good, and the sign-in changes that §45.7 marks C. |
 | **C** | Where payouts go, where a deployment makes payouts. |
 | **C** | Anything that switches off future approvals (reserved, §44.12). |
 
@@ -14899,13 +14941,18 @@ human-only action (§4.1) that isn't listed is class B+.**
     sent to the new address are dead, and a recovery that was started with one is cancelled. Both addresses get a notice. Nothing
     else is taken back; the address can be changed again, as class C.
   - It takes no confirmation with a passkey, and it works while the account is disputed.
-- **The last sign-in provider can't be unlinked** (`409 last_provider`), also not with two passkeys: without one there is no new
-  sign-in, and so no recovery.
+  - On an account with a password it is one of the sign-in changes of §45.8: the undo there needs no sign-in, and takes back every such
+    change together, in whatever order they were made. The page offers both. Where codes and notices go meanwhile: §45.6, §45.8.
+- **The last sign-in provider can't be unlinked** (`409 last_provider`), also not with two passkeys, unless the account has a password,
+  and then the password can't be removed (§45.7): without either there is no new sign-in, and so no recovery.
+- **After a reset of the password without a second thing** (§45.6) every action of class C here, and everything else that can't be taken
+  back, has to wait up to 72 hours, on accounts without passkeys too.
 - **Merging accounts.** Where a deployment merges an empty second account into another one when a provider is linked, an account
-  that has or ever had a passkey never counts as empty.
+  that has or ever had a passkey, or has a password, never counts as empty.
 - **Leaving stays possible.** These rules never keep a person from deleting their account or ending a contract. The deletion of
   the account is class C; an account that has no active passkey asks for it with both proofs (§44.4), and it runs
-  after 72 hours unless it is cancelled. A dispute doesn't stop it for longer than that. Two ways never need a passkey at all:
+  after 72 hours unless it is cancelled. A dispute doesn't stop it for longer than that. After a reset
+  without a second thing it can be asked for once those 72 hours are over (§45.6). Two ways never need a passkey at all:
   ending a contract, and a request for erasure sent to the operator, who checks who is asking in its own way.
 
 ### 44.10 Recovery
@@ -15064,7 +15111,7 @@ browser session of any age; anything else that is signed in gets `409 needs_sign
 |---|---|---|---|
 | `GET /me/passkeys` | S | — | `200 {passkeys: [{passkey_id, name, device_type, synced, attested, status, created_at, last_used_at, is_new, freezable, waiting_until?, can_object_until?}], has_or_had, second_device: bool, recovery?: {started_at, effective_at, held: bool, cancel_needs: "nothing" \| "passkey_or_proofs" \| "proofs"}, recovery_blocked_until?, disputed?: {about: "recovery" \| "suspension", since, until?, support: bool}, confirmed_until?}` |
 | `PATCH /me/passkeys/{passkey_id}` | B + class B | `{name}` | `200 {passkey}`; `400 bad_field`; `404 passkey_not_found` |
-| `POST /me/passkeys/ceremonies` | B; without a session only for `signin` (`object` is a second step of it) | `{use, code_challenge, return, passkey_id?, intent_id?, change_id?, action?, params?, list_sha256?, wait?}`. `use` is one of §44.4 or `recover` · `delete_account`; `wait: true` is the person's choice of the 72 hours (§44.8) | `201 {ceremony_url, expires_at, needs: [step]}` (`step`: `mail_code` · `create` · `passkey` · `second_passkey`); `400 bad_field`; `404 passkey_not_found` · `intent_not_found` · `change_not_found`; `409 needs_signin` (`signin_not_recent`: where both proofs are needed) · `passkey_limit` · `passkey_last_active` · `recovery_running` · `recovery_blocked` · `account_disputed` · `undo_too_late` · `undo_changed` · `email_required` · `last_provider` |
+| `POST /me/passkeys/ceremonies` | B; without a session only for `signin` (`object` is a second step of it) | `{use, code_challenge, return, passkey_id?, intent_id?, change_id?, action?, params?, list_sha256?, wait?}`. `use` is one of §44.4 or `recover` · `delete_account`, or one of §45.10; `wait: true` is the person's choice of the 72 hours (§44.8) | `201 {ceremony_url, expires_at, needs: [step]}` (`step`: `mail_code` · `create` · `passkey` · `second_passkey`); `400 bad_field`; `404 passkey_not_found` · `intent_not_found` · `change_not_found`; `409 needs_signin` (`signin_not_recent`: where both proofs are needed) · `passkey_limit` · `passkey_last_active` · `recovery_running` · `recovery_blocked` · `account_disputed` · `undo_too_late` · `undo_changed` · `email_required` · `last_provider` |
 | `POST /me/passkeys/ceremonies/redeem` | the code and its verifier; the same browser session, except at `signin` | `{code, code_verifier}` | `200 {use, result}` and the new session id (§44.4), set as the deployment sets its sessions; `400 passkey_invalid`; `409 undo_changed` · `account_disputed`; `410 passkey_page_expired` |
 | `POST /me/passkeys/{passkey_id}/freeze` | B | — | `204`; `404 passkey_not_found`; `409 undo_too_late` · `freeze_used` |
 | `GET /me/passkeys/{passkey_id}/undo` | S | — | `200 {items: [{kind, id, name?, undoable, narrowed?: true}], sessions, list_sha256}`; `404 passkey_not_found`; `409 undo_too_late` |
@@ -15077,6 +15124,7 @@ browser session of any age; anything else that is signed in gets `409 needs_sign
 
 | Route | Body | Answer and errors |
 |---|---|---|
+| `POST /ceremonies/{ceremony_id}/open` | — | `204`: binds the ceremony to this browser (§44.4), the only route that works without the cookie and the only one that sets it. Again from the same browser: `204`, nothing changes. `410 passkey_page_expired`, also for another, a `null` or a missing `Origin` |
 | `POST /ceremonies/{ceremony_id}/mail-code` | — | `202 {expires_at}`: sends a code for this ceremony's purpose and ends the one before; `410 passkey_page_expired`; `429 mail_code_limit` |
 | `POST /ceremonies/{ceremony_id}/mail-code/verify` | `{code}` | `204`; `400 mail_code_wrong` (`details.tries_left`); `410 mail_code_expired` · `passkey_page_expired` |
 
@@ -15346,14 +15394,22 @@ An implementation is checked against at least these:
 - a passkey removed by two others can object for 72 hours if one of the two became established less than 30 days ago, else not;
 - both proofs cancel a recovery also after the first cancel; after the second cancel with both proofs within 30 days no recovery
   starts, cancels by click or passkey don't count, and active passkeys go on working;
-- a second ceremony opened in the same browser leaves the first one valid;
+- a second ceremony opened in the same browser leaves the first one valid, also when its page is reached from another site, so that the
+  page's own load carries no cookie; loading a page sets no cookie and binds nothing, and a load by one browser doesn't keep another
+  one from binding;
+- the first request of the page sets a cookie only if it carried none, a second browser can't bind the ceremony again, and the request is
+  refused with another `Origin`, with `null` and without one;
+- `params` with a fraction, an integer beyond ±(2^53 − 1), a lone surrogate or a member name that occurs twice are refused, before
+  anything is signed;
 - a change of address can be stopped from the old address for 72 hours, once, and not without a sign-in;
 - codes used up without a passkey from an unknown browser don't stop a known one from getting a code, and a mark younger than 72
   hours doesn't count;
-- undoing leaves everything that is older than the passkey;
+- undoing leaves everything that is older than the passkey; an admin it promoted is an ordinary member again, and what that admin did
+  meanwhile is listed;
 - after a stop at any point between the deciding record and the changes that follow, the outcome is the one of the record, and no key
   it revokes is accepted meanwhile; a record that can't be read stops the start;
-- a waiting change, a recovery and a change of address don't get past their 72 hours while the email only waits in the
+- a waiting change, a recovery and a change of address don't get past their 72 hours (a reset of §45.6: 24)
+  while the email only waits in the
   registry's queue, or once the registry knows that it couldn't be delivered; a returned email without the notice's reference changes
   nothing;
 - an event of §44.15 from anyone but the registry changes nothing, live or in a rebuild;
@@ -15364,6 +15420,595 @@ An implementation is checked against at least these:
 
 **Open:** the form for the human cell (§44.12); WebKit, where neither signing in nor adding was tested, in Safari or on an
 iPhone; test vectors for the statement and its hash. `KNOWN-ISSUES.md` lists them.
+
+---
+
+## 45. Password and authenticator app (v0.12.41)
+
+A person can sign in with their email address and a password, and can add an authenticator app that shows one-time codes.
+This section says how both count next to the sign-in providers and the passkeys of §44. It is normative where a flag of
+§45.15 is on.
+
+In short:
+- A password alone opens an account only in a browser the account knows, and only while no app is set up.
+- The mailbox alone never opens an account at once.
+- Neither a password nor a code from an app **confirms** an action of an account with passkeys.
+
+### 45.1 Terms
+
+The terms of §44 hold here too: ceremony, both proofs, class, established, notice, waiting change.
+
+- **Proven address**: an address the registry has proved itself, by a code sent there and typed on the passkey origin. An
+  address that a sign-in provider reported isn't one, whatever the provider says about it.
+- **Lookup form** of an address, the only one in which addresses are compared: the ASCII letters A to Z in lower case, and the
+  domain in its ASCII form (A-labels). Nothing else is changed: no dot and no "+" part is removed, and other characters of the
+  part before the "@" stay as they are.
+- **Password account**: an account that has a password. Its password belongs to the account's verified address (§44), which
+  is then a proven one. There is no user name besides it.
+- **One address, one password account.** A proven address, in its lookup form, belongs to at most one password account. It counts as
+  taken, too, as long as an undo (§45.8) or a stop (§44.9) can still bring a password account with this address back. The record
+  that gives a password account its address checks this (§44.4), so two at the same moment can't both get it. A second one is
+  refused (`409 address_in_use`), and the person learns it only after they typed the code that was sent to that address.
+- **App**: an authenticator app that holds one secret of the account and shows codes by RFC 6238. An account has at most one.
+- **Recovery codes**: a set of codes, made with the app. Each stands in for one app code, once.
+- **Second thing**, next to a password or a code by mail: a **known browser** (§44.4), an app code or a recovery code.
+- **Second step** of a sign-in with a password:
+  - with an app: an app code or a recovery code, on every browser;
+  - without one: nothing on a known browser, otherwise a code by mail.
+  - In the two cases of §45.5 ("on every browser") a code by mail comes on top.
+- **Young password**: one that was set by a reset (§45.6) and has been in force for less than **72 hours**, counted as in
+  §44.6. Changing a young password with itself doesn't end that: the new one stays young until those 72 hours are over.
+- **Sign-in change**: setting, changing, resetting or removing a password; adding, replacing or removing an app; changing the
+  account's address; linking or unlinking a sign-in provider. New recovery codes count as replacing the app. The last two
+  count on an account that has a password, and also if it had one, or gets one, within 72 hours of them.
+
+### 45.2 The password
+
+- **Length:** a registry MUST ask for at least **15** characters and accept at least 64. It counts Unicode code points, after
+  normalising to NFC. It MUST NOT cut a password, ask for kinds of characters or make it expire. It allows pasting and
+  password managers.
+- **Known passwords:** when one is set, the registry MUST refuse it if it is on a list of common or leaked passwords, or if it
+  is the person's address or name. The check MUST NOT give the password, or a value from which it can be guessed, to anyone
+  else.
+- **Stored** is only a salted hash by a memory-hard function made for passwords. The minimum is Argon2id with 19 MiB of
+  memory, 2 passes and 1 lane, or a function at least as costly to guess. On top of it the hash MUST be encrypted, or
+  computed with a secret, under a key that is kept neither with the hashes nor in their backups. A deployment that raises
+  the cost renews a hash at the next sign-in.
+- **It is typed on the passkey origin only** (§44.3). The main site has no field and no route for it.
+- A password never appears in a log, an event, an email, an export or an error; a wrong one doesn't either.
+
+### 45.3 The app and the recovery codes
+
+- **The secret** is at least 160 random bits, with HMAC-SHA-1, 6 digits and steps of 30 seconds, because that is what the
+  common apps support. It is stored encrypted, under a key as in §45.2.
+- **Setting up:** the passkey origin shows the secret once, as a QR code it draws itself and as text. The app counts only
+  after one code from it was accepted. Until then nothing is stored outside the ceremony. The secret is never shown again.
+- **Which codes:** the present step and the one before it. The registry stores the account's last accepted step in the same
+  record that stores the result (§44.4), and refuses that step and every earlier one. So a code works once, on whatever
+  server and for whatever use.
+- **Recovery codes:** at least 8 in a set, each with at least 64 random bits, shown once. The registry stores only their
+  hashes, salted, and for codes of less than 112 bits by a function as in §45.2. A new set ends the old one. An accepted
+  code is used up by the same record. It doesn't switch the app off.
+- **One counter for wrong app codes** per account, for every use together: sign-in, reset, change and cancel.
+  - After 5 wrong ones in a ceremony it ends, and the person gets a notice.
+  - After **20** without a success, app codes aren't accepted any more from browsers the account doesn't know, and the
+    person gets a notice that says how to go on. Recovery codes still work there. A right code from a known browser, an
+    accepted recovery code or a new password sets the counter back.
+  - **This pause doesn't end by time.** Somebody who has only the password and the mailbox left, and no recovery code, no known
+    browser and no other way to sign in, goes on as with a lost app (§45.6).
+  - An app code is only looked at once a password, a code by mail or a session was accepted before it. So someone who
+    only knows the address can't raise the counter.
+- **After a sign-in with a provider or a passkey the app isn't asked.** The page where the app is added says so.
+
+### 45.4 Creating an account
+
+1. The person types a name, an address and a password on the passkey origin. The registry keeps them with the ceremony only.
+2. A code goes to the address. When it is typed, one record creates the account, with this address as its proven and verified
+   one.
+
+- **There is no account before the code.** So nobody can occupy somebody else's address, and an abandoned sign-up leaves
+  nothing.
+- **An address that is taken** (§45.1), or another account's proven one: the email says so and carries no code (§45.13). The page is the
+  same.
+- **An address that a provider only reported** for another account never blocks a sign-up. After the code, and only then, the
+  page says that another account uses it, and offers to sign in there instead. Going on creates a separate account.
+- The name follows the rules for names that a person types (§1.5). A public handle MUST NOT be derived from the address.
+- The page may offer a first passkey in the same ceremony; the code just typed then serves as its code by mail.
+
+### 45.5 Signing in with a password
+
+- The sign-in page (§44.5) has one form for address and password. The person sees the same page, the same answer and the same
+  timing for an address without an account, one without a password, and a wrong password. For the first two the registry
+  does the same work with a fixed dummy.
+- **Finding the account** compares the lookup form (§45.1). It finds at most one password account.
+- **After a right password** comes the second step, where one is due. That it comes shows that the password was right; this is
+  accepted.
+- **A code by mail on every browser**, known ones included, is needed in two cases: with a password from before a restore, until it is
+  changed (§45.14), and with any password while undo is blocked (§45.8). It comes **in addition** to the app code or recovery code where
+  there is an app, and never replaces it.
+- **A known browser is checked twice**, whenever it counts as the second thing: when the ceremony starts, and again when its
+  result is redeemed. The redeeming request MUST carry the same mark, and the mark MUST belong to the account and have been
+  old enough at the start. Otherwise nothing takes effect (`409 browser_changed`).
+- **The session** is a browser session like one made by a provider: an H (§1.5), and for 300 seconds a recent sign-in
+  (§34.4). With a **young password** it is an H, but no recent sign-in and not one of the two proofs. The session records
+  how it was made.
+- **On an account with passkeys** it reads and takes class A actions, like a session made by a provider (§44.5).
+
+**Without locking anyone out:**
+- A registry counts wrong passwords separately for each known browser of the account and for all other browsers together. The
+  second count goes by the address that was typed, whether or not it has an account. Wrong tries from other browsers MUST
+  NOT stop a known one.
+- After at most **100** wrong tries in a row from other browsers, or earlier if the deployment chooses, those browsers have to
+  enter a code by mail **first**, before a password is checked (`409 mail_code_first`). It is the same for an address without
+  an account.
+- Limits per IP address count failures only and leave out known browsers. The limits per address and per IP address are
+  checked **before** the hash is computed. A registry under load MUST keep some of its capacity for known browsers; it MAY
+  send all others to the code first.
+
+### 45.6 A forgotten password, a lost app
+
+1. The person types their address. The answer is the same for every address. Where the account has a password, a code goes out.
+2. They type the code, give a second thing, and choose a new password.
+
+- **With a second thing** the reset takes effect when the ceremony's result is redeemed (§44.4), not before.
+- **Without one, and without an app,** the reset becomes a waiting change (§44.8), here of **24 hours**, not 72. Meanwhile the present
+  password works. The notices go out as for every waiting change, to each session too, and the 24 hours count and stand still as in
+  §44.6. Once the reset has taken effect, it can be undone for 72 hours like every sign-in change (§45.8).
+- **A waiting reset ends**, with a notice, as soon as the password changes in any other way: set, changed, reset with a second thing,
+  removed, or brought back by an undo. This **counts as a cancel** with the password (below), so the second one within 30 days leads to
+  the block. It also ends when an app is added or the address is changed; that doesn't count as a cancel.
+- **Without one, on an account with an app,** there is no reset (`409 second_thing_needed`). Waiting doesn't help.
+- **As long as a change of address can be undone or stopped** (§45.8, §44.9), the codes of this section go to the **undo address**
+  (§45.8), the new one gets none, and only a reset with a second thing is possible. Once delivery to the undo address has failed for
+  good (§45.8), they go to the new address; still only a reset with a second thing is possible, until support has decided.
+- A reset ends all other sessions, command-line sign-ins included. The password is young from then on. A reset never adds,
+  removes or replaces an app or a passkey.
+- An account without a password gets an email that says so. For an address without an account nothing is sent.
+- One of these changes waits at a time (`409 signin_change_waiting`).
+
+**The code always goes to the address as it is stored with the account**, never to the one that was typed.
+
+**A lost app.** Whoever has no recovery code either can have the app switched off, with a code by mail **and** the password or a
+known browser. It is a waiting change of 72 hours. With a known browser the password can be reset in the same ceremony. The
+**first** app of an account can be switched off with the same two **at once** while it is less than 72 hours old. An app that
+replaced another one can't, however new it is; for it there is the undo of §45.8.
+
+**Cancelling** a waiting reset or a waiting removal of the app takes one click in a browser session (class A), the first time.
+Every further time it takes a passkey, an app code or the present password. After the second such cancel within 30 days, a
+change of the password that ended a waiting reset included, no further one of these changes starts for 30 days
+(`409 signin_change_blocked`), and support decides, as in §44.10.
+
+**After a reset without a second thing, what can't be taken back has to wait.** Somebody who can only read the mailbox gets such a
+password too. So while it is young (72 hours, §45.1), the registry refuses **every action that an undo couldn't take back**
+(`409 wait_after_reset`), on accounts without passkeys too. This is a class, not a closed list. In it are at least:
+- every action of class C in §44.9 and §45.7; on an account without passkeys the class only says which actions are meant;
+- every export;
+- a payment, and a payout;
+- giving somebody owner or admin rights, by an invite or a promotion;
+- deleting anything that can't be restored, also in a deployment's own parts (workspaces, secrets, published items, for example), and
+  deleting the account.
+
+Not in it are: archiving a mesh, as long as it can be restored (§5.1); actions of class A; an undo, a stop and a cancel; ending a contract,
+and a request for erasure to the operator (§44.9).
+
+- **Where it holds:** for the sessions opened with this password, and for everything made with them, such as command-line sign-ins, keys
+  and cells. The registry notes it with each of them, and it stays until the same 72 hours are over.
+- **The way out:** the action is confirmed with an **established passkey**, or comes with a new sign-in (§44.4) with a **provider that was
+  linked before the reset was started**. It serves that action only. A session that such a passkey or provider opened isn't affected.
+- **What ends it:** the 72 hours, or an undo (§45.8). A new password doesn't: whether it was set with the young one or by another reset, it
+  takes over the rule and the time that is left; another reset without a second thing starts the 72 hours again. Only a password that
+  was set by the way out is free of it.
+- A reset **with** a second thing isn't concerned: that person has shown more than the mailbox. The rules for a young password hold there
+  as before.
+
+### 45.7 What each sign-in change takes
+
+| Step | Account without passkeys | Account with passkeys |
+|---|---|---|
+| Setting a first password (the code goes to the verified address, which is a proven one from then on) | both proofs | class C, and a code to the verified address |
+| Changing the password | the present password with its second step, typed for this | the same, and class B+ |
+| Setting a new password without the present one | a reset (§45.6) | a reset, or class C |
+| Adding a first app | a new sign-in | class B+ |
+| Replacing the app; new recovery codes | both proofs | class C |
+| Switching the app off | both proofs; a lost app: §45.6 | class C; a lost app: §45.6 |
+| Removing the password | a new sign-in | class C |
+| Linking or unlinking a sign-in provider of a password account | a new sign-in | class C (§44.9) |
+| Changing the address of a password account | a new sign-in, and a code to the new address | class C (§44.9), and a code to the new address |
+
+- **"New sign-in" and "both proofs"** are those of §44.4. A code used to sign in isn't accepted a second time (§45.3).
+- **The first passkey** of a password account takes both proofs, as for every account (§44.6).
+- **The last way in.** The password can't be removed while no provider is linked, and the last provider can't be unlinked while
+  there is no password (`409 last_provider`). Removing the password removes the app and the recovery codes too.
+- **The right to stop a change of address** from the old one (§44.9) holds for password accounts without passkeys too. It needs a
+  sign-in. The undo of §45.8 doesn't, and takes back more; the page of §44.9 offers both.
+- **After a reset without a second thing** the steps of class C wait, in both columns (§45.6).
+- **While undo is blocked** (§45.8), none of these steps is possible, and no first passkey can be added
+  (`409 signin_change_blocked`), unless an **established passkey** confirms it.
+- Every sign-in change ends the person's other sessions, command-line sign-ins included. Only when a first app is added or a
+  provider is linked does the page merely offer it. Keys and cells go on; the notice lists the keys.
+- A **notice** (§44.6) goes out for every sign-in change, every start and cancel of a waiting one, every undo, every use of a
+  recovery code, and a sign-in with a password on a browser the account doesn't know. A change and its notice are one record.
+- **While the account is disputed** (§44.11) there is no sign-in change apart from an undo and a stop (§44.9), and a waiting one
+  stands still. A
+  password, an app code and a recovery code never object to anything and never decide a dispute.
+
+### 45.8 Undoing sign-in changes
+
+Whoever gets into an account could change how one signs in and lock its person out, in any order. So **the order of changes never
+decides**: sign-in changes can be undone together for **72 hours**, back to how it was before the first of them. This is the one
+rule for all of them; §45.1, §45.6, §45.7 and §44.9 refer to it.
+
+**Which changes.** Each sign-in change can be undone for 72 hours, counted as in §44.6. **The oldest change** below is the oldest one
+that can still be undone; one that was stopped (§44.9) or undone is none any more. The registry keeps the state before **each**
+change, not only the last one.
+
+**What it takes.** Both of these, from before the **oldest change**, whichever change the person wants undone:
+- a code by mail to the **undo address**: the address the account had before the oldest change. If an established passkey confirmed
+  a change of address after that, it is the address of that change; **and**
+- the password from then, **or** a browser that was a known one then, **or** a new sign-in (§44.4) with a provider that was linked
+  then, also if it was unlinked since.
+
+It needs no session and no sign-in otherwise. A sign-in with an unlinked provider opens none here either: the registry notes it in the
+ceremony itself, as in §44.4, and nothing in a request can claim it.
+
+**The way there.** The notice of every sign-in change links to the page, the notice of a change of address to the old address included.
+While a change of address can be undone, **every notice of §45.7 goes to the undo address too**. A link holds a random secret of 128
+bits, of which the registry keeps the SHA-256 only; a code asked for with it has a budget of its own (§44.4). A link changes nothing
+by itself.
+
+**When the undo address can't be reached.**
+- **Delivery failed for good:** the receiving server says that the address doesn't exist or takes no mail at all, and the registry
+  learned it as §44.6 says. Then that address is out: no code and no notice goes there any more, and its links are dead, because
+  somebody else may own it by then. The change of address that replaced it, and every older change, can then be undone by support
+  only and doesn't count for the oldest change; for later ones the undo address is the next address. The time stays on hold until
+  support has decided (§44.6).
+- **Any other failure is temporary:** a full mailbox, a limit on how much is accepted, a refusal as spam. It MUST NOT count as one for
+  good; otherwise somebody could flood a mailbox to get its address out. The time is on hold as in §44.6, but, other than there, the
+  links to that address go on working. It stays the undo address, and codes can be asked for.
+
+**What the page shows**, once both were accepted, and not before:
+1. **All changes that can be undone**, with their times. The page proposes to go back to **before the oldest**. The person can
+   choose a later one instead; then the older ones stay.
+2. What was made since then and is taken back with them (below), and what can't be undone.
+3. **What was made in the 72 hours before the oldest change**: keys, tokens, invites and cells. None is ticked; what the person ticks
+   is taken back too.
+
+The person confirms exactly this list (`list_sha256`; if it changed meanwhile, `409 undo_changed`).
+
+**The undo takes effect when the ceremony's result is redeemed (§44.4), not before.** Where a known browser was the second thing, it is
+checked there again (§45.5).
+
+**What it does**, by one record (§44.4):
+- **Every sign-in change from the chosen one on is taken back.** The password, the app, the recovery codes, the address and the linked
+  providers are those from before it. A password that comes back is young only if its 72 hours aren't over yet. A recovery code that
+  was used stays used.
+- **What was added since then is taken back:** the keys, tokens, invites and cells made, and the owner and admin rights
+  given, in any session, except in one that an established passkey opened, and except what an established passkey confirmed. §44.7
+  says how, what can't be undone, and what holds for rules with later versions.
+- **Every passkey that isn't established goes**, whenever it was added, unless an established one confirmed it. Waiting changes and
+  recoveries end, unless an established passkey confirmed them.
+- All sessions end, command-line sign-ins included.
+- **A new password.** Before the page goes back, it offers to choose one, because somebody else may know the earlier one; the person can
+  skip that. It takes effect with the same record, as a sign-in change of its own, and is young like one from a reset. With the
+  undo that leads to the block (below) the page doesn't offer it and names support instead.
+
+**What an established passkey confirmed stays.** Such a change isn't undone this way (`409 undo_too_late` where there is no other), and
+what it set stays as it set it, also when an older change of the same thing is undone. There §44.7 and §44.11 hold.
+
+**Limits:**
+- An undo can't be undone. After the **second** undo within 30 days **undo is blocked** for 30 days (`409 signin_change_blocked`), and
+  with it the changes, as §45.7 says. Otherwise whoever is faster with the next change would have the account. Signing in goes on,
+  with a password only with a code by mail on every browser (§45.5), because the other side may know it; stopping a change of address
+  (§44.9) stays possible, and support decides.
+- **What is kept for this,** as long as an undo can use it: the earlier password's hash, app secret and recovery codes, stored like the
+  present ones; the earlier address; a provider that was unlinked; and the marks of known browsers that a change deleted. All of it
+  counts **for an undo only**. Such a mark is no second step, no second thing for a reset, and chooses no budget.
+- **A provider that was unlinked** and can still come back by an undo opens no account, makes no new one, and can't be linked to another
+  one. A sign-in with it leads to the undo (`409 provider_unlinked`).
+
+### 45.9 How both count next to §44
+
+- **Confirming.** A password, an app code and a recovery code are no confirmation (§44.1) and never stand for one, in no class. An
+  app code isn't bound to what it is typed for: a page or a program that gets it can use it for something else.
+- **Accounts without passkeys** take for every action what its own section says. A sign-in with a password counts there like one
+  with a provider.
+- **The two proofs of §44.4.** A password typed on the passkey origin at most 300 seconds before, with its second step, is a new
+  sign-in, unless it is young or from before a restore (§45.14). A code by mail that was that second step
+  doesn't count as the second proof as well.
+- **The recent sign-in of §34.4.** A password that isn't young is one, and a real one: the person has to give it again. A
+  password account uses it there; a round trip to a provider counts for those steps only while the password is young.
+- **The mailbox alone.** On an account without an app it leads to a password after 24 hours and to both proofs after 72 more, if
+  nobody cancels or undoes it. During those 72 hours it does nothing that can't be taken back (§45.6). On an account with an app it
+  leads nowhere.
+- **Merging accounts.** An account with a password never counts as empty (§44.9).
+- **Operators.** A deployment that gives an account rights over the whole registry MUST NOT give them to a session made with a
+  password, unless the account has an app and a passkey and the person used both.
+
+### 45.10 Routes
+
+On the registry, as in §44.13 (S, B and the refusals there):
+
+| Route | Auth | Body | Answer and errors |
+|---|---|---|---|
+| `GET /me/signin` | S | — | `200 {password: null \| {set_at, young_until?}, app: null \| {added_at}, recovery_codes_left, providers: [name], undo: [{change_id, what, at, until}]}`. A waiting reset or removal stands in `GET /me/changes`, with the `action` `password_reset` or `app_remove`. |
+| `POST /me/passkeys/ceremonies` (§44.13) | B; without a session for `signin`, `signup`, `password_reset`, `app_lost` and `signin_undo` | `use` is also one of `signup` · `password_set` · `password_change` · `password_reset` · `password_remove` · `app_add` · `app_replace` · `app_remove` · `app_lost` · `recovery_codes` · `address_change` · `signin_undo` (with `change_id`, and `secret` from the link) | `step` in `needs` is also one of `password` · `app_code` · `new_password` · `app_setup` · `undo_list`. Also `409 second_thing_needed` · `signin_change_waiting` · `signin_change_blocked` · `undo_too_late` · `provider_unlinked`; without a session these come only after the code by mail was accepted |
+| `POST /me/passkeys/ceremonies/redeem` | as in §44.13, and the mark of a known browser where it counted | as there | also `202 {change_id, effective_at}` for a waiting change; `409 browser_changed` |
+| `POST /me/changes/{change_id}/cancel` | B | — | as in §44.13; for a change of §45.6 from the second time on `409 needs_signin` (`details.reason: "cancel_again"`): the person cancels by a ceremony |
+
+Signing in with a password and with a passkey is the same ceremony (`use: "signin"`): the page offers both, and either ends it.
+Where a step of §45.7 is class B+ or C, its `use` is the `action` of the statement (§44.4). `params` never holds a password, a code
+or a secret. So a passkey signs that the password is changed, not to what.
+
+**On the passkey origin**, as in §44.13:
+
+| Route | Body | Answer and errors |
+|---|---|---|
+| `POST /ceremonies/{ceremony_id}/address` | `{address}`, or to create an account `{name, address, password}` | `202 {expires_at}`, the same for every address; `400 bad_field` · `password_refused`; `429 mail_code_limit` |
+| `POST /ceremonies/{ceremony_id}/password` | `{address?, password}` | `200 {next: "done" \| "app_code" \| "mail_code"}`; `401 signin_not_accepted`; `409 mail_code_first`; `429 rate_limited` |
+| `POST /ceremonies/{ceremony_id}/app-code` | `{code}` or `{recovery_code}` | `204`; `400 app_code_wrong` (`details.tries_left`); `409 app_code_paused`; `410 passkey_page_expired` |
+| `POST /ceremonies/{ceremony_id}/app-setup` | — | `200 {secret, uri}`, once; its first code goes to `…/app-code` |
+| `POST /ceremonies/{ceremony_id}/new-password` | `{password}` | `204`; `400 password_refused` |
+| `GET /ceremonies/{ceremony_id}/undo?back_to=` | — | `200 {changes: [{change_id, what, at}], back_to, taken_back, before, not_undone, list_sha256}`; without `back_to` it is the oldest change. `409 proofs_missing` before both of §45.8 were accepted |
+| `POST /ceremonies/{ceremony_id}/undo` | `{back_to, also: [id], list_sha256}`; `also` only from `before`. It takes effect at the redemption (§45.8) | `204`; `400 bad_field`; `409 undo_changed` · `undo_too_late` · `signin_change_blocked` |
+
+**`409 wait_after_reset`** (§45.6) can come from the route of every action named there, for a key or a command-line sign-in too
+(`details`: `until`, `ways`: a list of `passkey` and `provider`). It comes after the check of the role and instead of `409 needs_signin`,
+because signing in with the password again wouldn't help. Where an active, established passkey can confirm the action, the answer stays
+`409 needs_signin` with `passkey_confirm` (§44.8).
+
+An address that is taken (§45.1) is refused by the step that takes its code: `409 address_in_use`.
+
+The recovery codes are in the one answer that switches the app on or makes a new set.
+
+### 45.11 Errors
+
+| Status | Code | When | Message |
+|---|---|---|---|
+| 401 | `signin_not_accepted` | §45.5: a wrong password, no password, no account. The same answer for all. | "Email or password isn't right. Try again, or sign in another way." |
+| 409 | `mail_code_first` | §45.5. | "Too many wrong tries for this address. Enter the code we email you first." |
+| 409 | `browser_changed` | §45.5: redeemed without the mark that counted at the start. | "Nothing was changed. Finish this in the browser where you started." |
+| 400 | `app_code_wrong` | §45.3: wrong, used or too old (`details.tries_left`); also a wrong recovery code. | "That code isn't right, or it was used already. Wait for the next one." For a recovery code: "That recovery code isn't right, or it was used already." |
+| 409 | `app_code_paused` | §45.3: 20 wrong ones. | "Codes from your app are paused on new browsers after too many wrong ones. Use a recovery code, or a browser you've signed in with before." |
+| 400 | `password_refused` | §45.2 (`details.reason`). | `too_short`: "Use at least {n} characters." · `too_long`: "That's too long. Use at most {n} characters." · `known`: "This password is on a list of leaked passwords. Choose another one." · `personal`: "Don't use your name or email address." |
+| 409 | `second_thing_needed` | §45.6: an account with an app, or the 72 hours after a change of address. | "To set a new password, use your app, a recovery code or a browser you've signed in with before." Without an app: "To set a new password now, use a browser you've signed in with before." |
+| 409 | `wait_after_reset` | §45.6: an action that can't be undone, after a reset without a second thing (`details.until`, `details.ways`). | "You set a new password by email only. Until {until} this isn't possible, because it can't be undone. To do it now, use a passkey or sign in with {providers}." |
+| 409 | `signin_change_waiting` | §45.6: one waits already. | "A new password or turning off your app is already waiting. You can cancel it in your account." |
+| 409 | `address_in_use` | §45.1: another password account has this address. Only after the code. | "Another a4sx account signs in with this address. Use a different address, or sign in there." |
+| 409 | `provider_unlinked` | §45.8: a sign-in with a provider that an undo can still bring back (`details.until`). | "{provider} was removed from an a4sx account. If that wasn't you, you can undo it until {until}." |
+| 409 | `signin_change_blocked` | §45.6, §45.7, §45.8 (`details.until`). | "This was stopped or undone twice in 30 days, so it's blocked until {date}. Please contact support." |
+
+`undo_too_late` (§44.14) for a sign-in change: "This change can't be undone here any more. Check your account, or contact support."
+`last_provider` for a password: "This is your last way to sign in without a passkey, so it can't be removed. Link another one
+first." `needs_signin` with `cancel_again`: "This was cancelled before. To cancel it again, use a passkey, your app or your
+password."
+
+### 45.12 Events, retention, erasure and export
+
+**Events** follow §44.15. Only the registry writes them. They hold ids, enum values and counts, never an address, a password, a
+code, a secret, a hash of one of them, an IP address or a browser string.
+
+| Event | Payload |
+|---|---|
+| `account.password.set` · `.changed` · `.reset` · `.removed` | `change_id`; `by` (`password` · `proofs` · `passkey` · `second_thing` · `waiting`) |
+| `account.app.added` · `.replaced` · `.removed` | `change_id`; `by` as above, or `sign_in` |
+| `account.app.codes_paused` | none |
+| `account.recovery_code.used` | `left` (count) |
+| `account.signin.undone` | `change_id` (the one it went back to); `by` (`previous_password` · `known_browser` · `provider`); `changes`, `undone`, `not_undone` (counts) |
+| `account.signin.blocked` · `.unblocked` | `about` (`cancel` · `undo`); `reason` (`time` · `support`) for `unblocked` |
+
+A waiting reset or removal uses `account.change.*` (§44.15). Failed tries are counted, not logged one by one.
+
+**Retention.**
+
+| Data | Kept |
+|---|---|
+| The password's hash, the app's secret and last step, the hashes of recovery codes | With the account, until changed or removed. |
+| What an undo needs: the state before each sign-in change (the earlier hashes and app secret, the earlier address, an unlinked provider), and the marks that count for an undo only | 72 hours from that change (§45.8), longer only while those hours are on hold (§44.6). |
+| That a password was set without a second thing, and which sessions, keys and cells were made with it | Until its 72 hours are over (§45.6), or an undo. |
+| A sign-up without its code | With its ceremony, at most 24 hours. |
+| Counts of failures and of codes by mail: by a keyed hash of the address, by account, by IP address | 24 hours; a run of failures until the next success, at most 30 days. |
+| Further cancels, and undos | 30 days, or as long as the block they led to. |
+
+**Erasure** is decided by the record of §44.15. All of the above goes with the account; the counts by address and by IP address run
+out by themselves.
+
+**Export.** The account export says that there is a password and an app, since when, how many recovery codes are left, and which
+changes wait. It never holds a hash, a secret or a code.
+
+### 45.13 Texts
+
+| Where | Text |
+|---|---|
+| Sign-in page | "Email" · "Password" · "Sign in" · "Forgot password?" · "New to a4sx? Create an account" |
+| Second step, new browser | "This browser is new to your account. We sent an 8-digit code to your email address. Enter it here." |
+| Second step, app | "Enter the 6-digit code from your authenticator app." · "Use a recovery code" |
+| Create an account | "Create your account" · "Name" · "People in your meshes see it." · "At least {n} characters. A few random words work well." · "Create account" |
+| Code for a new account | "Check {address} for an 8-digit code. Enter it here." · "No code in the email? Then you already have an account." |
+| Another account uses the address | "Another a4sx account that signs in a different way uses this address." · "Sign in there" · "Create a separate account" |
+| App, setting up | "Scan this with your authenticator app." · "Can't scan? Type this key:" · "Enter the code it shows." · "Turn on" · "We ask for your app after your password, not after a passkey or {providers}." |
+| App, the clock is off | "Your device's clock seems to be off. Set it to automatic, then try again." |
+| Recovery codes | "Save these codes, but not on your phone. Each one works once if you lose the app." · "I saved them" |
+| Reset, first page | "If {address} can sign in with a password, we sent it a code. Enter it here. No email? Try another address, or sign in another way." |
+| Reset, waiting, on its page | "Your new password starts working on {date}. Until then the old one works. To change it right away, use a browser you've signed in with before." |
+| Reset, waiting, every session | "Someone asked for a new password for this account. It starts working on {date}. Not you? Cancel it." |
+| Lost app | "I lost my authenticator app" · "It's turned off on {date}, unless you cancel. Until then you need it to sign in with your password." |
+| Undo | "This wasn't me" · "This brings back how you signed in before (password, authenticator app, email address, linked accounts), takes back what was added since, and signs everyone out." · "Enter your earlier password, open this page in a browser you used before, or sign in with {providers}." · "Undo the change" |
+| Undo, the list | "Changes in the last 72 hours" · "Go back to before this change" · "Also made shortly before. Tick what isn't yours." |
+| Undo, a new password | "If someone else may know your earlier password, choose a new one now." · "Not now" |
+| After the undo | "Undone." |
+| Suggesting a passkey | "Someone can trick you into giving away a password and a code, but not a passkey." · "Add a passkey" |
+
+**Without a linked provider** every sentence, on a page and in an email, leaves out {providers} with the words that belong to it, and "or"
+goes before the last thing that stays: "Enter your earlier password, or open this page in a browser you used before." · "…, and your
+earlier password or a browser you used before." · "…, not after a passkey." In the undo, {providers} are those that were linked before
+the oldest change; in `wait_after_reset` those that were linked before the reset was started. That text leaves out "use a passkey" in the
+same way when there is no established passkey, and the whole last sentence when there is neither. Where a code by mail is needed on a
+known browser too (§45.5), the page uses the text of §44.16 for a code by mail.
+
+In the texts about a waiting reset, {date} and {effective} include the time of day.
+
+**The emails**, English and German, as in §44.16. The {purpose} of a code by mail is also one of: "creating your account" · "signing
+in on a new browser" · "signing in with your password" · "setting a new password" · "adding a password" · "changing your
+authenticator app" · "turning off your authenticator app" · "changing your address" · "undoing a change" / "Ihr Konto erstellen" ·
+"sich in einem neuen Browser anmelden" · "sich mit Ihrem Passwort anmelden" · "ein neues Passwort festlegen" · "ein Passwort
+hinzufügen" · "Ihre Authenticator-App ändern" · "Ihre Authenticator-App ausschalten" · "Ihre Adresse ändern" · "eine Änderung
+rückgängig machen".
+
+| Email | English | German |
+|---|---|---|
+| The address has an account | "Someone tried to create an a4sx account with this address. You already have one. Sign in the way you usually do. If that wasn't you, you can ignore this email." | "Jemand wollte mit dieser Adresse ein a4sx-Konto erstellen. Sie haben bereits eines. Melden Sie sich wie gewohnt an. Falls Sie das nicht waren, können Sie diese E-Mail ignorieren." |
+| Reset, no password | "Someone asked for a new a4sx password for this address. Your account has no password. Sign in the way you usually do; then you can add one." | "Jemand hat für diese Adresse ein neues a4sx-Passwort angefordert. Ihr Konto hat kein Passwort. Melden Sie sich wie gewohnt an; danach können Sie eines hinzufügen." |
+| Sign-in on a new browser | "Someone signed in to your a4sx account with your password on a new browser ({at}). If that wasn't you, change your password: {link}" | "Jemand hat sich mit Ihrem Passwort in einem neuen Browser bei Ihrem a4sx-Konto angemeldet ({at}). Falls Sie das nicht waren, ändern Sie Ihr Passwort: {link}" |
+| A sign-in change (§45.1); for a change of address on a password account it takes the place of the email of §44.16 to the old address | "{what} ({at}). If that wasn't you, undo it before {until}: {link}. You need a code we email you, and your earlier password, a browser you used before or {providers}." with {what} one of: "The password of your a4sx account was changed" · "A password was added to your a4sx account" · "The password of your a4sx account was removed" · "An authenticator app was added to your a4sx account" · "The authenticator app or the recovery codes of your a4sx account were replaced" · "The authenticator app of your a4sx account was turned off" · "The address of your a4sx account was changed to {new}" · "{provider} was linked to your a4sx account" · "{provider} was removed from your a4sx account" | "{what} ({at}). Falls Sie das nicht waren, machen Sie es vor {until} rückgängig: {link}. Sie brauchen dafür einen Code, den wir Ihnen per E-Mail schicken, und Ihr früheres Passwort, einen Browser, den Sie schon vorher benutzt haben, oder {providers}." mit {what}: "Das Passwort Ihres a4sx-Kontos wurde geändert" · "Ihrem a4sx-Konto wurde ein Passwort hinzugefügt" · "Das Passwort Ihres a4sx-Kontos wurde entfernt" · "Ihrem a4sx-Konto wurde eine Authenticator-App hinzugefügt" · "Die Authenticator-App oder die Wiederherstellungscodes Ihres a4sx-Kontos wurden ersetzt" · "Die Authenticator-App Ihres a4sx-Kontos wurde ausgeschaltet" · "Die Adresse Ihres a4sx-Kontos wurde auf {new} geändert" · "{provider} wurde mit Ihrem a4sx-Konto verknüpft" · "{provider} wurde von Ihrem a4sx-Konto entfernt" |
+| Reset or removal, waiting | "This takes effect in your a4sx account on {effective}: {what}. If you didn't ask for it, sign in and cancel it before then." with {what} one of: "a new password" · "turning off your authenticator app" | "In Ihrem a4sx-Konto wird am {effective} wirksam: {what}. Falls Sie das nicht angefordert haben, melden Sie sich an und brechen Sie es vorher ab." mit {what}: "ein neues Passwort" · "das Ausschalten Ihrer Authenticator-App" |
+| 5 wrong app codes | "Someone who knows your a4sx password entered wrong codes from your authenticator app ({at}). If that wasn't you, change your password: {link}" (where a code by mail came first: "Someone who can read your email entered wrong codes from your authenticator app ({at}). If that wasn't you, check who can open your mailbox.") | "Jemand, der Ihr a4sx-Passwort kennt, hat falsche Codes Ihrer Authenticator-App eingegeben ({at}). Falls Sie das nicht waren, ändern Sie Ihr Passwort: {link}" (sonst: "Jemand, der Ihre E-Mails lesen kann, hat falsche Codes Ihrer Authenticator-App eingegeben ({at}). Falls Sie das nicht waren, prüfen Sie, wer Ihr Postfach öffnen kann.") |
+| App codes paused | "There were 20 wrong codes for your a4sx account, so codes from your authenticator app are paused on new browsers ({at}). You can still sign in on a browser you've used before, with a recovery code, with a passkey or with {providers}. Then change your password." | "Für Ihr a4sx-Konto wurden 20 falsche Codes eingegeben. Deshalb funktionieren Codes Ihrer Authenticator-App in neuen Browsern vorerst nicht ({at}). Sie können sich weiterhin in einem schon benutzten Browser, mit einem Wiederherstellungscode, mit einem Passkey oder mit {providers} anmelden. Ändern Sie danach Ihr Passwort." |
+| Recovery code used | "A recovery code of your a4sx account was used ({at}). {n} are left. If that wasn't you, change your password and make new codes: {link}" | "Ein Wiederherstellungscode Ihres a4sx-Kontos wurde benutzt ({at}). Es sind noch {n} übrig. Falls Sie das nicht waren, ändern Sie Ihr Passwort und erstellen Sie neue Codes: {link}" |
+| Undone | "A change to your a4sx account was undone ({at}). You sign in the way you did before (with the new password, if one was chosen), what was added since was taken back, and everyone was signed out. If that wasn't you, contact support." | "Eine Änderung an Ihrem a4sx-Konto wurde rückgängig gemacht ({at}). Sie melden sich wieder so an wie vorher (mit dem neuen Passwort, falls eines gewählt wurde). Was seitdem hinzukam, wurde zurückgenommen, und alle wurden abgemeldet. Falls Sie das nicht waren, wenden Sie sich an den Support." |
+| After a restore from a backup | "We had to restore the data of a4sx from a backup. Until you change your password, we also email you a code each time you sign in with it. Your recovery codes no longer work. If you changed your password recently, the one from before may be valid again." | "Wir mussten die Daten von a4sx aus einer Sicherung wiederherstellen. Bis Sie Ihr Passwort ändern, schicken wir Ihnen bei jeder Anmeldung damit zusätzlich einen Code per E-Mail. Ihre Wiederherstellungscodes funktionieren nicht mehr. Falls Sie Ihr Passwort kürzlich geändert haben, gilt möglicherweise wieder das frühere." |
+
+### 45.14 After a restore from a backup
+
+§4.7 holds here too: the operator repeats the sign-in changes made since the backup. For an account where that can't be done or
+checked:
+- A password from before the restore takes a **code by mail on every browser** (§45.5), until it is changed.
+  It may have been changed after the backup because somebody else knew it.
+- For the same reason it **isn't a new sign-in** (§44.4) and no recent one (§34.4) until it is changed, so it is none of the two proofs. A
+  password that was set with nothing but such a one is young (§45.1) for 72 hours.
+- No mark of a known browser counts, for anything, until it is set anew. The recovery codes stop working, because the registry
+  can't tell which were used.
+- No app code of a step before the restore is accepted.
+- Waiting resets and removals and every right to undo are dropped.
+- The person gets the notice of §45.13.
+
+An app that was removed or replaced after the backup is the earlier one again. Whoever doesn't have it any more switches it off as a
+lost app (§45.6), with the code by mail and the password.
+
+### 45.15 Flags, older clients and older registries
+
+The rows are in §15. **`REGISTRY_ACCOUNT_PASSWORD`**: password and app, for accounts that exist. **`REGISTRY_ACCOUNT_SIGNUP`**:
+creating an account with an address and a password.
+
+- **Turning the password flag off** stops these sign-ins and nobody else's. Sessions go on until they end. Waiting changes, and the
+  72 hours of an undo, stand still as in §44.17. A person whose only way in is a password can't sign in meanwhile. The
+  deployment SHOULD tell them before; a request for erasure to the operator stays possible.
+- **While the confirm flag of §44.17 is off**, the steps of §45.7 that are class B+ or C answer `409 passkey_confirm_off` for an
+  account with passkeys, unless the deployment set the fallback named there; then they take what the column for accounts
+  without passkeys says. Signing in, a reset, a lost app and an undo don't depend on that flag.
+- **A command line or a desktop app** never asks for a password or a code. It opens the browser as before, and the session it gets
+  is no H (§1.5). Every page that sends a person to sign in MUST lead to the sign-in page, not straight to a provider;
+  otherwise a password account can't use it.
+- **An older client** sees nothing new. An older console that doesn't know the `action` of a waiting change shows it without
+  details.
+- **Proxies and cells** see nothing new except the notices of §44.6.
+
+### 45.16 Security notes
+
+| Who | Can | Can't |
+|---|---|---|
+| **Someone who only knows the address** | Try passwords until the code by mail comes first. Cause emails, up to the budget for requests with only an address (§44.4). Use that budget up day after day, and so delay a reset, and after many wrong tries a sign-in with a password too, **from a browser the account doesn't know**. | Learn whether there is an account. Stop a known browser, a passkey or a provider. Use up the codes of someone who has shown one of these or a password. Pause app codes. |
+| **Someone who has the password** | Learn that it is right. Get in with it where they also have the mailbox (no app), the app, or a known browser (no app). | Get in with the password alone in another browser. |
+| **Someone who tricks the person out of password and code** (a false page that passes both on at once) | Get a session. On an account **without passkeys**: everything a sign-in may do; with a further code of the same kind, change the password; with a further code by mail, replace the app or add a passkey. | Keep the account, in whatever order they change things, if within 72 hours the person undoes the change with the mailbox and the earlier password or an earlier browser (§45.8). On an account **with passkeys**: do anything above class A. |
+| **Someone who can read the mailbox** | Without an app: get a new password after 24 hours, unless someone cancels it, and use the account until someone undoes it. Delete the emails that announce it. | Get in at once. Do what can't be taken back in the 72 hours after the reset (§45.6). On an account with an app: get in at all. On one with passkeys: confirm anything before a recovery has completed. |
+| **Someone with the mailbox, and the earlier password, an earlier browser or a linked provider** | Undo the person's own change within 72 hours. After the second undo support decides. | Undo a change that an established passkey confirmed. Win by being faster after the second undo: then neither side can change anything. |
+| **An agent on the person's computer**, with an open password manager and an open mailbox there | Everything that a password account can do. An app whose codes the same password manager fills in doesn't change that. | On an account with passkeys: confirm anything without an unlock. **Only a passkey helps here.** |
+| **Someone with an unlocked phone that has the mailbox and the app** | Reset the password at once: both things are on one device. | Use the new password as one of the two proofs for 72 hours. |
+| **A compromised main site** | What §44.18 says. Start a ceremony in the person's browser and pass its page to another one. | Read a password or a code: they are typed on another origin. Lend the mark of a known browser to another browser, because it is checked again at the end (§45.5). |
+| **Someone who copies the stored data** | With the key too: read the secrets of apps, and guess passwords at the full cost of each try. | Without the key: read a secret or test a guess. |
+
+**Further limits.**
+- **A password can be tricked out of a person, and so can a code.** A passkey can't. A deployment SHOULD offer the passkey first and
+  suggest one to everybody who signs in with a password.
+- **A code by mail is no authenticator.** It keeps a password that became known from being enough, no more.
+- **Password managers and other hosts.** Many password managers offer a saved password on every host of the same registrable domain,
+  not only on the passkey origin. A page there that somebody else controls could draw a login form and be given the password; a
+  second step is then still missing. A deployment SHOULD NOT serve HTML or script made by other people, or run customers'
+  programs, on such a host unless it takes these steps:
+  - all such hosts lie under one parent name of their own, and that name is on the Public Suffix List, so that each host counts as a
+    site of its own. A browser or a password manager knows an entry only once it has a list that contains it, and not every one
+    uses the list;
+  - the deployment's own proxy sets a strict content policy for every page there; the program behind it can't loosen it;
+  - these pages never show a password field. Signing in always leads to the sign-in page (§44.5);
+  - cookies of the main site have the `__Host-` prefix, so that no neighbouring host can set them.
+
+  It SHOULD keep the password flag off, for everybody, until a test page on such a host has shown that common browsers and password
+  managers don't offer the login there.
+- **An undo has the limits of §44.7:** what was read, exported, paid, run or sent stays so. It helps nobody who has lost the
+  mailbox, or who has neither the earlier password nor an earlier browser.
+- **24 hours and 72 hours** help only a person who reads a notice in that time. After the 24 hours of a reset the old password no longer
+  works; the undo brings it back, but not what was read or sent meanwhile, nor what a cell was asked to do and did.
+- **Whoever has only the mailbox** can't change the address, the providers or the app while the password from the reset is young, because
+  each of these takes a new sign-in. This holds for the person as well.
+- **A new address that can't be used fully yet.** Whoever changes the address because the old mailbox is gone, and forgets the password
+  within the next 72 hours, can reset it only with a second thing, and only once the registry has learned that the old address is
+  dead. Without a second thing they wait, or need support.
+- **Not reviewed.** The composition of this section hasn't had an outside review.
+
+### 45.17 Conformance notes
+
+An implementation is checked against at least these:
+- sign-in, creating an account and reset answer alike, in text, status and time, for an address with an account, without one,
+  and with an account that has no password;
+- a code goes to the stored address when the typed one differs in case, and none goes out when it differs in a dot or a "+" part;
+- a password or a code is refused on every route of the main site;
+- an app code is refused a second time, also at the same moment on another server and for another use, and when it is two steps old;
+- wrong app codes at sign-in, reset, change and cancel raise the same counter; after 20 a recovery code still works in an unknown
+  browser, and an app code doesn't there, however long one waits;
+- any number of wrong passwords from other browsers doesn't stop a known one, and requests with only an address lower no other
+  budget;
+- a ceremony that counted a known browser has no effect when it is redeemed without that mark, also with the right code and
+  verifier;
+- without a second thing a reset changes nothing before 24 hours, nor while its email only waits in the registry's queue or couldn't be
+  delivered, and can be undone for 72 hours afterwards; turning off a lost app changes nothing before 72 hours;
+- a waiting reset has no effect any more once the password was set, changed, reset with a second thing, removed or brought back by an
+  undo, an app added or the address changed; the second such change of the password within 30 days leads to the block, an added app or
+  a changed address doesn't count;
+- after a reset without a second thing, a session, a command-line sign-in, a key and a cell made with the new password are each refused:
+  offering a mesh to a new owner, deleting one for good, an export, a payment, an `admin` invite, a promotion, deleting a workspace
+  and deleting the account, on an account without passkeys too. Archiving a mesh, class A actions, a stop and an undo work;
+- the same actions work with a confirmation by an established passkey and with a new sign-in with a provider linked before the reset, not
+  with a passkey that isn't established, a provider linked after the reset was started, or the password typed again;
+- changing that password with itself, or another reset, doesn't lift the rule, not even for keys made before the change; the 72 hours and an
+  undo do. After a reset with a second thing the rule doesn't hold;
+- with an app, and in the 72 hours after a change of address, a reset without a second thing doesn't even start to wait;
+- a young password is refused as one of the two proofs and for the steps of §34.4, and a linked provider is accepted there meanwhile;
+- a code by mail that was the second step isn't accepted as the second proof;
+- a password, an app code and a recovery code give no class B, B+ or C action on an account with passkeys;
+- after somebody else changed password and app, an undo with the earlier password, one with an earlier browser and one with an earlier
+  provider each bring both back, end every session, and take back a key, a cell and an admin right given since; the same mark opens
+  nothing else;
+- **address first, then the password:** the code for the undo goes to the address from before the change of address, the notice of the
+  password change goes there too, and the undo brings back both. The new address gets no code for an undo, and the password from
+  between the two changes isn't accepted;
+- **provider first, then the password,** also on an account that had no password before: the undo removes the provider, and it opens
+  nothing afterwards;
+- an unlinked provider, then a changed password: a sign-in with that provider makes no account and leads to the undo, and the undo
+  links it again;
+- the list proposes to go back to before the oldest change and shows, not ticked, a key and a cell made in the 72 hours before it; a
+  list that changed is refused; it isn't shown before both things were accepted;
+- a change that an established passkey confirmed isn't undone, and a key that one confirmed in another session stays;
+- a passkey that isn't established is gone after an undo, also one added before the oldest change;
+- an undo has no effect before its result is redeemed, and none when a known browser counted and the redemption lacks its mark;
+- when the server of the undo address says that the address doesn't exist, no code and no notice goes there any more, its links are dead,
+  the change of address isn't undone without support, a later change is, and a code for a new password goes to the new address, for a
+  reset with a second thing only;
+- when that server says that the mailbox is full, limits the rate or refuses the email as spam, the address stays the undo address,
+  its links work, and no code goes to the new address;
+- while undo is blocked, a password takes a code by mail on a known browser too, and with an app the app code as well;
+- a third undo within 30 days is refused. Until the block ends, so are every sign-in change, a reset by mail included, and a first passkey,
+  for either side, but not one that an established passkey confirms, nor signing in, nor stopping a change of address;
+- two password accounts never have the same address: refused when creating an account, setting a first password and changing the
+  address, also at the same moment on two servers, with the domain in Unicode and in ASCII form, and while an undo can still
+  bring it back; and said only after the code;
+- a young password that is changed with itself stays young;
+- an app that replaced another one can't be switched off at once; the first one can, in its first 72 hours;
+- an address that a provider only reported doesn't block creating an account, and that another account uses it is said only after the
+  code;
+- after a restore, a password from before it takes a code by mail on every browser until it is changed, and is no new sign-in; one set
+  with it alone is young;
+- no event, log, export or error holds an address, a password, a code or a secret;
+- with the password flag off, every route and `use` of this section answers as if it didn't exist, and an account without a password
+  sees nothing new.
 
 ---
 

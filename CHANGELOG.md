@@ -6,6 +6,43 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed" or "Removed".
 
+## v0.12.41 — password and authenticator app
+
+Adds signing in with an email address and a password, authenticator apps (RFC 6238) with recovery codes, and creating an account
+with an address (§45). Two flags, both default **off**; an account without a password sees nothing new.
+
+Added
+- §45: terms (§45.1); the password, its minimum length, the check against known ones and the minimum for storing it (§45.2); the app, single
+  use of codes, one counter for wrong ones, recovery codes (§45.3); creating an account (§45.4); signing in, the second step, and how
+  nobody is locked out (§45.5); a forgotten password (24 hours without a second thing; then what can't be taken back waits
+  72 hours) and a lost app (72 hours) (§45.6); what each change takes (§45.7); undoing all such
+  changes of the last 72 hours together, in whatever order they were made (§45.8); how a password and an app count next to the proofs and classes of §44 (§45.9); routes, errors, events, retention, texts,
+  restore, flags, security and conformance notes (§45.10 to §45.17).
+- Codes: `signin_not_accepted`, `mail_code_first`, `browser_changed`, `app_code_wrong`, `app_code_paused`, `password_refused`,
+  `second_thing_needed`, `signin_change_waiting`, `signin_change_blocked`, `address_in_use`, `provider_unlinked`, `wait_after_reset`; `needs_signin` with `details.reason: "cancel_again"`. Routes
+  `GET /me/signin` and those of §45.10 on the passkey origin; further values of `use` and `needs` on `POST /me/passkeys/ceremonies`.
+- Flags `REGISTRY_ACCOUNT_PASSWORD` and `REGISTRY_ACCOUNT_SIGNUP` (§15).
+
+Changed, with effect only while the password flag is on
+- §44.4: "both proofs" may take the account's password as the new sign-in, unless it was set by a reset within 72 hours or is from before a restore. A known browser is
+  the second thing next to a password or a code by mail, and is checked again when the result is redeemed. Requests with only an address, and
+  those with the link of a notice, have budgets of their own for codes by mail.
+- §44.5: the sign-in page has a form for address and password. §44.9: classes of the sign-in changes; the last way to sign in may be a
+  password; as long as a change of address can be undone, codes for a new password go to the address from before it.
+- §34.4: a password is a recent sign-in, and a password account uses it there instead of a provider.
+- §1.5, §4.7, §13.1, §13.3: display names, restore from a backup, erasure and export.
+
+Corrected in v0.12.40, for every account passkey
+- §44.4, §44.13: loading a ceremony's page no longer binds the ceremony or sets the browser's cookie; the page's first request to its own
+  origin does (`POST /ceremonies/{ceremony_id}/open`). Reached from another site, a page would not have got the cookie, and a new one would
+  have made the browser's other ceremonies invalid. The `Origin` of that request is checked.
+- §44.4: `params` in the statement hold no fractions, no integers beyond ±(2^53 − 1), only valid Unicode and no member name twice
+  (`400 bad_field`).
+- §44.7: undoing a new passkey also withdraws admin rights and open offers of ownership that were given with it.
+
+Title, status line, `README.md` and `KNOWN-ISSUES.md` (KI-42 to KI-46): v0.12.41; `vectors/discovery-example-1.json`
+`protocol.version`: 0.12.41.
+
 ## v0.12.40 — passkeys on the account
 
 Adds account passkeys (§44): one passkey per device for the whole account, for signing in and for confirming actions. Two
