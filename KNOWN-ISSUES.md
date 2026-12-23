@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.45
+# Known issues — a4sx mesh registry DRAFT v0.12.46
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
 are known and open; each names the section it affects. [`THREAT-MODEL.md`](THREAT-MODEL.md) says what the human cell protects
@@ -96,6 +96,32 @@ specification:
   their own cells. It is switched off in the public service, and in the client it is experimental, off by default and
   for Linux only. Still missing: the chat with another person's cell, `forget-pin --person`, and the closed field sets
   of §34.6.5 for `msg` and `ack` (the proxy ignores a field it doesn't know instead of dropping the body).
+
+- **The self-guard's default** (§8.8 (a), §23.8, §25, §26): the reference client up to and including 1.0.3 behaves in part
+  as if the self-guard were on, and has no switch for it. In a session that it started, the Python client refuses every
+  change of its settings and every `mesh` command except `mesh deliveries`, so also `mesh deny` and the removing of tags. In an
+  attached conversation it refuses `mesh allow`, adding tags, changes of access rules and members, and the revoking of
+  cells, but not changes of its settings. The Go client has no commands for its settings, for `mesh allow` or for tags;
+  in a session that it started it refuses changes of access rules and the revoking of cells. Up to 1.0.3 the message
+  also names changes of meshes, keys and settings.
+- **Saved sign-ins** (§8.8 (b), (c)): the Python client up to and including 1.0.3 still ends the mesh mode of a cell, or of
+  a plain session, within about a minute when an a4sx sign-in, or a key for another cell or mesh, is saved on the computer
+  while it runs. A cell that started with something of that kind already saved goes on. A plain `--mesh` launch in reduced
+  or separate-user isolation isn't started at all while something of that kind is saved. The Go client doesn't look for them. The
+  reference registry keeps the isolation value a cell was first registered with, until the cell is paired with another
+  key.
+- **`--cell` launches** (§8.8 (c)): the reference client up to and including 1.0.3 doesn't follow this version's rule yet.
+  The Python client asks once for each cell on each computer, asks again when the saved sign-ins and keys change, shows a
+  warning line at every later start, and without a terminal starts only with `--mesh-reduced-isolation`. The Go client
+  needs that flag at every start on macOS and warns each time; on Windows it starts without a warning.
+- **Grok cells** (experimental): up to 1.0.3 the reference client starts a Grok cell in Grok's ask mode, adds a rule
+  that asks before each mesh message, and takes back a remembered «Always allow» at every start, unless the person
+  allowed sending. The specification no longer asks for this. The client doesn't attach running Grok or Codex sessions
+  yet.
+- **Deployed cells**: up to and including 1.0.3 the reference client adds a rule that lets a deployed cell send messages without
+  asking, and doesn't say so when it sets the cell up.
+- **`waits_for`** (§8.2a) and the notice to a mesh's admins when somebody leaves a linked workspace (§3.2), both new in
+  v0.12.46, aren't confirmed as built.
 
 Also, in the reference registry an add notice still pending when its You cell is removed is dropped. The removal email
 then names the devices that could approve and were added in the last 24 hours, at most five. The specification has no
@@ -423,15 +449,25 @@ and client don't have it yet (KI-2).
 
 ### KI-32 — With the self-guard off, a sandboxed cell can leave its sandbox (§8.8 (a))
 
-A client's self-guard (§8.8 (a)), where it has one, is off by default. While it is off or missing, a cell, even one in the sandbox tier, can
-change the client's own settings and launch profiles: what the client runs at the cell's next start, which files it
-reads as credentials and which servers or proxies it uses. Through these a cell can leave its sandbox at its next
-start, make its next start send a file the sandbox keeps from it to a server of its choosing, or route its
-sign-in to a server of its choosing. The credentials, the saved key and the mesh state stay unreadable in tier (a)
-whatever the self-guard says. To keep a cell in its sandbox, the self-guard has to be on. The reference
-client has neither the self-guard nor tier (a) yet (KI-1). Even with
-the self-guard on, its refusals are advisory outside tiers (a) and (b), where a cell running as the person can edit
-the files directly. Cells already running keep their old setting until they restart.
+A client's self-guard (§8.8 (a)), where it has one, is off by default. While it is off or missing, a cell can change
+the client's own settings and launch profiles, in the sandbox tier too where the client leaves them writable: what the
+client runs at the cell's next start, which files it reads as credentials and which servers or proxies it uses.
+Through these a cell can leave its sandbox at its next start, make its next start send a file the sandbox keeps from
+it to a server of its choosing, or route its sign-in to a server of its choosing. The credentials, the saved key,
+stored messages and other cells' folders stay unreadable in tier (a) whatever the self-guard says. To keep a cell in
+its sandbox, the self-guard has to be on, or the client has to keep its settings files and the harness's settings and
+hooks closed.
+
+The reference client doesn't offer tier (a) yet (KI-1), and it has no self-guard. **Up to version 1.0.2 it writes the
+old deny rules by default** in the Claude Code cells it starts (not in attached conversations; in deployed cells only
+those for shell commands): for shell commands that contain certain words, for editing the client's and the harness's
+settings, and for the harness's file tools reading the state folder except the cell's own part. They can stop harmless work, such as a
+search for such a word. Version 1.0.3 no longer writes the rules for shell commands, nor the one on reading the
+client's program folder; the others are still there. In a sandbox its settings files stay closed. A running cell keeps
+its old rules until it is started again.
+
+Even with the self-guard on, its refusals are advisory outside tiers (a) and (b), where a cell running as the person
+can edit the files directly.
 
 ### KI-33 — Updating a cell from another cell: who may ask is not settled (§43)
 
@@ -439,8 +475,8 @@ the files directly. Cells already running keep their old setting until they rest
 that cell **and** the receiving cell's own person named it in the cell's update grant, which is empty by default. Whether
 one of the two conditions should be enough, whether the grant should live at the registry, and whether it may name
 another person's cell at all, is open (§43, open point 1). The grant is a client setting: while the self-guard is off
-or missing (KI-32), a cell's agent can add an entry to its own grant (in tier (a) through the writable settings
-files, in tier (c) directly). The format of the client's basic release manifest is not specified (§43.3;
+or missing (KI-32), a cell's agent can add an entry to its own grant (in tier (a) where the client leaves its
+settings files writable, in tier (c) directly). The format of the client's basic release manifest is not specified (§43.3;
 §43, open point 2); those of the binaries (§43.3a) and of the desktop program (§43.3b) are, as drafts.
 
 ### KI-34 — The yes on the computer is asked by the client (§20.19)

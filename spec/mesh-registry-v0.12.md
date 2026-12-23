@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# a4sx mesh registry — v0.12.45 (public Draft)
+# a4sx mesh registry — v0.12.46 (public Draft)
 
-> **Status: DRAFT v0.12.45 — not independently reviewed.** The cryptography and its use have not had an outside
+> **Status: DRAFT v0.12.46 — not independently reviewed.** The cryptography and its use have not had an outside
 > review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, and `REGISTRY_ACCOUNT_*` for §44 and §45; §15)
 > name the optional parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour
@@ -42,7 +42,7 @@ A signed-in person, or an agent acting for that person with a scoped key, can:
 | C-1 | Meshes are standalone, not tied to a workspace. | A mesh is a top-level object in the platform registry, outside every tenant's data. It has its own id, owner, members and roles. Deleting or reaping a workspace never touches a mesh. |
 | C-2 | Workspace links are optional and many-to-many. | A mesh MAY be linked to any number of workspaces and a workspace to any number of meshes (§2.8). A link only adds discovery and an optional `open` join. |
 | C-3 | a4sx is the central registry; meshes are peer to peer. | The registry holds cards, members, signed tokens, revocation lists, peer records and address candidates. It MUST NOT read or store cell messages. The only registry route that forwards them is the relay (§24, with the human cell's `op=human` and `op=post`, §34.7): between agent cells it forwards only the bytes of an end-to-end TLS session, and for the human cell sealed frames whose content is encrypted end to end against the relay but whose routing header is in clear (§9.5, §34.7). The registry is trusted for the keys, and it serves the key-origin page (§24.3, §34.10). Peers verify membership and federation offline (§4.7). |
-| C-4 | Cells talk only through the a4sx ipc-proxy. | Peer records list proxy endpoints only (`island`, `tls`, `via`, and the `relay` marker, §8.1) and carry no free-form field (§2.6). The proxy gates every link and every message it receives. Mesh mode keeps the proxy key, its tokens and the minting key unreadable to the harness only in the sandbox or separate-uid tier; on hosts with neither, it runs only with an explicit per-launch reduced-isolation flag and a key pinned to that one mesh (on a plain `--mesh` launch; a `--cell` launch may keep the person's sign-ins, §8.8 (c)), and cells run in that reduced tier today (§8.8), where the harness can read them. There the host's own outbound gate is advisory, but every receiving proxy still gates everything that crosses the network (§8.8). Harnesses don't open peer sockets by design; in the reduced tier nothing on the host prevents it. |
+| C-4 | Cells talk only through the a4sx ipc-proxy. | Peer records list proxy endpoints only (`island`, `tls`, `via`, and the `relay` marker, §8.1) and carry no free-form field (§2.6). The proxy gates every link and every message it receives. Mesh mode keeps the proxy key, its tokens and the minting key unreadable to the harness only in the sandbox or separate-uid tier; on hosts with neither, it runs with a key pinned to that one mesh; a plain `--mesh` launch also needs an explicit reduced-isolation flag, a `--cell` launch doesn't (§8.8 (c)), and cells run in that reduced tier today (§8.8), where the harness can read them. There the host's own outbound gate is advisory, but every receiving proxy still gates everything that crosses the network (§8.8). Harnesses don't open peer sockets by design; in the reduced tier nothing on the host prevents it. |
 
 ### 1.3 Design decisions applied
 
@@ -53,7 +53,7 @@ A signed-in person, or an agent acting for that person with a scoped key, can:
 | Owner erasure | the longest-standing active admin inherits; with no admin, the mesh is deleted. | §13.2 |
 | Public discovery | none. `public` visibility is reserved and rejected. | §3, §7 |
 | Keys | keys admit only the user's own agent instances. Admitting other people, workspace links, federation and merge need a signed-in human. | §4.1 |
-| Platforms | cells (proxies in mesh mode) run on the hosts §8.8 lists: Linux (native, WSL, Remote-SSH, dev containers) and the later hosts named there. Management works from anywhere. Isolation comes in tiers: sandbox, separate uid, or reduced with explicit opt-in (so plain dev containers are supported); cells run in the reduced tier today (§8.8). | §8.8 |
+| Platforms | cells (proxies in mesh mode) run on the hosts §8.8 lists: Linux (native, WSL, Remote-SSH, dev containers) and the later hosts named there. Management works from anywhere. Isolation comes in tiers: sandbox, separate uid, or reduced, with an explicit flag on a plain `--mesh` launch (so plain dev containers are supported); cells run in the reduced tier today (§8.8). | §8.8 |
 | Limits | No protocol limits on meshes, members, instances or federations; a deployment may set limits (§27). The protocol fixes only the `429` answer and the size caps (§14.1). | §14, §27 |
 | Claim code | The user code is always typed in the browser, on the claim page or on the mesh page that made a connect offer; there is no one-click pre-filled link, and no code is ever looked up across all claims. | §20.15, §20.18 |
 
@@ -386,6 +386,9 @@ Rules:
   answers `409 member_removed`.
   A `suspended` member cannot rejoin until an admin lifts the suspension.
 - A person who `left` may rejoin by any path they qualify for.
+- A workspace link only lets people join the mesh as members; it never makes anyone an admin. A person who leaves the
+  workspace, is removed from it, or whose workspace is deleted stays in the mesh until a mesh admin removes them.
+  Servers SHOULD tell the mesh's admins when it happens.
 - Approval is a human act: the approve and deny routes need a human session (H). An agent may only ask for
   one through a confirm intent (§4.9).
 - An archived mesh accepts no joins (`409 mesh_archived`).
@@ -1980,7 +1983,7 @@ A message the receiver can't read is answered `rcpt` `dropped` `bad_frame` when 
 **`nack`: a refusal.**
 
 ```
-{"v": 1, "op": "nack", "reason", "msg_id", "detail"?, "ref_op"?}
+{"v": 1, "op": "nack", "reason", "msg_id", "detail"?, "waits_for"?, "ref_op"?}
 ```
 
 - `reason` is one of `bad_body`, `bad_frame`, `expired`, `gone`, `held_by_host`, `multi_hop`, `offline`,
@@ -1995,6 +1998,9 @@ A message the receiver can't read is answered `rcpt` `dropped` `bad_frame` when 
 - `msg_id` is the refused message's id when it has the shape above, else `null`. A `nack` never carries any other
   part of the message it refuses.
 - `detail` is only `not_ready`, only with `offline`. `ref_op` is only on `unsupported`.
+- `waits_for` (optional) is only `prompt`, only with `detail: not_ready`: the receiver's session is running and takes
+  messages only after its person's next prompt. A sender that doesn't know the field or its value treats the refusal
+  as any other `not_ready`.
 - A sender takes a `nack` only from the link its message went out on, for an id it is still tracking (as for `rcpt`,
   §28.1).
 
@@ -2220,27 +2226,31 @@ silently falls back to a weaker tier.
 |---|---|---|
 | **(a) Sandbox** | Bubblewrap runs on this host. | The harness's sandbox can't read the key or the credentials (in this tier only; see the status line above). |
 | **(b) Separate uid** | No sandbox, but **every** tier-(b) check below passes. | The proxy runs under another uid, started by a supervisor the agent can't steer. Its key, config and flow rules are owned by that uid. |
-| **(c) Reduced** | Neither (a) nor (b), **and** this launch carries `--mesh-reduced-isolation`. | Nothing on this host. On a plain `--mesh` launch with no sign-in saved on the host, the blast radius is cut to one pinned mesh; receiving proxies still apply the inbound gate (below). |
+| **(c) Reduced** | Neither (a) nor (b). A plain `--mesh` launch must also carry `--mesh-reduced-isolation`; a `--cell` launch needn't. | Nothing on this host. On a plain `--mesh` launch with no sign-in saved on the host, the blast radius is cut to one pinned mesh; receiving proxies still apply the inbound gate (below). |
 
-A tier-(b) setup that fails any check counts as tier (c): it needs the per-launch flag and the pinned key, or it
-is refused. The `isolation` value an instance reports is **self-reported and not a trust signal**. No peer,
+A tier-(b) setup that fails any check counts as tier (c): it needs the pinned key and, on a plain `--mesh` launch, the
+per-launch flag, or it is refused. The `isolation` value an instance reports is **self-reported and not a trust signal**. No peer,
 registry rule or admin action may grant anything because of it. It only informs.
 
-With no tier available, `--mesh` refuses:
+With no tier available, a plain `--mesh` launch refuses:
 "Mesh mode can't keep your agent away from this session's mesh key on this host. Use a host where the sandbox
 works, set up a separate proxy user, or start with --mesh-reduced-isolation if you accept the risk."
 
 #### (a) Sandbox
 
 - `--mesh` refuses `--no-sandbox`.
-- The harness's sandbox settings deny reads, for sandboxed commands and for the harness's file tools, of:
-  - the whole key root;
-  - every entry of the a4sx state tree other than the harness's own overlay;
-  - the CLI's stored credentials: the API key file, the account session, saved and router tokens, and the
-    `mesh:join` key file.
+- The harness's sandbox settings deny reads, for sandboxed commands, of the whole key root, of every entry of the a4sx
+  state tree other than the harness's own overlay, and of the CLI's stored credentials: the API key file, the account
+  session, saved and router tokens, and the `mesh:join` key file. For the harness's file tools, which run outside the
+  sandbox, the client MUST deny reads of the key root, of those credentials, of stored messages, and of other cells'
+  folders and sign-ins. It needn't deny them the rest of the state tree.
 
-  Writes to these paths are denied as well, except the client's own settings files while the client's self-guard
-  is off (below; the default): its configuration file, its list of the person's cells and its launch profiles.
+  Sandboxed commands can't write to these paths either. While the client's self-guard is off (below; the default), a
+  client MAY leave its own settings files writable for them: its configuration file, its list of the person's cells
+  and its launch profiles. A client that does so MUST say in its warning that a cell can then leave its sandbox at its
+  next start. For the harness's file tools the client MUST deny writes to the key root, the credentials, stored
+  messages, other cells' folders and the files that hold this computer's rules on who may write to a cell; other write
+  denials are part of the self-guard.
 - **The proxy checks before it enters mesh mode.** It re-reads the harness's effective settings and refuses unless
   the sandbox is enabled and fails closed when it is unavailable, commands can't run outside it, the read denials
   cover the key root and the credential files, and project tool servers are not approved wholesale.
@@ -2249,35 +2259,50 @@ works, set up a separate proxy user, or start with --mesh-reduced-isolation if y
   commands and the harness's file tools fail to read a file planted in the key dir and at each credential path,
   while a file outside the denied paths stays readable. On a harness version newer than the tested one, the client
   warns.
-- **In-session `a4sx` commands that stop working.** Inside a tier-(a) mesh session the harness can neither read
-  nor write the credentials or the a4sx state, except that with the client's self-guard off (below; the default)
-  it can write the client's settings files, and so can leave the sandbox at its next start (`KNOWN-ISSUES.md`,
-  KI-32). Every command that needs the credentials or the state it can't read fails with one message ("Run
-  this outside the mesh session: inside one, a4sx refuses commands that use your a4sx sign-in or change your
-  meshes, keys or settings, so that the agent in it doesn't run them for you"):
+- **In-session `a4sx` commands that stop working.** Inside a tier-(a) mesh session sandboxed commands can neither read
+  nor write the credentials or the a4sx state. Where the client leaves its settings files writable (above), a cell can
+  change them and so leave the sandbox at its next start (`KNOWN-ISSUES.md`, KI-32). Every command that needs the
+  credentials or the state it can't read fails with one message, for example ("Run this outside the mesh session: inside one, a4sx
+  refuses commands that need your a4sx sign-in, so that the agent in it doesn't run them for you"):
   - `login`, `logout`, `push`, `fetch`, `acquire`, `search`, `list`, `delete`, `squash` and `craft`;
-  - `tenants`, `tokens`, `router-token`, `router-config` and `update`;
+  - `tenants`, `tokens`, `router-token` and `router-config`;
   - `profile` and `profiles` where they read saved credentials;
-  - `launch` (nested), `mesh`, `peers`, `island`, `allow` and `deny`.
+  - `launch` (nested), and `mesh` and `peers` where they use the person's sign-in.
 
-  `version` and `completion` keep working, and `config` keeps working for reading non-secret keys and, while the
-  self-guard is off, for changing the client's settings.
+  `version` and `completion` keep working, and so does `config` for reading non-secret keys. While the self-guard is
+  off, the client doesn't refuse `config`, `island`, `allow`, `deny` and the `mesh` commands that change only the
+  client's own settings. The sandbox can still stop them where they need a file it denies. `update` fails where the
+  sandbox denies it the program's files.
 - **Self-guard (client-local).** A client MAY offer a self-guard: a setting for the whole host or per cell,
   which anyone may turn on at any time but which only the person may turn off, outside any session. It is off by
-  default. While it is on, the client:
+  default. A client without a self-guard counts as one whose self-guard is off. While it is on, the client:
   - MUST refuse, inside a session it started, commands that change its own settings or launch profiles (including
     what it runs at a cell's next start, which files it reads as credentials, which servers or proxies it uses and
-    which sign-in a cell uses; it MAY let through a launch profile's model and effort), and mesh-admin acts made
-    with an admin token;
-  - MUST keep the write denials on its settings files above in tier (a);
+    which sign-in a cell uses; it MAY let through a launch profile's model and effort), and mesh-admin acts:
+    adding tags, changes of access rules and members, and the revoking of cells, whatever sign-in or token they are made
+    with;
+  - MUST keep the write denials on its settings files in every tier in which it writes deny rules, and MAY add further
+    deny rules against the cell changing its own set-up: the client's program files, plug-ins and editor storage, the
+    harness's settings, hooks and skills, and the client's own commands;
   - MUST NOT let a session turn the self-guard off, and MUST treat any source that says on as on;
-  - SHOULD tell the person, at each launch and deploy while it is off, what a cell can change and how to turn it on.
+  - SHOULD tell the person once, when they first start or deploy a cell on this computer, what a cell can change and
+    how to turn the self-guard on. The client SHOULD NOT repeat it at later starts. If it can't record that the text
+    was shown, it starts the cell all the same. Where the client leaves its settings files writable in tier (a), the
+    text MUST say that a cell in a sandbox can leave it.
 
-  Outside tiers (a) and (b) these refusals are advisory: a cell running as the person can edit the files directly.
-  Commands that use the person's own sign-in stay refused in a mesh session whatever the self-guard says.
+  While the self-guard is off, a client SHOULD NOT write the further deny rules of the list above. In particular it SHOULD NOT write a rule that
+  matches a word anywhere in a shell command: such a rule also stops a search or a note that only mentions the word.
+
+  Outside tiers (a) and (b) all these rules and refusals are advisory, with the self-guard on or off: a cell running
+  as the person can read and change the files directly, for example with a script. Commands that use the person's own
+  sign-in, other than changes of tags, access rules and members and the revoking of cells, stay refused in a mesh
+  session whatever the self-guard says. In tier (a) those changes fail all the same, because the sign-in can't be read
+  there. With the self-guard off, a message from another cell can lead a cell to make such a change with its person's
+  rights.
 - Remaining risk: hooks, and MCP servers the user has approved, run outside the sandbox under the user's uid.
-  Their files are write-protected, and a project `.mcp.json` loads only after the user approves it. The
-  auto-approve setting is refused.
+  Sandboxed commands can't write their files. The harness's file tools can, unless the self-guard is on or the harness
+  itself asks; a cell can leave its sandbox that way. A project `.mcp.json` loads only after the user approves it. The
+  harness setting that approves all project tool servers at once is refused.
 
 #### (b) Separate uid
 
@@ -2333,8 +2358,8 @@ arguments it chose.
    - no file or dir in it is writable, or for the key root readable, by the user's uid or group;
    - its flow rules, config and session list come only from that tree;
    - the session pair is listed and not already running.
-4. **No a4sx credential on the agent's side.** Tier (b) is **refused** while the user's uid (the agent's uid) has
-   any stored a4sx sign-in or key on the host. That covers:
+4. **No a4sx credential on the agent's side.** An instance doesn't claim tier (b) while the user's uid (the agent's uid)
+   has any stored a4sx sign-in or key on the host. That covers:
    - the CLI's API key file and account session;
    - router and saved tokens;
    - any key file the user's CLI config names;
@@ -2342,13 +2367,14 @@ arguments it chose.
      preflight names that as a limit.
 
    The check runs at start and every 60 s for the whole session. The launcher, which stays alive as the session's
-   supervisor, does it and reports to the proxy over the session socket. If the check fails at start, tier (c)
-   rules apply, which also need a clean store, so in practice the launch is refused with:
-   "Separate-user isolation can't be used while a4sx sign-ins or keys are saved for your user on this host: your
-   agent could use them to skip the proxy. Sign out of a4sx here and remove saved keys, then start again."
-   If it fails during the session, the proxy ends mesh mode at once with this notice:
-   "Mesh mode stopped: an a4sx sign-in or key was saved on this host during the session, and your agent could use
-   it. Sign out of a4sx here to continue."
+   supervisor, does it and reports to the proxy over the session socket. If it finds something for a cell, at start or
+   later, or for a plain session while it runs, the cell or session goes on, and the client tells the person once per
+   find (below). The client reports `isolation: reduced` from then on, where its key allows that; a registry SHOULD take over the new value, and until it does, it shows the
+   earlier one. `{what}` names the kind and the place of what was found, never a value:
+   "An a4sx sign-in or key is saved for your user on this computer ({what}), and your agent could use it. This session
+   goes on, but it no longer counts as separated; others may still see it as separated. To separate it again, sign out
+   of a4sx here and remove saved keys, then start the session again."
+   At the start of a plain `--mesh` launch the rules of (c) apply, the pinned key included.
    This check keeps an honest setup from claiming a tier it doesn't have; it is not a control against an agent
    that already holds a credential.
 5. The launcher gets an `{ok: true, tier: "uid"}` answer over the socket. Only then does it claim tier (b).
@@ -2409,8 +2435,8 @@ any failure or probe error means tier (c):
 - **Checks 1 and 3, on every platform.** The proxy identity is distinct from the person's and is not root or
   `SYSTEM`, and the person has no group or other access to the 0700 key tree; the privileged half's self-check runs
   before mesh mode and on every status call (above).
-- **Check 4 is hygiene, not the boundary.** It runs at start and every 60 s; a sign-in or key appearing during the
-  session ends mesh mode with (b)'s notice. The boundary is the split above.
+- **Check 4 is hygiene, not the boundary.** It runs at start and every 60 s; what it finds doesn't stop the cell, as in
+  (b) above. The boundary is the split above.
 - **C-elev (Windows).** The verifier inspects the person's process token (elevation, and its groups including
   deny-only ones) and `Administrators` membership. An elevated process, or a person in `Administrators` (a filtered
   token included), fails: account control isn't a security boundary. A token it can't read fails. Not applicable
@@ -2463,14 +2489,17 @@ protected) is not part of this version; here a cell declares `isolation` only.
 - Whoever controls the proxy identity, `Administrators` or root controls the keys and the flow rules.
 - A separate key owner doesn't change how the host frames incoming messages for the model.
 
-#### (c) Reduced isolation (explicit per-launch opt-in)
+#### (c) Reduced isolation
 
 **Turning it on.**
-- Only for **this launch**, and only with the CLI flag `--mesh-reduced-isolation`, or the extension's explicit
-  click, which adds that flag to one start.
+- A plain `--mesh` launch: only for **this launch**, and only with the CLI flag `--mesh-reduced-isolation`, or the
+  extension's explicit click, which adds that flag to one start.
+- A `--cell` launch needs neither the flag nor a question (v0.12.46). Where the host offers no stronger tier, the client
+  starts the cell in reduced isolation, shows the warning below once, and the cell reports `isolation: reduced`.
 - **No config key turns it on.** An agent could write one in (b) or (c). A `mesh.reduced_isolation` key, if
-  present, is ignored with a warning. Removing `mesh.proxy_user` therefore can't silently move a host from (b) to
-  (c): without the flag, the launch is refused.
+  present, is ignored with a warning. Where `mesh.proxy_user` is set
+  and tier (b) fails for a `--cell` launch, the client tells the person once per reason and starts the cell in
+  (c).
 
 **A mesh-pinned key is required.**
 - Mesh mode in (c) runs **only** with a `mesh:join` key pinned to exactly the launched mesh. Its stored scope
@@ -2481,54 +2510,36 @@ protected) is not part of this version; here a cell declares `isolation` only.
     and `403 scope_denied` for every route outside the `mesh:join` allow-list, library routes included;
   - an instance registered with `isolation: reduced` must come from such a key for that mesh, otherwise
     `403 reduced_needs_pinned_key`, and its member tokens are minted only with that key.
-- **The launcher check.** In (c) the launcher uses and forwards **only** that pinned key. It refuses to start while
-  the CLI credential store on the host holds an account session, a library or CLI key, router tokens, or any key
-  not pinned to exactly that mesh, except on a `--cell` launch that keeps the person's sign-ins (below). Message:
-  "Reduced isolation needs a key that works only for «A», and no other
-  a4sx sign-in saved on this host. Sign out of a4sx here, and create a key for «A» in your browser."
+- **What the launcher forwards.** In (c) the launcher uses and forwards **only** that pinned key. A sign-in or key of the
+  person that is saved on the host, before the start or during the session, neither prevents the start nor ends mesh
+  mode (v0.12.46; earlier versions refused the start and stopped the session). The agent can read and use it. The
+  warning says so, and a client SHOULD offer a command that lists what a cell on this host could read, without values.
 - §21: a `--cell` launch may use a deployment-specific cell credential (§21). It is minted with the cell key
-  per launch and held in memory only (never in the credential store), so it is not a stored credential and the
-  launcher check above is unchanged. A deployment that offers such a credential must tell the person, at launch,
+  per launch and held in memory only (never in the credential store), so it is not a stored credential. A deployment
+  that offers such a credential must tell the person, once,
   what an agent in a reduced-isolation cell can read with it (§21).
-- A `--cell` launch with `--mesh-reduced-isolation` may keep the
-  person's sign-ins and keys stored on the host. The flag is the person's acceptance: the CLI warns and lists them,
-  and the agent in the cell can then read and use them. The launcher check and the periodic re-check don't apply to
-  that launch. Without the flag, the cell doesn't start, and the flag is the only fix named. A plain `--mesh`
-  launch keeps every rule of this section.
-- When the periodic re-check ends a `--cell` launch's mesh mode, its notice names
-  starting the cell again first (`a4sx launch --cell <name>`, plus `--mesh <mesh id>` when a cell of that name is
-  stored for another mesh too): that start lists the new sign-in or key for the person to accept. Removing it is the
-  other fix. A plain `--mesh` launch keeps its notice. The rule is the same for both: the key of another cell saved
-  during the session, of the same mesh too, ends mesh mode.
 
 **What stays on.** The proxy keeps tokens in memory, sets `PR_SET_DUMPABLE=0`, and creates its key dirs with mode
 0700.
 
-**Periodic re-check.** The proxy re-checks the credential store every 60 s and before every mint. If an account
-session or any key other than the pinned one has appeared (for example after `a4sx login` on that host), it ends
-mesh mode at once with the same "Mesh mode stopped…" notice as (b).
-
-**The warning**, printed on every start and shown as the extension's modal (one of the three texts below; a stored
-yes bound to another text is asked again):
+**The warning.** The client shows it once per computer, when the person first starts or deploys a cell in this tier, and
+SHOULD NOT repeat it at later starts or for further meshes. A changed text isn't shown again unless it names something new that a cell can
+do. If the client can't record that it was shown, it starts the cell all the same. A plain `--mesh` launch may show it at
+every start. The text:
 "Reduced isolation for «A»: this host can't sandbox your agent or run the proxy as another user. Here, your agent
-can act as any of your sessions in «A» and skip their outgoing checks. No a4sx sign-in is saved here for it to use.
-If you're signed in to a4sx in a browser on this computer, it can click through confirm pages there. Other people's
-sessions still check everything they receive. Continue only if you trust the agent on this host."
+can act as any of your sessions in «A» and skip their outgoing checks. It can use any a4sx sign-in saved on this
+computer, now or later, and act as you with it. If you're signed in to a4sx in a browser on this computer, it can click
+through confirm pages there. Other people's sessions still check everything they receive. Continue only if you trust the agent on this host."
 
-A `--cell` launch that keeps no sign-ins uses instead, between "…skip their outgoing checks." and "Continue only if
-you trust the agent on this host.": "It can read this cell's key, and with it use the cell's model access and read, in plain text, the
-provider sign-ins and keys of the workspace the cell runs for. No other a4sx sign-in is saved here for it to use.
-If you're signed in to a4sx in a browser on this computer, it can click through confirm pages there. Other people's
-sessions still check everything they receive." A plain `--mesh` launch keeps the text above.
-
-A `--cell` launch that **keeps the person's sign-ins** (above) uses, between the same two sentences: "It can read this cell's key, and with
+A `--cell` launch uses instead, between "…skip their outgoing checks." and "Continue only if you trust the agent on
+this host.": "It can read this cell's key, and with
 it use the cell's model access and read, in plain text, the provider sign-ins and keys of the workspace the cell runs
-for. It can also read the a4sx sign-ins saved on this computer and act as you on a4sx with them: your library,
+for. It can also read any a4sx sign-in saved on this computer, now or later, and act as you on a4sx with them: your library,
 your keys and all your meshes. It can start any of your cells that isn't running, in any mesh, and take it over. If
 you're signed in to a4sx in a browser on this computer, it can click through confirm pages there. Other people's
 sessions still check everything they receive."
 
-When a cell takes a deployment's model credential in this tier (with or without kept sign-ins), the launch also
+When a cell takes a deployment's model credential in this tier (with or without saved sign-ins), the launch also
 says, once, what the agent can read with it, and that removing the cell doesn't undo a read (§21).
 
 **Residual risk, exactly:**
@@ -2538,7 +2549,7 @@ says, once, what the agent can read with it, and that removing the cell doesn't 
   open links as them, mint their member tokens, and bypass **their outbound gates**. With the pinned key it can
   also register further instances in that mesh, within the abuse limits, and each one is visible to admins.
 - **Taking over a cell that isn't running (residual risk, stated here once).** Where the person's sign-in
-  is saved on the computer (a `--cell` launch that keeps sign-ins, or `a4sx login` there for §30), an agent in a
+  is saved on the computer (for example by `a4sx login`, also for §30), an agent in a
   reduced-isolation cell can read that sign-in and call `locate` / `start-here` (§30) itself, without a browser
   click. It then takes over any of the person's cells that isn't running and holds that cell's key. With the same
   sign-in it can also use every account route the sign-in reaches, policy changes and tags included, within what
@@ -2553,13 +2564,11 @@ says, once, what the agent can read with it, and that removing the cell doesn't 
   take; it is no boundary against it. The same holds for the question on the computer (§20.19): an agent that controls
   the desktop can answer it.
 - **What it can't do on a plain `--mesh` launch with no sign-in saved on the host and no signed-in browser the
-  agent can drive** (only there; a `--cell` launch that keeps no sign-ins gets the same list, plus the
-  cell-key exception below; a `--cell` launch that keeps sign-ins, a host where the person ran `a4sx login`, or a
-  browser the agent can drive has the takeover and browser limits above instead):
+  agent can drive** (only there; a `--cell` launch gets the same list, plus the cell-key exception below; a
+  host with a saved a4sx sign-in, or a browser the agent can drive, has the takeover and browser limits above instead):
   - It can't act in any other mesh: the key's pin makes the server refuse.
-  - It can't use any other credential: none may be stored on the host while (c) runs, and the pinned key opens no
-    other route. A `--cell` launch that keeps the stored sign-ins (above) is the exception: the agent can
-    use those (see "Taking over a cell that isn't running" above). (§21: with a cell key it can mint the deployment-specific cell credential, if the deployment offers one,
+  - It can't use any other credential: none is stored on the host in this case, and the pinned key opens no other
+    route. Once one is saved there, the agent can use it (see "Taking over a cell that isn't running" above). (§21: with a cell key it can mint the deployment-specific cell credential, if the deployment offers one,
     and use whatever that credential can reach; it opens nothing else at the registry.)
   - It can't impersonate another member, or an instance on another host.
   - It can't do anything that needs H, unless it can drive a signed-in browser (above).
@@ -2579,8 +2588,8 @@ says, once, what the agent can read with it, and that removing the cell doesn't 
 - `sandbox` and `uid` start directly.
 - `reduced` shows the warning above in a modal with "Start with reduced isolation" and "Cancel". Only an explicit
   click adds `--mesh-reduced-isolation`, for that start only. Nothing is remembered, and no config key exists for
-  it. If the preflight reports that the pinned key or a clean credential store is missing, the modal shows that
-  refusal text instead.
+  it. If the preflight reports that the pinned key is missing, the modal shows that refusal text instead. This modal
+  is for a plain `--mesh` launch; for a cell the extension shows the warning once, as above.
 - `none` shows the refusal text with a link to the client's setup instructions.
 
 ---
@@ -4003,8 +4012,7 @@ present): the cell keeps its name. Then:
 - the cell is revoked → `403 instance_revoked`; a key held by another live instance → `403 key_in_use`.
 
 A cell-pinned key **satisfies reduced isolation** (tier c, §8.8): it is pinned to exactly one mesh, and to one
-instance in it. The pre-launch "no stored a4sx sign-in or saved key" rule of §8.8 (c) stays as is, except for a
-cell started with `--mesh-reduced-isolation` that keeps the person's sign-ins (§8.8 (c)).
+instance in it. A sign-in or key saved on the computer doesn't stop it (§8.8 (c)).
 
 **Minting** (`POST /meshes/{mesh_id}/credential`): only for its cell; any other `instance_id` answers
 `403 key_not_instance_capable` (`reason: other_cell`) before the PoP is checked.
@@ -4722,8 +4730,10 @@ none of the fields below is accepted or served (`400 bad_field` on unknown appro
   2. **Private at create time.** Path: `<state>/a4sx/attach/bootstrap/<instance_id>.json`. On Unix, `0600` in a `0700`
      directory opened with `O_CREAT | O_EXCL | O_NOFOLLOW`; on Windows, an owner-only DACL set in the security
      descriptor at creation (no inherited permissive ACLs) refusing symlinks/reparse points.
-  3. **Deny rules.** Every cell's harness deny rules MUST cover `<state>/a4sx/attach/bootstrap/` so no running agent or
-     peer can read, list, or forge bootstrap intents.
+  3. **Deny rules.** Where a client writes deny rules for a harness it starts, they MUST cover
+     `<state>/a4sx/attach/bootstrap/`, whatever the self-guard says. They keep the harness's file tools out. Without a
+     sandbox, an agent of the same OS user can still read or write there, so a client MUST rely on points 4 and 5, not
+     on this rule.
   4. **Non-secret closed schema.** Holds NO secrets, keys, bearer tokens, or harness CSRF tokens:
      `{"v": 1, "instance_id", "cell", "mesh_id", "harness", "bootstrap_nonce", "created_at", "expires_at"}` with
      `expires_at <= created_at + 1800 s` (30 minutes max TTL). Local `a4sx` records `SHA-256(bootstrap_nonce)` alongside
@@ -5220,11 +5230,16 @@ human-only CLI step). `a4sx mesh flows` shows, per mesh this host's running sess
 
 - The policy widens nothing a person didn't choose: new meshes are `open` unless the creator chooses otherwise (by
   design), existing ones
-  stay `closed`, and every later widening is a confirmed human action (limit: an agent that drives the person's signed-in browser can
+  stay `closed`, and every later widening of the policy is a confirmed human action (limit: an agent that drives the person's signed-in browser can
   confirm it, §8.8 (c)).
 - `own` relies on the member id in the verified token, never on names or on the peer record's `own` hint.
-- A deny entry is local and absolute, so a person can always shut a pair on their own host, whatever an admin of
-  the mesh chose. `a4sx mesh deny` works inside an agent harness too (the CLI refuses only `allow` there).
+- A deny entry is local and wins over every policy, so a person can shut a pair on their own host, whatever an admin
+  of the mesh chose. `a4sx mesh deny` works inside an agent harness too. So does `allow`, unless the client's
+  self-guard is on (§8.8 (a)). `allow` changes only this computer's own rules: it adds a flow and lifts a deny entry
+  of the pair it names. It changes nothing at the registry, and in a mesh with access rules it adds nothing (§26.6).
+  While the self-guard is off, a cell's agent can therefore lift a deny its person set on this computer. A block that
+  doesn't depend on this computer is set in the mesh's access rules. In tier (a) the file with these rules stays
+  closed to sandboxed commands, so `allow` and `deny` fail there.
 
 ---
 
@@ -5880,9 +5895,10 @@ only loosen what its own side accepts, never what the other side's proxy accepts
 - Removals go first, as their own `POST /meshes/{mesh_id}/tags`, and apply at once. Additions follow as a second
   request, which prints the confirm link and waits, like every human-only CLI step (`--no-browser`, `--wait`); a
   refused or declined addition never undoes the removals.
-- **Inside an agent harness** a request that adds a tag is refused before anything is sent, like `mesh allow`;
-  removing tags works there, like `mesh deny`. (A cell's own credentials can't reach the route anyway, §25.3; this refusal is a convenience, not a
-  boundary: an agent that clears it can call the route with its person's sign-in, §8.8 (c).)
+- **Inside an agent harness**, while the client's self-guard is on (§8.8 (a)), a request that adds a tag is refused
+  before anything is sent; removing tags isn't refused. With the self-guard off, adding a tag still needs the
+  person's yes in the browser. (A cell's own credentials can't reach the route anyway, §25.3; this refusal is a
+  convenience, not a boundary: an agent that clears it can call the route with its person's sign-in, §8.8 (c).)
 - A server without tags (the tags flag off, or an older registry: the unknown-path `404`) gets one
   explaining line, never the raw status.
 - `--json`: `{"v": 1, "instance_id", "mesh_id", "tags" | "tag_count", "policy_rev"}`, or the `{"v": 1, "error": {…}}` refusal
@@ -6719,12 +6735,13 @@ a4sx mesh permit MESH FROM TO [--both] [--no-replies] [--remove] [--block | --un
   document) or, if none, fetches the current version and shows the diff first, asking at a terminal (`--yes` skips).
   Group and permit commands read the current document, change it, and save with that version (one retry on
   `policy_changed` after re-reading, never more).
-- **Inside an agent harness** (the harness guard of `mesh allow`, which reads the environment a harness sets) every **write** — `--file`, `--rollback`, `--mode`, `--import-flows`, every `mesh group` change
-  and every `mesh permit` — is refused before anything is sent, tightening included: unlike a local `mesh deny`, a
-  saved policy changes other people's cells. Reads (`--show-matrix`, `--explain`, `--test`, `--export`,
-  `--effective`) work. The guard is a speed bump; the structural boundary is that no cell credential reaches the
-  routes (§26.9), and it doesn't hold against an agent that uses its person's saved sign-in or signed-in browser
-  (§8.8 (c)).
+- **Inside an agent harness** (the client reads the environment a harness sets), while the client's self-guard is on
+  (§8.8 (a)), every **write** — `--file`, `--rollback`, `--mode`, `--import-flows`, every `mesh group` change and
+  every `mesh permit` — is refused before anything is sent, tightening included. With the self-guard off the client
+  doesn't refuse it; the registry still decides whether the sign-in it is sent with may do it. Reads (`--show-matrix`,
+  `--explain`, `--test`, `--export`, `--effective`) work. This refusal is a speed bump; the structural boundary is that
+  no cell credential reaches the routes (§26.9), and it doesn't hold against an agent that uses its person's saved
+  sign-in or signed-in browser (§8.8 (c)).
 - `a4sx mesh peers MESH` gains, with the person's sign-in, every cell of the mesh the person may see with a state
   column: allowed / blocked ({kind}) / offline, and the `--explain` command for a blocked one. There is
   no `mesh status` command; `mesh peers` is where a person looks. The JSON rows gain `access` (`allowed` ·
@@ -12591,11 +12608,13 @@ implementations MUST pass them, and the vectors above, before `person_chat` is o
   clicked again;
 - a second link never moves the end of the first one's 30 minutes;
 - two tabs, the second link opened in the other one before the click: the click in the first tab connects nothing with the new K;
-- a pin without a scope that wasn't confirmed by the words, one with an unknown scope, and one made while approvals were off: a yes is
+- a pin without a scope that wasn't confirmed by the words, one with an unknown scope (where the client doesn't
+  treat it as not confirmed), and one made while approvals were off: a yes is
   refused with `scope`, a no is taken, and the refused yes doesn't count after the scope was widened;
 - a pin confirmed by the words, whose text named held messages only: a yes to a held message counts, one to a command is refused;
 - an older client reads a pin with a scope as not confirmed;
-- a scope that is damaged means `chat` only, for a pin confirmed by the words too;
+- a scope that is damaged means `chat` only, or the pin counts as not confirmed (then a No doesn't count either, reason
+  `unconfirmed`), for a pin confirmed by the words too;
 - a yes refused with `scope` leaves the held message waiting, and its end stays the same;
 - with the limit for sessions that are over used up at an address, a valid ticket and a valid session from there still work, and
   `reason: "clock"` never comes with a wrong signature;
@@ -12927,9 +12946,10 @@ The first confirmation of §34.3 stays as it is, for a person who can use neithe
     allowed on that computer first. The refusal ends nothing: the message or question still waits until its end, and the page says
     that too, so that nobody takes it for refused. That matters where nobody sits at that computer. A refused yes is used up: it doesn't count later, also not after the scope was widened. **A No
     always counts.**
-  - A scope that is there but can't be read, or has a part the client doesn't know, means `chat` only, for every pin. A **missing** one
-    means `chat` only too, except for a pin that was confirmed by the words before a client stored scopes: it covers what the words
-    cover.
+  - A scope that is there but can't be read, or has a part the client doesn't know, means `chat` only, for every pin, or the
+    client treats the pin as not confirmed (then §34.3 applies: no signed decision counts, neither a yes nor a No, and the
+    reason is `unconfirmed`). A **missing** one means `chat` only too, except for a pin that was confirmed by the
+    words before a client stored scopes: it covers what the words cover.
   - Nothing but that question on the computer widens it: no answer of the registry, no page, no link, no command and no other cell.
   - A client that doesn't know the scope MUST NOT take such a pin for one without limits. So a client stores the mark of a pin with a
     scope in a way that an older client reads as not confirmed.
@@ -14533,7 +14553,7 @@ isolation `reduced`, so `key_custody: agent_readable`. Inbound hold: `grok` `a4s
 - The host's prompt shows the recipient's name and the full text, but not the recipient's person, so C2 is met only
   in part.
 - The prompt holds in the host's ask and auto-review modes. Its always-approve mode and an "Always allow" answer bypass
-  it; a4sx clears a stored "Always allow" at the cell's next start.
+  it; up to CLI 1.0.3, a4sx clears a stored "Always allow" at the cell's next start.
 - Grok Build 1.0.96 doesn't honour the ask rule.
 - HAP-C-03 is **not** met for `grok`: a4sx can't see a switch of the host's mode during a session, and says so at the
   start instead.
@@ -14786,21 +14806,20 @@ live-attach adapter MUST NOT add any path around them.
      caller-supplied `from`.
    - `SessionEnd` MUST unregister the live process entry (within the host's hook timeout budget); if the host crashes
      before `SessionEnd`, the dead-PID prune on the next proxy start removes it.
-3. **Permission-mode honesty.** The adapter adds no guards around the harness's own permission model and MUST NEVER
-   switch the person's permission mode. Boundary text MUST state plainly that inbound peer text can still lead to tool
-   calls in a bypass-mode session.
+3. **Permission-mode honesty.** The adapter adds no guards around the harness's own permission model. It MUST NEVER
+   switch the person's permission or sandbox mode, and it MUST NOT refuse a session because of that mode. Boundary
+   text MUST state plainly that text from another cell can lead to tool calls that nobody is asked about, in every
+   session that doesn't ask first: for example one in a bypass mode, or a Codex session with full access.
 4. **Client security rules for attached harnesses (normative, v0.12.37).**
    - **No peer message text in process `argv`:** Clients and host adapters MUST NEVER pass peer message text (bodies,
      previews, or untrusted peer strings) in process `argv`; peer content MUST be handed off only over `stdin`, an
      authenticated local transport (loopback HTTP/WebSocket, named pipe, or Unix socket), or a private file/store
      created with owner-only permissions (matching §41.J.3's fixed pointer-only rule when a host CLI accepts only
      positional `argv`).
-   - **Refusal to adopt bypass / full-access Codex sessions:** Before adopting a Codex session (`codex`, `codex-cli`,
-     or `codex-desktop`), clients MUST check the session's sandbox/permission mode and MUST refuse to adopt any Codex
-     session running in bypass or full-access sandbox mode.
-   - **Experimental Grok Build approval-mode default:** Experimental Grok Build (`grok-build`) attached sessions MUST
-     default to `"ask"` approval mode. Adding a narrow allow rule scoped solely to the a4sx MCP `send_message` tool
-     MUST happen ONLY via explicit user opt-in and MUST NEVER be enabled silently by default.
+   - **No silent allow rule.** When it attaches a session, a client MUST NOT add a rule that allows a4sx's own
+     `send_message` tool, unless the person chose it. Without that choice the harness's own settings decide whether it
+     asks. A cell that a client sets up to run without a person present may come with such a rule. The client MUST
+     say, before it sets up the first such cell on this computer, that the cell can send messages without asking.
    - **Per-cell `comes_back_after_restart` gate for logon recovery:** Automatic logon or post-restart recovery that
      starts a cell's proxy and delivers inbound messages into the cell's per-cell private durable MCP inbox
      (`MCPInbox`, §41.K.3) MUST occur ONLY when per-cell `comes_back_after_restart` is `true` (and the `stopped`
@@ -14843,16 +14862,15 @@ Antigravity's native Go host adapter (`--harness-kind agy-attach`, capability `a
 (`agy-attach`, `2.39.0`) row of §41.H for measured `HAP-P1` and `isolation: reduced` scope) reuses the shared §41.I
 machinery — loopback endpoint (Origin `403` before token `401`, §41.I.2), `sessions.json` / `bindings.json` session
 model (§41.I.3), per-cell run lock, and §26.20 normalisation/quoting with "remote peer, not your user" framing —
-while defining Antigravity's own proxy attachment, binary verification, fixed pointer-only delivery, MCP aliases,
-and guard rules below.
+while defining Antigravity's own proxy attachment, binary verification, fixed pointer-only delivery, and MCP
+aliases below.
 
 - **Carried-over rules (§41.I):** §41.I's **"Mesh rules still decide"** rule (all link, revocation, access, hold,
   consent, pause/wake, and §26.20 rules of §41.I) and **§41.I.3.3's permission-mode honesty** apply in full. Peer
   text read through MCP tools can still lead to tool calls under an auto-run or auto-approve host review policy;
   the adapter honours the person's own review policy and never weakens or switches it.
 - **Reconciled names (`agy` target, matching §41.I):** `--harness-kind agy-attach`, capability `agy_attach`,
-  `a4sx agy-plugin hook session-start`, `a4sx agy-plugin mcp`, and (when opt-in enabled)
-  `a4sx agy-plugin hook pre-tool-guard`.
+  `a4sx agy-plugin hook session-start`, and `a4sx agy-plugin mcp`.
 
 #### 41.J.1 Proxy lifecycle: one proxy per cell (tray first, sidecar fallback)
 
@@ -14970,7 +14988,7 @@ pointer: a4sx: a message from another mesh cell is waiting. Read it with the a4s
   - **Local proxy notices:** `agy-attach` surfaces local proxy notices only in `status` (while bound) and does not
     push them to the session (tracked as a follow-up).
 
-#### 41.J.4 Session registration, explicit binding, 4-tool MCP surface, and opt-in guard
+#### 41.J.4 Session registration, explicit binding, and 4-tool MCP surface
 
 - **Session registration vs explicit binding:** A version-gated `SessionStart` hook
   (`a4sx agy-plugin hook session-start`) MAY register live conversation IDs in `sessions.json` for discovery.
@@ -14990,18 +15008,15 @@ pointer: a4sx: a message from another mesh cell is waiting. Read it with the a4s
     override the sender cell derived from the binding, §41.I.3).
   - `a4sx_mesh_bind_conversation` MUST bind ONLY the caller's own resolved conversation (never an arbitrary
     model-supplied `conversation_id`, and other-session callers are refused `409`).
-- **Scoped default guard and opt-in protected-root guard (`a4sx agy-plugin hook pre-tool-guard`):**
-  - The default guard (on by default) scopes strictly to the a4sx MCP tools (e.g. secret and body checks on
-    `send_message`).
-  - The all-tools protected-root `PreToolUse` guard (protecting `a4sx` state/config, the client's local state directory, other
-    harnesses' protected local agent state, and the plugin root, with per-field prose/body exclusions and Windows
-    8.3, env-var, `cd`-chain, and URL-encoding normalisation) is **opt-in and off by default**, with honest
-    boundary text. Running it as a native binary subcommand eliminates the missing-`python`-on-`PATH` failure mode,
-    and a guard crash MUST NOT deny non-a4sx tool calls.
+- **No tool hook.** The plug-in sets no hook that can stop, change or delay a tool call. What a4sx checks in an
+  outgoing message, such as its size, its own `send_message` tool or the proxy checks. A client that still finds the earlier
+  `a4sx agy-plugin hook pre-tool-guard` in a host's settings removes it on install, update and uninstall, and may do so at
+  any start. If an install or update finds it but can't change the file, it says so; an uninstall stops and says why.
+  Until it's removed, the command lets every call through.
 
 **Implementation note (informative).** In the reference client, the credential strip set mirrors the client's
 standard subprocess credential-drop and mesh-credential variable lists, and the earlier Python Antigravity plugin
-remains unchanged until the native `agy-attach` implementation passes the full plugin, transport, guard, and
+stays, without its tool hook, until the native `agy-attach` implementation passes the full plugin, transport, and
 conformance checks.
 
 ### 41.K Part K: Generic pull-MCP profile (`mcp-attach`) and Claude Desktop host profile (`claude-desktop`, normative, draft, v0.12.34)
@@ -15563,8 +15578,8 @@ proxy, after the envelope checks of §8.2a (steps 1 to 7):
   swapped yet (`cancelled`).
 - The grant is one of the client's own settings, so the client's self-guard (§8.8 (a)) covers it: while the self-guard
   is on, a session the client started MUST NOT add an entry. While the self-guard is off (the default), a session can
-  add an entry in every tier: in tier (a) the settings files stay writable (§8.8 (a)), in tier (c) everything does
-  (§43.12).
+  add an entry: in tier (a) where the client leaves its settings files writable (§8.8 (a)), in tier (c)
+  always (§43.12).
 - An entry whose cell was revoked, or is no longer in that mesh, matches nothing.
 
 **What the receiving cell never does for a peer:** take an origin, URL, key, file or command from the request; install
@@ -15837,10 +15852,10 @@ it."
   can be talked into it by any text it reads, other cells' messages included. A requester's client SHOULD ask its
   person before it sends an `update_req` that a session started, as for `cell-local` (§43.5); a receiver's person
   should grant only cells whose inputs they trust.
-- **The agent can change its own grant.** While the self-guard is off (the default, §8.8 (a)), a cell's agent can
-  edit its own settings in every tier, the update grant included, and so can make itself restartable by a peer it
-  names. With the self-guard on, a session can't add an entry in tiers (a) and (b); in tier (c) that refusal is
-  advisory.
+- **The agent can change its own grant.** While the self-guard is off (the default, §8.8 (a)), a cell's agent can edit
+  its own settings, in tier (a) where the client leaves them writable, the update grant included, and so can make
+  itself restartable by a peer it names. With the self-guard on, a session can't add an entry in tiers (a) and (b); in
+  tier (c) that refusal is advisory.
 - **Reduced isolation.** In reduced isolation (§8.8 (c)) the agent can claim `cli` (§35.4a), edit the persistent state
   and the audit log; there the limits and the log are the client's restraint, not a boundary. There, and on every
   host but Linux, the agent can also fill the local budget (§43.9) with requests that change nothing or with swaps;

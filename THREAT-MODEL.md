@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Threat model: a person who writes to AI cells and approves for them
 
-For reviewers and for customers' security people. "§" means `spec/mesh-registry-v0.12.md`, version 0.12.45. **Nobody outside has reviewed this design yet** (§34.11). Until then, read every "holds" below as our claim.
+For reviewers and for customers' security people. "§" means `spec/mesh-registry-v0.12.md`, version 0.12.46. **Nobody outside has reviewed this design yet** (§34.11). Until then, read every "holds" below as our claim.
 
 ## What it is about
 An AI cell is an AI program on somebody's computer, connected to a mesh. It can ask its person: "May I do this?" The person answers in the browser and confirms with a passkey. We protect two things:
