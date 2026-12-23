@@ -6,6 +6,57 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed" or "Removed".
 
+## v0.12.46: what a client may stop inside a cell
+
+2026-12-23. Says exactly what a client's deny rules cover and what they don't, and leaves the rest to the harness and
+the person's settings there. Most of it is client-local, with no wire change; the one addition on the wire is an
+optional field on a `nack`. No new flag and no new route.
+
+Added
+- §8.2a: `waits_for: "prompt"`, optional, on a `nack` with `detail: not_ready`: the receiver's session is running and
+  takes messages only after its person's next prompt. A sender that doesn't know it treats the refusal as before.
+- §3.2: a workspace link only lets people join as members and never makes anyone an admin. A person who leaves the
+  workspace, is removed from it, or whose workspace is deleted stays in the mesh until a mesh admin removes them (was:
+  said for a deleted workspace only). Servers SHOULD tell the mesh's admins.
+- §41.I.3: no silent allow rule for a4sx's own `send_message` tool in an attached session, for every harness (was: for
+  Grok Build only). A client says, before it sets up the first cell that runs without a person present, that such a
+  cell can send messages without asking.
+
+Changed
+- §8.8 (a): sandboxed commands and the harness's file tools are treated apart. For file tools the client denies the
+  keys, the credentials, stored messages and other cells' folders and sign-ins, no longer the whole state tree. It may
+  leave its own settings files writable while the self-guard is off, and then has to say that a cell can leave its
+  sandbox.
+- §8.8 (a): what the self-guard covers. While it is off, a client SHOULD NOT write deny rules against a cell changing
+  its own set-up, above all none that match a word anywhere in a shell command. The person is told once, no longer at
+  each launch and deploy.
+- §8.8 (a), §25, §26: with the self-guard off, a client no longer refuses changes of tags, access rules and members
+  and the revoking of cells inside a session. The registry still decides what the sign-in may do.
+- §23.8: `a4sx mesh allow` works inside an agent harness while the self-guard is off, and can lift a deny that the
+  person set on that computer. A block that doesn't depend on the computer is set in the mesh's access rules.
+- §20.16: the deny rule on the folder of the bootstrap intents holds where a client writes deny rules, and a client
+  doesn't rely on it.
+- §34.22.4: a client may also treat a pin with a damaged or unknown scope as not confirmed, which is stricter than the
+  chat only.
+- §8.8 (b), (c), §19: a sign-in or key saved on the computer no longer prevents a cell's start or stops a running cell. In
+  tier (b) the cell reports `isolation: reduced` from then on and tells the person. A `--cell` launch needs neither
+  `--mesh-reduced-isolation` nor a question, and the warning about reduced isolation is shown once per computer.
+- §41.I.3: an adapter MUST NOT refuse a session because of its permission or sandbox mode, and says plainly what text
+  from another cell can lead to there.
+- §43: a cell's agent can change its own update grant in tier (a) only where the client leaves its settings files
+  writable.
+- `KNOWN-ISSUES.md` KI-2, KI-32 and KI-33: what the reference client does today.
+
+Removed
+- §41.I.3, point 4: the refusal of Codex sessions with full access, and the ask mode as the default for Grok Build
+  (both added in v0.12.37).
+- §41.J, §41.J.4: the guard in Antigravity, both the default one and the opt-in one. a4sx sets no hook there that can
+  stop, change or delay a tool call. A client that still finds the earlier hook removes it on install, update and
+  uninstall; until then the command lets every call through.
+
+Title, status line, `README.md`, `KNOWN-ISSUES.md` and `THREAT-MODEL.md`: v0.12.46; `vectors/discovery-example-1.json`
+`protocol.version`: 0.12.46.
+
 ## v0.12.45 — what a connection agrees to
 
 Makes the connection of a computer to its person stricter and clearer, before anybody uses it. No new flag, no new route and no new
