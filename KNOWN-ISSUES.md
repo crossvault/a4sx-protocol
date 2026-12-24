@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.46
+# Known issues — a4sx mesh registry DRAFT v0.12.47
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
 are known and open; each names the section it affects. [`THREAT-MODEL.md`](THREAT-MODEL.md) says what the human cell protects
@@ -104,12 +104,15 @@ specification:
   cells, but not changes of its settings. The Go client has no commands for its settings, for `mesh allow` or for tags;
   in a session that it started it refuses changes of access rules and the revoking of cells. Up to 1.0.3 the message
   also names changes of meshes, keys and settings.
-- **Saved sign-ins** (§8.8 (b), (c)): the Python client up to and including 1.0.3 still ends the mesh mode of a cell, or of
-  a plain session, within about a minute when an a4sx sign-in, or a key for another cell or mesh, is saved on the computer
-  while it runs. A cell that started with something of that kind already saved goes on. A plain `--mesh` launch in reduced
-  or separate-user isolation isn't started at all while something of that kind is saved. The Go client doesn't look for them. The
+- **Saved sign-ins** (§8.8 (b), (c)): the Python client (a4sx CLI) up to and including 1.0.3 still ends the mesh mode of a
+  cell, or of a plain session, within about a minute when an a4sx sign-in, or a key for another cell or mesh, is saved on the
+  computer while it runs. A cell that started with something of that kind already saved goes on. It doesn't start a plain
+  `--mesh` session in reduced or separate-user isolation at all while something of that kind is saved, and still shows the
+  older texts. A later version follows §8.8. The Go client doesn't look for them. The
   reference registry keeps the isolation value a cell was first registered with, until the cell is paired with another
   key.
+- **Removing a You cell** (§34.1): the reference registry in operation still refuses it with `409 email_required` without a
+  confirmed address or while no email can be queued; a later release follows this version.
 - **`--cell` launches** (§8.8 (c)): the reference client up to and including 1.0.3 doesn't follow this version's rule yet.
   The Python client asks once for each cell on each computer, asks again when the saved sign-ins and keys change, shows a
   warning line at every later start, and without a terminal starts only with `--mesh-reduced-isolation`. The Go client

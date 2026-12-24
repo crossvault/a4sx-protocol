@@ -6,6 +6,45 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed" or "Removed".
 
+## v0.12.47: a cell can ask its person
+
+2026-12-24. A cell's agent can ask its own person a question, and the person answers Yes or No on their phone or in the
+browser. The connection for it covers questions only, no chat and no approvals. Most of it is behind the person-chat flag
+(§15), which is off by default. The rest are corrections found while building it, and what a saved sign-in lets an agent
+reach.
+
+Added
+- §32.7, §5.7, §15: `person_mode` on the peer record: this cell only asks and takes no chat.
+- §34.13, §34.21.1: `person_questions`, a mode of the proxy without a chat. A question ends for good when the person's access
+  is taken away or they sign out everywhere, and when the operator switches questions off.
+- §34.4: a sign-in for one step. While the person-chat flag is on, making a You cell needs a new sign-in at the provider,
+  made for exactly that.
+- §34.2: `made_at`, `stored_at` and `ends` on the chain answer; §34.21.9: `passkey_added_at` in the answer to the agent.
+- §34.21.9: `after`, what the agent does after a Yes, and more reasons for a refusal. §34.21.10: the limits hold over a
+  restart of the proxy.
+- §34.21.6: a device that was away hears how a question ended. A second answer to a question changes nothing.
+- §34.7: `questions` in `ready` and the message `{"t": "questions", "on": false}`. The close code 4004 also ends the questions on a page.
+- §20.3, §20.4: `qr`: the terminal has drawn its link as a QR code.
+- §34.10: the window names the cell as the person's list does, and says when the cell calls itself something else.
+
+Changed
+- §34.1, §34.14: a person can remove their You cell without a confirmed email address (was: `409 email_required`). The answer
+  says when no email goes out. The removal stands in the person's overview for 30 days.
+- §34.21.9: in a cell with `person_questions` the yes at connecting is also the yes for the two tools.
+- §34.22.4: a connection has a fourth part, `questions`, which stands alone.
+- §34.21.5: a Yes counts only after its button has been on the screen, at the same place, for a full second. A No
+  counts at any time, except for a moment after the page moved its button.
+- §34.17.2: the emails about a computer's passkey, for a new You cell too, say what it can do: answer questions.
+- §34.21.11: what a Yes proves and what it doesn't.
+- §34.4, §34.15.10, §34.17, §34.19.6, §28.1: texts. None says that the person was there; an answer is confirmed with a
+  passkey of the person's account.
+- §8.8, §30.5, C-4: a plain `--mesh` session, like a cell, starts and goes on when a sign-in or key is saved on the computer.
+  The key pinned to the mesh and `--mesh-reduced-isolation` stay required. The section now says what each kind of saved
+  sign-in or key lets an agent reach.
+
+Title, status line, `README.md`, `KNOWN-ISSUES.md` and `THREAT-MODEL.md`: v0.12.47; `vectors/discovery-example-1.json`
+`protocol.version`: 0.12.47.
+
 ## v0.12.46: what a client may stop inside a cell
 
 2026-12-23. Says exactly what a client's deny rules cover and what they don't, and leaves the rest to the harness and
