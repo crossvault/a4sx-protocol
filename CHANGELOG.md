@@ -6,6 +6,40 @@ itself describes the protocol as it is in the version named in its title; this f
 changed. Every optional part sits behind a flag (§15 of the specification). Within v0.x every change is additive
 unless it is listed under "Changed" or "Removed".
 
+## v0.12.48: how an Antigravity conversation stays a cell
+
+2026-12-25. Says how an Antigravity conversation becomes a cell, comes back after a restart and is handed over, as the
+reference client does it from version 1.0.6 on. A sender now learns when nothing wakes the other cell's agent, and the key of a
+removed cell gets an answer of its own. Two additions on the wire, both ignored by older proxies. No new flag and no new route.
+
+Added
+- §28.1, §8.2a: `pull_only`, as a detail of `inbox` and as a capability in the announcement: the message is delivered, but nothing
+  wakes the agent.
+- §30.4, §6.2: the key of a cell that was removed from its mesh gets `403 instance_revoked` instead of `401`. The answer says
+  nothing more. A 401 alone never proves that a cell was removed.
+- §41.J.1: a proxy whose Antigravity has ended stops pushing and never uses the old token again; when a proxy is replaced.
+- §41.J.4: the hooks `SessionStart` and `PreInvocation` as flat lists; how the running Antigravity is found; handing a cell over
+  with the attach command; coming back after a restart, in pull-only mode where nothing can wake the conversation; which
+  conversation a tool call belongs to.
+- §8.2a: `mesh_cell`, a field the reference client writes only between two cells of one computer (informative).
+
+Changed
+- §41.J.3: an unread message is never evicted (was: the oldest went first). One sender can have at most 16 unread messages and
+  64 KiB of them in the store. A message that finds no room is refused, and its sender is told.
+- §41.J.3, §41.K.3: `inbox` carries `pull_only` where the agent has to look for itself.
+- §41.J.4: no `SessionEnd` hook: Antigravity 2.43.1 has no such event.
+- §41.J, §41.H: measured with Antigravity 2.39.0 and 2.43.1 on Windows 11 (was: 2.39.0). Still no claim for macOS and Linux, where
+  push stays off.
+- §41.J.2: on Windows the install folder is compared without regard to upper and lower case.
+- §8.8 (a): settings that can't be read count as "self-guard on" inside a session. A start without a terminal doesn't use up
+  the notice that is shown once.
+
+`KNOWN-ISSUES.md`: the reference client has the self-guard from version 1.0.6 on; registries that don't have the new answer of
+§30.4 yet.
+
+Title, status line, `README.md`, `KNOWN-ISSUES.md` and `THREAT-MODEL.md`: v0.12.48; `vectors/discovery-example-1.json`
+`protocol.version`: 0.12.48.
+
 ## v0.12.47: a cell can ask its person
 
 2026-12-24. A cell's agent can ask its own person a question, and the person answers Yes or No on their phone or in the

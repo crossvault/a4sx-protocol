@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
-# Known issues — a4sx mesh registry DRAFT v0.12.47
+# Known issues — a4sx mesh registry DRAFT v0.12.48
 
 This draft is published so it can be read, implemented against and criticised. It is not finished. The items below
 are known and open; each names the section it affects. [`THREAT-MODEL.md`](THREAT-MODEL.md) says what the human cell protects
@@ -103,7 +103,10 @@ specification:
   attached conversation it refuses `mesh allow`, adding tags, changes of access rules and members, and the revoking of
   cells, but not changes of its settings. The Go client has no commands for its settings, for `mesh allow` or for tags;
   in a session that it started it refuses changes of access rules and the revoking of cells. Up to 1.0.3 the message
-  also names changes of meshes, keys and settings.
+  also names changes of meshes, keys and settings. Version 1.0.6 has the self-guard as §8.8 (a) describes it, for the whole
+  computer and per cell, off by default, and tells the person once per computer.
+- **A removed cell's answer** (§30.4, v0.12.48): a registry that doesn't have it yet answers `401 auth_invalid`, as before. A key
+  revoked before the registry had it keeps getting `401`.
 - **Saved sign-ins** (§8.8 (b), (c)): the Python client (a4sx CLI) up to and including 1.0.3 still ends the mesh mode of a
   cell, or of a plain session, within about a minute when an a4sx sign-in, or a key for another cell or mesh, is saved on the
   computer while it runs. A cell that started with something of that kind already saved goes on. It doesn't start a plain
@@ -461,7 +464,7 @@ stored messages and other cells' folders stay unreadable in tier (a) whatever th
 its sandbox, the self-guard has to be on, or the client has to keep its settings files and the harness's settings and
 hooks closed.
 
-The reference client doesn't offer tier (a) yet (KI-1), and it has no self-guard. **Up to version 1.0.2 it writes the
+The reference client doesn't offer tier (a) yet (KI-1), and up to version 1.0.5 it has no self-guard. **Up to version 1.0.2 it writes the
 old deny rules by default** in the Claude Code cells it starts (not in attached conversations; in deployed cells only
 those for shell commands): for shell commands that contain certain words, for editing the client's and the harness's
 settings, and for the harness's file tools reading the state folder except the cell's own part. They can stop harmless work, such as a
