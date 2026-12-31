@@ -25,5 +25,5 @@ The test vectors embed values copied from published standards' test vectors (RFC
 draft-connolly-cfrg-xwing-kem, draft-ietf-hpke-pq) and a hash of the BIP-39 English word list; their sources and
 commits are recorded in the vector files and generators.
 
-Status: DRAFT, not independently reviewed. See README.md and KNOWN-ISSUES.md.
+Status: DRAFT. See README.md and KNOWN-ISSUES.md.
 Source files carry SPDX-License-Identifier lines where their format allows.

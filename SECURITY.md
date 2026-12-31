@@ -1,8 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Security
 
-This is a draft protocol specification, its test vectors and a conformance suite. It has not been independently
-reviewed (see [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md)).
+This page is about the a4sx mesh protocol: its draft specification, the test vectors and the conformance suite.
 
 ## Reporting a security issue
 

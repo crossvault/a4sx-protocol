@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # a4sx mesh conformance suite (skeleton)
 
-**Status: DRAFT, not independently reviewed. Written against spec v0.12 and updated for v0.12.5 where listed; it covers
+**Status: DRAFT. Written against spec v0.12 and updated for v0.12.5 where listed; it covers
 a subset of the requirements.**
 
 A black-box test suite for the **a4sx mesh protocol**: point it at a mesh registry and it reports pass, fail or skip

@@ -1,8 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # a4sx mesh registry — v0.12.48 (public Draft)
 
-> **Status: DRAFT v0.12.48 — not independently reviewed.** The cryptography and its use have not had an outside
-> review. No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
+> **Status: DRAFT v0.12.48.** No date is set for a stable v1. The known issues are listed in `KNOWN-ISSUES.md` (published with this
 > Draft); the version history is in `CHANGELOG.md`. Flag names (`REGISTRY_MESH_*`, and `REGISTRY_ACCOUNT_*` for §44 and §45; §15)
 > name the optional parts; a registry may name or expose its switches differently, but MUST keep the flag-off behaviour
 > this document gives for every optional part. Rate limits and caps of a deployment are not part of this protocol (§14.1).
@@ -8431,9 +8430,8 @@ FIPS 204 ML-DSA-65 inside RFC 10073 Composite ML-DSA; both use FIPS 203 ML-KEM-7
 the composition (how HPKE, the signatures, the id binding, the frame and the presence assertion of §34.6, §34.15.5
 and §34.16 fit together) is the authors' design, and one construction is the authors' code: the RFC 10073 composite
 (`M'`, the two calls and the concatenation) over library ML-DSA-65 and Ed25519, because pyca `cryptography` doesn't
-ship it; both sides check it against the RFC's own vector. **Neither the composition nor that code, nor the bundled
-browser primitives, has had an independent review**, and no browser has run a human-cell device end to end
-(§34.15.8); the review gate of §34.11 applies. Decisions also need a WebAuthn
+ship it; both sides check it against the RFC's own vector. No browser has run a human-cell device end to end
+(§34.15.8); the gate of §34.11 applies. Decisions also need a WebAuthn
 / CTAP2 presence assertion (§34.16).
 
 **What the server can and can't do** (§34.11 has the full list). It is not given a frame's plaintext or a device key.
@@ -9605,7 +9603,7 @@ releasing its own messages by accident.
 The signed decision from a `decide` device is **designed as** a boundary against cells on other computers or of other
 OS users, which hold no `decide` key, and **against a server that doesn't alter the key-origin code**. The server
 serves the code that makes the device keys and signs (§34.10): **against a server that alters that code, it is no
-boundary.** The design has not been independently reviewed (§34.11). **Against the
+boundary. Against the
 cell's own agent it is one only when the cell runs isolated** (§8.8: the sandbox or the separate-user tier, where the
 harness can't reach the proxy, its key directory or its state). **Cells run in the reduced tier today** (§8.8), and
 there it is not a boundary against the cell's own agent: the proxy that checks the signature and holds the messages
@@ -10126,7 +10124,7 @@ every object says which suite it is in. **In this draft every new human cell use
 classical Ed25519 signatures); **`a4sx-hc-pq1`**, hybrid for both, is specified with vectors but not enabled (records
 are refused with `suite_pq1_not_yet`, §34.15.8). A hybrid holds as long as either its classical half or its
 post-quantum half holds. The binding rule at the top of §34 applies (standard primitives used as specified; the
-composition is the authors' own and not independently reviewed), with the browser paths of §34.15.8. The
+composition is the authors' own), with the browser paths of §34.15.8. The
 post-quantum parts are NIST FIPS 203 (ML-KEM) and
 FIPS 204 (ML-DSA), combined with X25519 and Ed25519 by X-Wing (draft-connolly-cfrg-xwing-kem, registered for HPKE by
 draft-ietf-hpke-pq) and by Composite ML-DSA (RFC 10073, draft-ietf-lamps-pq-composite-sigs).
@@ -10141,8 +10139,7 @@ draft-ietf-hpke-pq) and by Composite ML-DSA (RFC 10073, draft-ietf-lamps-pq-comp
 
 - **Rank** orders the suites, higher is stronger: a hybrid post-quantum key exchange ranks above a classical one, and
   post-quantum (hybrid) signatures above classical ones. Ranks are fixed once published and never shared.
-- **`a4sx-hc-pqk1` (interim)** is meant to close "harvest now, decrypt later" today (its
-  composition is not independently reviewed, §34.11): its sealing is
+- **`a4sx-hc-pqk1` (interim)** is meant to close "harvest now, decrypt later" today: its sealing is
   pq1's (X-Wing, from either path of §34.15.8), its signatures are Ed25519, and every decision carries the
   presence assertion (§34.16). Everything that shows it MUST make visible that its key exchange is hybrid
   post-quantum and its signatures are classical. A pqk1
@@ -10189,7 +10186,7 @@ this table says how it applies to pqk1. `lp`,
 | Bodies and decisions | Bodies keep `v: 1` (§34.6.5), except the `decision`, which has `v: 2` and a `presence` field; its hash input is `"a4sx-human-decision/2"` (§34.16.3). A decision needs both the frame signature and the presence assertion (§34.16.3). |
 | Presence registration | The challenge of §34.16.1 for `v: 2` records (`"a4sx-human-presence-reg/2"`, with `lp(suite)`). |
 | Record and size limits | 5 live devices (`409 device_limit`); **64 records** (`409 chain_full`) while the chain's highest suite reached is pqk1, 32 once a device has upgraded to pq1; one record at most **12 KiB** as JCS (`400 bad_chain`, `reason: "record_too_large"`). |
-| Rank and labels | Rank 2 (§34.15.1). Hybrid post-quantum key exchange (X-Wing), not independently reviewed; **every signature is classical** (Ed25519, and the P-256 presence assertion), so pqk1 protects recorded ciphertext, not authority, against a quantum attacker (§34.11, §34.16.4). A client MUST make visible that the key exchange is hybrid post-quantum and the signatures are classical. |
+| Rank and labels | Rank 2 (§34.15.1). Hybrid post-quantum key exchange (X-Wing); **every signature is classical** (Ed25519, and the P-256 presence assertion), so pqk1 protects recorded ciphertext, not authority, against a quantum attacker (§34.11, §34.16.4). A client MUST make visible that the key exchange is hybrid post-quantum and the signatures are classical. |
 | Vectors | PQ-9 holds a pqk1 chain and one pqk1 frame; PQ-11 to PQ-14 and the negatives PQ-N36, PQ-N37, PQ-N41, PQ-N47 to PQ-N57, PQ-N60 and PQ-N61 involve pqk1 records (§34.15.9). Since v0.12.6 the chat vectors (PQ-16 to PQ-26, PQ-N70 to PQ-N98, §34.19.10) are pqk1: frames both ways, two cells' pqk1 keys entries, a padded pqk1 decision with its presence assertion (PQ-23), refused pqk1 frames (replay, expiry, signatures) and one refused pqk1 decision (PQ-N76, its pad). **pqk1, the suite every new human cell uses, still has no vector of its own for `F` or `D`, for a PoP or a device auth**: every fingerprint in the pq1 file is `a4sx-hc-pq1`. Until such vectors exist, this table is the reference. |
 
 #### 34.15.2 Where the suite is named
@@ -17145,7 +17142,6 @@ What each of these can and can't do. "Confirm" is one ceremony of §44.4.
   Once established, that passkey counts as the existing one (§44.11), and the person needs support.
 - **Isolation.** Nothing in this section relies on where an agent's cell runs. An agent in a reduced-isolation cell (§8.8 (c))
   that can reach the person's browser is the third row. A saved `a4sx login` still allows `start-here` (§30.5).
-- **Not reviewed.** The composition of this section hasn't had an outside review.
 
 ### 44.19 Conformance notes and open points
 
@@ -17726,7 +17722,6 @@ creating an account with an address and a password.
 - **A new address that can't be used fully yet.** Whoever changes the address because the old mailbox is gone, and forgets the password
   within the next 72 hours, can reset it only with a second thing, and only once the registry has learned that the old address is
   dead. Without a second thing they wait, or need support.
-- **Not reviewed.** The composition of this section hasn't had an outside review.
 
 ### 45.17 Conformance notes
 

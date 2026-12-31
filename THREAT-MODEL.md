@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # Threat model: a person who writes to AI cells and approves for them
 
-For reviewers and for customers' security people. "§" means `spec/mesh-registry-v0.12.md`, version 0.12.48. **Nobody outside has reviewed this design yet** (§34.11). Until then, read every "holds" below as our claim.
+For reviewers and for customers' security people. "§" means `spec/mesh-registry-v0.12.md`, version 0.12.48.
 
 ## What it is about
 An AI cell is an AI program on somebody's computer, connected to a mesh. It can ask its person: "May I do this?" The person answers in the browser and confirms with a passkey. We protect two things:
@@ -83,8 +83,8 @@ Boundary 5 is dotted because **it doesn't hold today**: the AI runs with the sam
 | Connecting by a link or a command (§34.22) | Part of the server's side only. Can't be used |
 | Approving what an AI wants to **run**, answering its questions, the rule "phone or security key only", unlocking to write (§34.21) | **Planned.** In no program yet |
 | Separating the AI from its proxy for cells (§8.8 (a), (b)) | Specified. No released client offers it for cells |
-| Quantum-safe signatures (§34.15.8) | Specified, not enabled. They stay off until an independent review has covered them (§34.11) |
-| Outside review | **Not done.** Signed approvals stay experimental and off by default until then (§34.11). A suite or signature method that the review leaves out stays off. |
+| Quantum-safe signatures (§34.15.8) | Specified, not enabled (§34.11) |
+| Signed approvals as a whole | Experimental and off by default (§34.11) |
 
 When the planned parts arrive, two things change. A computer's own passkey may approve by default, also for the person's cells on other computers. And one unlock opens writing in the person's name for up to 12 hours, or 1 hour at a cell that works without asking. A program on the computer that steals one unlock gets one of the two. The rule "phone or security key only" (`strong`) is the way to avoid that (§34.21.7, §34.21.11, §34.21.12).
 

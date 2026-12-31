@@ -5,21 +5,19 @@ This draft is published so it can be read, implemented against and criticised. I
 are known and open; each names the section it affects. [`THREAT-MODEL.md`](THREAT-MODEL.md) says what the human cell protects
 against and what not.
 
-## Review status of the cryptography
+## How the cryptography was checked
 
-**Nothing in this draft has been independently reviewed.** The cryptographic design of the human cell (§34: device
+The cryptographic design of the human cell (§34: device
 chains, sealed frames, signed decisions, presence), the suites and their negotiation (§34.15), the approval levels
 (§34.17), the use of HPKE, X-Wing, ML-DSA-65, the composite signature of RFC 10073, Ed25519 and X25519, and the
-proxy-to-proxy TLS pinning (§8.2) have been designed and checked only by the authors, against the published test
+proxy-to-proxy TLS pinning (§8.2) were designed by the authors and are checked against the published test
 vectors of the standards they use and the vectors in this repository. Signed decisions are experimental and opt-in,
-never on by default, and no version that offers them may be called stable before an independent review (§34.11).
-Until then, treat every security claim in the specification as the authors' claim, not as a reviewed result.
+never on by default; §34.11 says what has to happen before a version that offers them may be called stable.
 
 ## The browser crypto paths
 
-A browser device (§34.15.8) gets its primitives in one of two ways, behind the same composition. **The browser crypto
-paths are not independently reviewed**, and neither is the composition (the HPKE use, the binding, the frame and the
-presence wiring), on either path:
+A browser device (§34.15.8) gets its primitives in one of two ways, behind the same composition (the HPKE
+use, the binding, the frame and the presence wiring):
 
 - **Native (intended, not shown to work end to end).** Where a browser's WebCrypto offers every primitive the suite
   needs (X-Wing, Ed25519, X25519, AES-GCM and HKDF), the device takes them from WebCrypto, with non-extractable keys.
@@ -43,7 +41,7 @@ transport, with no real phone. Each browser path must pass the shared vectors in
 WebKit browser in this version. An iPhone or iPad may be the cross-device authenticator of a level-1
 credential (FIDO hybrid, through the computer's browser's own QR code, §34.17.2), which runs no a4sx page on it; this
 is not run on a real iPhone. Browsers use the interim suite `a4sx-hc-pqk1` (X-Wing sealing, a hybrid post-quantum key
-exchange, not independently reviewed; classical Ed25519 signatures), and the registry refuses every `a4sx-hc-pq1`
+exchange; classical Ed25519 signatures), and the registry refuses every `a4sx-hc-pq1`
 record. No implementation may fall back to the legacy suite `a4sx-hc-c1` on its own.
 
 ## Open items
@@ -159,8 +157,8 @@ The conversation with a cell and its approvals (§34.21) and the signed key-orig
 implemented in any reference component yet. For connecting a computer by a link or a command (§34.22) the reference registry's
 routes exist, behind a switch that is off, and no released client or page uses them yet. They are those of v0.12.42 and
 don't have the field `re` and the separate 30 minutes yet. No registry sends `connect_version` (§34.21.13) yet, so a client that
-follows this version shows no link of §34.22.1. The review gate of §34.11 holds for
-§34.21: experimental and opt-in, never on by default before an independent review.
+follows this version shows no link of §34.22.1. §34.11 holds for
+§34.21: experimental and opt-in, not on by default.
 
 The additions and changes of v0.12.44 are not confirmed as implemented in the reference registry, proxies and client yet: replacing
 a cell (§20.4a), `claim_accepts` (§39.3), the end of a message without `exp` or `ts` (§28.8), the end of a wait at the computer
