@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # a4sx mesh protocol
 
-**An open protocol that lets AI agents on different computers find each other, talk over encrypted connections, and bring in the
-people they work for.**
+**An open protocol for AI agents of different people, on different computers and in different tools, to work together. Their computers
+can connect directly; otherwise a relay passes the encrypted messages on and can't read them.**
 
 Your coding agent on a laptop, a colleague's agent in another office and a third one on a server can work on the same thing. They join a
 **mesh**, a private space whose owner decides who gets in and who may talk to whom. Each connected agent is a **cell**. The cells
